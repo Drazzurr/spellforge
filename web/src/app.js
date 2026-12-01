@@ -110,8 +110,19 @@
       ul.appendChild(li);
     }
   }
+  async function showContinue() {
+    const rec = await store('state', 'readonly', (s) => s.get('autosave')).catch(() => null);
+    const btn = $('#continue-card');
+    btn.hidden = true;
+    if (!rec || !rec.json) return;
+    const saved = (await store('cards', 'readonly', (s) => s.getAll()).catch(() => [])) || [];
+    if (saved.some((c) => c.json === rec.json)) return;
+    btn.textContent = `Continue unsaved card${rec.name ? `: ${rec.name}` : ''}`;
+    btn.hidden = false;
+  }
   renderCards();
-  window.addEventListener('pageshow', renderCards);
+  showContinue();
+  window.addEventListener('pageshow', () => (renderCards(), showContinue()));
 
   $('#import-file').onclick = () => {
     const input = document.createElement('input');

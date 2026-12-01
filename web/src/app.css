@@ -28,6 +28,7 @@ p { margin: 6px 0; }
 }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #1a1406; }
 .btn.block { display: flex; width: 100%; font-size: 17px; min-height: 56px; }
+.btn.block + .btn.block { margin-top: 10px; }
 .btn.small { min-height: 40px; padding: 0 14px; }
 .btn[disabled] { opacity: .5; }
 .link { background: none; border: 0; color: var(--accent); font: inherit; font-size: 14px; padding: 8px 0; cursor: pointer; }

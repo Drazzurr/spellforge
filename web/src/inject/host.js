@@ -274,6 +274,7 @@
     more.className = 'sf-more';
     more.hidden = true;
     for (const [label, cmd] of [
+      ['New card from a card type…', 'new-from-preset'],
       ['Open card file (.sfcard)…', 'open-file'],
       ['Save as card file (.sfcard)', 'save-file-as'],
     ]) {
