@@ -32,6 +32,7 @@ function ownFiles(appRoot) {
     'bridge-early.js': path.join(appRoot, 'src', 'inject', 'bridge-early.js'),
     'bridge.js': path.join(appRoot, 'src', 'inject', 'bridge.js'),
     'bridge.css': path.join(appRoot, 'src', 'inject', 'bridge.css'),
+    'presets.json': path.join(appRoot, 'src', 'presets', 'presets.json'),
     'vendor/jszip.min.js': require.resolve('jszip/dist/jszip.min.js'),
   };
 }

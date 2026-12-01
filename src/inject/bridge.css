@@ -14,3 +14,34 @@
 }
 .sf-banner button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid #b89a2c; background: #fff; cursor: pointer; }
 @keyframes sf-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* New card: card-type picker */
+.sf-picker {
+  position: fixed; inset: 0; z-index: 99996; background: rgba(6,7,10,.72);
+  display: flex; align-items: flex-end; justify-content: center;
+  font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.sf-picker-panel {
+  width: min(760px, 100%); max-height: 88vh; overflow-y: auto; overscroll-behavior: contain;
+  background: #181b23; color: #eef0f5; border-radius: 16px 16px 0 0;
+  padding: 0 16px calc(20px + env(safe-area-inset-bottom));
+}
+@media (min-width: 800px) { .sf-picker { align-items: center; } .sf-picker-panel { border-radius: 16px; max-height: 84vh; } }
+.sf-picker-head { position: sticky; top: 0; background: #181b23; padding: 16px 40px 8px 0; z-index: 1; }
+.sf-picker-head h2 { margin: 0; font-size: 20px; color: #fff; }
+.sf-picker-head p { margin: 2px 0 0; color: #9aa1b2; font-size: 14px; }
+.sf-picker-close {
+  position: absolute; right: -6px; top: 8px; width: 44px; height: 44px; border: 0; background: none;
+  color: #9aa1b2; font-size: 28px; line-height: 1; cursor: pointer;
+}
+.sf-picker h3 { margin: 16px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #d9a441; }
+.sf-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.sf-picker-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
+  min-height: 56px; padding: 10px 12px; border-radius: 10px; border: 1px solid #2f3546; background: #1f2330;
+  color: #eef0f5; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.sf-picker-item:hover, .sf-picker-item:focus-visible { border-color: #d9a441; outline: none; }
+.sf-picker-item:active { background: #262c3c; }
+.sf-picker-name { font-weight: 600; }
+.sf-picker-type { font-size: 12px; color: #9aa1b2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }

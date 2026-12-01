@@ -99,6 +99,8 @@ function buildMenu() {
     {
       label: 'File',
       submenu: [
+        { label: 'New Card from Type…', accelerator: 'CmdOrCtrl+N', click: () => send('new-from-preset') },
+        { type: 'separator' },
         { label: 'Save to Library', accelerator: 'CmdOrCtrl+S', click: () => send('save') },
         { label: 'Save Card File…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('save-file-as') },
         { label: 'Open Card File…', accelerator: 'CmdOrCtrl+O', click: () => send('open-file') },
