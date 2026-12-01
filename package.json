@@ -1,0 +1,17 @@
+{
+  "name": "spellforge",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "dev": "npm run dev -w @spellforge/web",
+    "build": "npm run build -w @spellforge/web",
+    "test": "npm test -w @spellforge/core",
+    "typecheck": "tsc -p packages/core && tsc -p packages/cli && tsc -p apps/web --noEmit",
+    "cli": "node packages/cli/bin/spellforge.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}
