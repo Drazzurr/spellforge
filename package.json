@@ -1,0 +1,45 @@
+{
+  "name": "spellforge",
+  "productName": "Spellforge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Private desktop studio for custom trading cards, built around Card Conjurer.",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "render": "electron . --render",
+    "test": "node --test \"test/**/*.test.js\"",
+    "selftest": "electron . --selftest",
+    "dist:win": "electron-builder --win nsis portable",
+    "dist:dir": "electron-builder --dir"
+  },
+  "dependencies": {
+    "jszip": "^3.10.1",
+    "yauzl": "3.4.0"
+  },
+  "devDependencies": {
+    "electron": "45.3.4",
+    "electron-builder": "26.0.12"
+  },
+  "build": {
+    "appId": "local.spellforge.app",
+    "productName": "Spellforge",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "directories": {
+      "output": "dist"
+    }
+  }
+}

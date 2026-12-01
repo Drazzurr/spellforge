@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'">
+<title>Spellforge setup</title>
+<style>
+  :root { color-scheme: dark light; --bg:#1b1e27; --panel:#252a36; --ink:#eef1f6; --muted:#a6adbb; --accent:#c9a54a; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f3f1ec; --panel:#fff; --ink:#1d2028; --muted:#5d6370; } }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, sans-serif; }
+  main { width:min(620px, calc(100vw - 32px)); background:var(--panel); border-radius:14px; padding:28px; box-shadow:0 10px 40px rgba(0,0,0,.25); }
+  h1 { margin:0 0 6px; font-size:24px; }
+  p { color:var(--muted); margin:0 0 14px; }
+  .choices { display:grid; gap:12px; margin-top:18px; }
+  button { font:inherit; text-align:left; padding:14px 16px; border-radius:10px; border:1px solid #3a4152; background:transparent; color:var(--ink); cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button strong { display:block; }
+  button span { color:var(--muted); font-size:13px; }
+  progress { width:100%; height:10px; margin-top:16px; }
+  #status { margin-top:8px; font-size:13px; color:var(--muted); min-height:1.5em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Welcome to Spellforge</h1>
+  <p>Spellforge draws cards with Card Conjurer's engine, frames and fonts. Those files belong to their creators and to Wizards of the Coast, so they aren't bundled with this app. Get a copy onto this PC once and everything works offline after that.</p>
+  <div class="choices">
+    <button id="download"><strong>Download Card Conjurer (about 4.5 GB)</strong><span>From github.com/joshbirnholz/cardconjurer, the actively maintained version. Takes a while on slower connections.</span></button>
+    <button id="folder"><strong>Use a folder I already have</strong><span>Pick a Card Conjurer folder you've already downloaded or cloned.</span></button>
+  </div>
+  <progress id="bar" max="1" value="0" hidden></progress>
+  <div id="status"></div>
+</main>
+<script>
+  const host = window.spellforgeHost;
+  const status = document.getElementById('status');
+  const bar = document.getElementById('bar');
+  const mb = (n) => (n / 1048576).toFixed(0) + ' MB';
+  host.onSetupProgress((p) => {
+    bar.hidden = false;
+    if (p.phase === 'download') {
+      bar.value = p.total ? p.done / p.total : 0;
+      if (!p.total) bar.removeAttribute('value');
+      status.textContent = 'Downloading… ' + mb(p.done) + (p.total ? ' of ' + mb(p.total) : '');
+    } else {
+      bar.value = p.total ? p.done / p.total : 0;
+      status.textContent = 'Unpacking… ' + p.done + ' of ' + p.total + ' files';
+    }
+  });
+  document.getElementById('download').onclick = async () => {
+    document.querySelectorAll('button').forEach((b) => (b.disabled = true));
+    status.textContent = 'Starting download…';
+    try { await host.setupDownload(); } catch (e) {
+      status.textContent = 'Download failed: ' + (e.message || e);
+      document.querySelectorAll('button').forEach((b) => (b.disabled = false));
+    }
+  };
+  document.getElementById('folder').onclick = () => host.setupChooseFolder();
+</script>
+</body>
+</html>

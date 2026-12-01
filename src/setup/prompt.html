@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'">
+<title>Spellforge</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin:0; padding:18px; font:14px/1.4 system-ui, sans-serif; background:Canvas; color:CanvasText; }
+  p { margin:0 0 10px; white-space:pre-wrap; }
+  input { width:100%; box-sizing:border-box; font:inherit; padding:7px 9px; }
+  .row { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+  button { font:inherit; padding:6px 14px; }
+</style>
+</head>
+<body>
+<p id="msg"></p>
+<input id="val" autofocus>
+<div class="row"><button id="cancel">Cancel</button><button id="ok">OK</button></div>
+<script>
+  const q = new URLSearchParams(location.search);
+  document.getElementById('msg').textContent = q.get('message') || '';
+  const input = document.getElementById('val');
+  input.value = q.get('value') || '';
+  input.select();
+  const answer = (v) => window.spellforgeHost.promptAnswer(q.get('id'), v);
+  document.getElementById('ok').onclick = () => answer(input.value);
+  document.getElementById('cancel').onclick = () => answer(null);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') answer(input.value); if (e.key === 'Escape') answer(null); });
+</script>
+</body>
+</html>

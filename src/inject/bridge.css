@@ -1,0 +1,16 @@
+/* Spellforge overlays inside Card Conjurer's page. */
+.sf-toast {
+  position: fixed; right: 16px; bottom: 16px; z-index: 100000;
+  background: #1d2230; color: #f2f4f8; padding: 10px 14px; border-radius: 8px;
+  font: 14px/1.4 system-ui, sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.35);
+  animation: sf-in .15s ease-out;
+}
+.sf-toast.sf-error { background: #7a1f1f; }
+.sf-banner {
+  position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 100000;
+  display: flex; gap: 10px; align-items: center; max-width: min(720px, calc(100vw - 32px));
+  background: #fff8e1; color: #3b2f00; border: 1px solid #e0c766; padding: 10px 12px; border-radius: 10px;
+  font: 14px/1.4 system-ui, sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.25);
+}
+.sf-banner button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid #b89a2c; background: #fff; cursor: pointer; }
+@keyframes sf-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

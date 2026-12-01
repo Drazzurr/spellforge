@@ -1,0 +1,53 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { Library, looksLikeCard } = require('../src/main/library');
+const { injectIntoHtml, wrapFragment } = require('../src/main/protocol-html');
+const { parseArgs } = require('../src/main/args');
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
+const CARD = JSON.stringify({ frames: [], text: { title: { text: 'A' } } });
+
+test('library saves, lists, versions and trashes cards', () => {
+  const lib = new Library(tmp());
+  lib.set('Lightning Thing', CARD);
+  assert.deepStrictEqual(lib.keys(), ['Lightning Thing']);
+  assert.strictEqual(lib.get('Lightning Thing'), CARD);
+  lib.set('Lightning Thing', CARD.replace('"A"', '"B"'));
+  assert.strictEqual(lib.history('Lightning Thing').length, 1);
+  lib.remove('Lightning Thing');
+  assert.deepStrictEqual(lib.keys(), []);
+  assert.strictEqual(fs.readdirSync(path.join(lib.dir, 'trash')).length, 1);
+});
+
+test('library survives reopening and keeps names with odd characters apart', () => {
+  const dir = tmp();
+  const a = new Library(dir);
+  a.set('Fire // Ice', CARD);
+  a.set('Fire  Ice', CARD);
+  const b = new Library(dir);
+  assert.deepStrictEqual(b.keys().sort(), ['Fire  Ice', 'Fire // Ice']);
+});
+
+test('looksLikeCard tells cards from settings', () => {
+  assert.strictEqual(looksLikeCard(CARD), true);
+  assert.strictEqual(looksLikeCard('true'), false);
+  assert.strictEqual(looksLikeCard('{"a":1,"bbbbbbbbbbbbbbbbbb":2}'), false);
+});
+
+test('fragments are wrapped and bridge scripts injected', () => {
+  const root = tmp();
+  fs.mkdirSync(path.join(root, 'globalHTML'));
+  fs.writeFileSync(path.join(root, 'globalHTML', 'header.html'), '<!DOCTYPE html><html><head><title>x</title></head><body>');
+  fs.writeFileSync(path.join(root, 'globalHTML', 'footer.html'), '</body></html>');
+  const html = injectIntoHtml(wrapFragment(root, '<div id="content"></div>'));
+  assert.ok(html.indexOf('bridge-early.js') < html.indexOf('<title>'));
+  assert.ok(html.indexOf('bridge.js"') > html.indexOf('id="content"'));
+});
+
+test('command line arguments', () => {
+  assert.deepStrictEqual(parseArgs(['--render', 'a.json', '--out', 'o', '--frame', 'UB']), { render: 'a.json', out: 'o', frame: 'UB' });
+});

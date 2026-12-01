@@ -1,0 +1,80 @@
+/*
+ * Spellforge early bridge. Runs in Card Conjurer's page BEFORE any of its scripts.
+ *  1. Redirects saved cards from localStorage (5 MB cap) to the file library.
+ *  2. Gives Card Conjurer a working window.prompt() inside Electron.
+ *  3. Tracks image loads so automation knows when a card has finished drawing.
+ * Card Conjurer's own files are never modified.
+ */
+(() => {
+  const host = window.spellforgeHost;
+  if (!host) return; // opened in a normal browser: do nothing
+
+  const real = window.localStorage;
+  const looksLikeCard = (v) => {
+    if (typeof v !== 'string' || v.length < 20 || v[0] !== '{') return false;
+    try {
+      const o = JSON.parse(v);
+      return !!o && typeof o === 'object' && Array.isArray(o.frames) && typeof o.text === 'object';
+    } catch {
+      return false;
+    }
+  };
+  const shim = {
+    getItem(k) {
+      k = String(k);
+      if (k === 'cardKeys') return JSON.stringify(host.libraryKeys());
+      const v = host.libraryGet(k);
+      return v != null ? v : real.getItem(k);
+    },
+    setItem(k, v) {
+      k = String(k);
+      v = String(v);
+      if (k === 'cardKeys') return; // derived from the library folder
+      if (host.libraryHas(k) || looksLikeCard(v)) {
+        host.librarySet(k, v);
+        return;
+      }
+      real.setItem(k, v);
+    },
+    removeItem(k) {
+      k = String(k);
+      if (host.libraryHas(k)) host.libraryRemove(k);
+      real.removeItem(k);
+    },
+    clear() {
+      real.clear();
+    },
+    key(i) {
+      return real.key(i);
+    },
+    get length() {
+      return real.length;
+    },
+  };
+  Object.defineProperty(window, 'localStorage', { configurable: true, get: () => shim });
+
+  window.prompt = (message, defaultValue) => host.promptSync(String(message ?? ''), defaultValue == null ? '' : String(defaultValue));
+
+  // Image-load tracking for "is the card finished drawing?"
+  const pending = new Set();
+  const desc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+  Object.defineProperty(HTMLImageElement.prototype, 'src', {
+    configurable: true,
+    enumerable: desc.enumerable,
+    get() {
+      return desc.get.call(this);
+    },
+    set(value) {
+      pending.add(this);
+      const done = () => pending.delete(this);
+      this.addEventListener('load', done, { once: true });
+      this.addEventListener('error', done, { once: true });
+      desc.set.call(this, value);
+      if (this.complete) done();
+    },
+  });
+  window.__spellforgePendingImages = () => {
+    for (const img of pending) if (img.complete) pending.delete(img);
+    return pending.size;
+  };
+})();
