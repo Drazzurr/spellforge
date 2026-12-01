@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Spellforge</title>
+<style>
+  :root { color-scheme: dark light; --bg:#14161d; --panel:#1f2330; --ink:#eef1f6; --muted:#a6adbb; --line:#343b4d; --accent:#d7b45a; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f3f1ec; --panel:#fff; --ink:#1d2028; --muted:#5d6370; --line:#d9d4c7; --accent:#9a7a1f; } }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui, sans-serif;
+         padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+  main { max-width:560px; margin:0 auto; }
+  h1 { font-size:28px; margin:8px 0 4px; }
+  p { color:var(--muted); margin:0 0 16px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:14px; }
+  .card h2 { font-size:17px; margin:0 0 4px; }
+  button { font:inherit; width:100%; padding:14px; border-radius:12px; border:1px solid var(--line); background:transparent; color:var(--ink); margin-top:10px; }
+  button.primary { background:var(--accent); color:#1a1405; border-color:var(--accent); font-weight:600; }
+  button:disabled { opacity:.5; }
+  progress { width:100%; height:8px; margin-top:12px; }
+  .small { font-size:13px; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Spellforge</h1>
+  <p>Custom card studio, powered by Card Conjurer's engine and frames.</p>
+
+  <div class="card">
+    <button class="primary" id="open">Open card creator</button>
+    <div class="small" id="net" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card">
+    <h2>Offline use</h2>
+    <p class="small">Frames, fonts and symbols download from Card Conjurer's GitHub the first time you use them, then stay on your phone. Download ahead of time to work fully offline.</p>
+    <button id="core">Download the essentials (about 50 MB)</button>
+    <button id="m15">Add modern regular frames (about 1 GB)</button>
+    <button id="all">Download every frame (about 4.5 GB, use Wi-Fi)</button>
+    <progress id="bar" max="1" value="0" hidden></progress>
+    <div class="small" id="status"></div>
+  </div>
+
+  <div class="card">
+    <h2>Storage</h2>
+    <div class="small" id="usage">Checking…</div>
+    <button id="clear">Clear downloaded frames</button>
+  </div>
+  <p class="small">Card Conjurer, its frames and fonts belong to their creators and Wizards of the Coast. For personal, non-commercial use.</p>
+</main>
+<script>
+  const N = window.SpellforgeNative;
+  const $ = (id) => document.getElementById(id);
+  const mb = (b) => (b / 1048576).toFixed(b > 1e9 ? 0 : 1) + ' MB';
+  function refresh() {
+    if (!N) { $('usage').textContent = 'Native layer not available.'; return; }
+    const u = JSON.parse(N.cacheInfo());
+    $('usage').textContent = `${u.files} files, ${mb(u.bytes)} on this phone. Library: ${u.libraryDir}`;
+    $('net').textContent = navigator.onLine ? '' : 'You are offline: only downloaded frames are available.';
+  }
+  let timer = null;
+  function poll() {
+    clearInterval(timer);
+    timer = setInterval(() => {
+      const s = JSON.parse(N.prefetchStatus());
+      $('bar').hidden = !s.running && !s.total;
+      $('bar').max = s.total || 1;
+      $('bar').value = s.done;
+      $('status').textContent = s.running
+        ? `Downloading ${s.done} of ${s.total} files (${mb(s.bytes)})${s.failed ? `, ${s.failed} failed` : ''}…`
+        : s.total ? `Done: ${s.done} files${s.failed ? `, ${s.failed} failed (try again later)` : ''}.` : (s.error || '');
+      document.querySelectorAll('#core,#m15,#all').forEach((b) => (b.disabled = s.running));
+      if (!s.running) { clearInterval(timer); refresh(); }
+    }, 500);
+  }
+  $('open').onclick = () => { location.href = '/creator/'; };
+  $('core').onclick = () => { N.prefetch('core'); poll(); };
+  $('m15').onclick = () => { N.prefetch('core,img/frames/m15/'); poll(); };
+  $('all').onclick = () => { N.prefetch('all'); poll(); };
+  $('clear').onclick = () => { if (confirm('Delete downloaded Card Conjurer files? Your cards are kept.')) { N.clearCache(); refresh(); } };
+  refresh();
+  if (N && JSON.parse(N.prefetchStatus()).running) poll();
+</script>
+</body>
+</html>

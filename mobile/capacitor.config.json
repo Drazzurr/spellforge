@@ -1,0 +1,8 @@
+{
+  "appId": "local.spellforge.app",
+  "appName": "Spellforge",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}
