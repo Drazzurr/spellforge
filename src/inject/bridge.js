@@ -161,6 +161,87 @@
     return window.cardCanvas.toDataURL(type, quality);
   }
 
+  // ---------------------------------------------------------------- card-type presets
+  // Ready-made starting points for every card type (src/presets/presets.json):
+  // pick one, then edit it like any other card.
+  let presetCache = null;
+  async function presets() {
+    if (!presetCache) {
+      const res = await fetch(`${window.__SF_BASE__ || '/'}__spellforge/presets.json`);
+      if (!res.ok) throw new Error(`Couldn't load card types (HTTP ${res.status})`);
+      presetCache = (await res.json()).presets;
+    }
+    return presetCache;
+  }
+  async function applyPreset(id) {
+    const preset = (await presets()).find((p) => p.id === id);
+    if (!preset) throw new Error(`Unknown card type "${id}"`);
+    // Regular frames keep auto-frame on (recolours as you edit); special layouts turn it off
+    // so it can't replace their frame.
+    const sel = document.querySelector('#autoFrame');
+    if (sel && [...sel.options].some((o) => o.value === preset.autoFrame)) {
+      sel.value = preset.autoFrame;
+      try {
+        window.localStorage.setItem('autoFrame', preset.autoFrame);
+      } catch {}
+    }
+    await loadCardObject(preset.card);
+    takeSnapshot();
+    return preset;
+  }
+  async function openPresetPicker() {
+    if (document.querySelector('.sf-picker')) return;
+    const list = await presets();
+    const el = document.createElement('div');
+    el.className = 'sf-picker';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', 'New card');
+    const panel = document.createElement('div');
+    panel.className = 'sf-picker-panel';
+    const head = document.createElement('div');
+    head.className = 'sf-picker-head';
+    head.innerHTML = '<h2>New card</h2><p>Pick a card type, then change anything you like.</p>';
+    const close = document.createElement('button');
+    close.className = 'sf-picker-close';
+    close.setAttribute('aria-label', 'Close');
+    close.textContent = '×';
+    close.onclick = () => el.remove();
+    head.appendChild(close);
+    panel.appendChild(head);
+    const cats = [...new Set(list.map((p) => p.category))];
+    for (const cat of cats) {
+      const h = document.createElement('h3');
+      h.textContent = cat;
+      const grid = document.createElement('div');
+      grid.className = 'sf-picker-grid';
+      for (const p of list.filter((x) => x.category === cat)) {
+        const b = document.createElement('button');
+        b.className = 'sf-picker-item';
+        const name = document.createElement('span');
+        name.className = 'sf-picker-name';
+        name.textContent = p.name;
+        const type = document.createElement('span');
+        type.className = 'sf-picker-type';
+        type.textContent = p.card?.text?.type?.text || '';
+        b.append(name, type);
+        b.onclick = async () => {
+          el.remove();
+          try {
+            await applyPreset(p.id);
+            toast(`${p.name} ready. Change the text, frame and art in the tabs below.`);
+          } catch (err) {
+            toast(`Spellforge: ${err.message || err}`, true);
+          }
+        };
+        grid.appendChild(b);
+      }
+      panel.append(h, grid);
+    }
+    el.appendChild(panel);
+    el.addEventListener('click', (e) => e.target === el && el.remove());
+    document.body.appendChild(el);
+  }
+
   // ---------------------------------------------------------------- undo / redo
   // Basic history: snapshots of the serialised card, restored with loadCard().
   const undoStack = [];
@@ -287,6 +368,8 @@
         const dataUrl = await exportPNG();
         const res = await host.savePng({ name: window.getCardName(), dataUrl });
         if (res?.path) toast(`Exported ${res.path}`);
+      } else if (name === 'new-from-preset') {
+        await openPresetPicker();
       } else if (name === 'undo') undo();
       else if (name === 'redo') redo();
     } catch (err) {
@@ -329,6 +412,9 @@
     exportPNG,
     undo,
     redo,
+    presets,
+    applyPreset,
+    openPresetPicker,
     frameStyles: () => [...document.querySelectorAll('#autoFrame option')].map((o) => ({ value: o.value, label: o.textContent.trim() })),
   };
 
@@ -339,7 +425,17 @@
     await whenIdle();
   })().then(() => {
     takeSnapshot();
-    if (!automation) offerRecovery();
+    const params = new URLSearchParams(location.search);
+    const startPreset = params.get('preset');
+    if (!automation && !startPreset && !params.has('new')) offerRecovery();
+    else autosaveEnabled = !automation;
+    if (startPreset) applyPreset(startPreset).catch((err) => toast(`Spellforge: ${err.message || err}`, true));
+    else if (params.has('new')) openPresetPicker().catch((err) => toast(`Spellforge: ${err.message || err}`, true));
+    if (startPreset || params.has('new')) {
+      params.delete('preset');
+      params.delete('new');
+      history.replaceState(null, '', location.pathname + (params.toString() ? `?${params}` : ''));
+    }
     document.dispatchEvent(new CustomEvent('spellforge:ready'));
     window.__spellforgeReady = true;
   });

@@ -135,6 +135,12 @@ async function runSelfTest({ ccDir, origin, preload, libraryDir }) {
   await js(`spellforge.loadCard(localStorage.getItem('Selftest Golem'))`);
   check('reload from library restores card', (await js('card.text.title.text')) === 'Selftest Golem');
 
+  const presetIds = await js('spellforge.presets().then(p => p.map(x => x.id))');
+  check('card-type presets load', Array.isArray(presetIds) && presetIds.length >= 25, `${presetIds.length} types`);
+  await js(`spellforge.applyPreset('planeswalker')`);
+  check('planeswalker preset applies', (await js('card.version')) === 'planeswalkerRegular' && (await js('card.text.title.text')) === 'Kaela, Storm Herald');
+  await js(`spellforge.loadCard(localStorage.getItem('Selftest Golem'))`);
+
   const png = await js('spellforge.exportPNG()');
   check('export PNG', typeof png === 'string' && png.startsWith('data:image/png') && png.length > 100000, `${Math.round(png.length / 1024)} KB`);
 
