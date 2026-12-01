@@ -53,7 +53,8 @@
   };
   Object.defineProperty(window, 'localStorage', { configurable: true, get: () => shim });
 
-  window.prompt = (message, defaultValue) => host.promptSync(String(message ?? ''), defaultValue == null ? '' : String(defaultValue));
+  // Electron has no prompt(); browsers do, so only replace it when the host offers one.
+  if (host.promptSync) window.prompt = (message, defaultValue) => host.promptSync(String(message ?? ''), defaultValue == null ? '' : String(defaultValue));
 
   // Image-load tracking for "is the card finished drawing?"
   const pending = new Set();

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14161c">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Spellforge</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <img src="icons/icon-192.png" alt="" width="36" height="36">
+    <h1>Spellforge</h1>
+  </header>
+
+  <main>
+    <div id="install" class="notice" hidden>
+      <div>
+        <strong>Add Spellforge to your home screen</strong>
+        <p>It then opens full screen, without the address bar.</p>
+      </div>
+      <button id="install-btn" class="btn small" hidden>Install</button>
+      <p id="install-manual" class="muted" hidden>In Chrome, tap <b>⋮</b> then <b>Add to Home screen</b> (or <b>Install app</b>).</p>
+    </div>
+
+    <section>
+      <a id="new-card" class="btn primary block" href="creator/">New card</a>
+      <p id="engine-status" class="muted small"></p>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>My cards</h2>
+        <button id="import-file" class="link">Import .sfcard</button>
+      </div>
+      <ul id="cards" class="cards"></ul>
+      <p id="no-cards" class="muted" hidden>Cards you save (Save button in the creator) show up here.</p>
+    </section>
+
+    <section>
+      <h2>Offline</h2>
+      <p class="muted">Anything you've already opened works offline. Download more ahead of time so frames are ready without a connection.</p>
+      <ul id="packs" class="packs"></ul>
+      <div id="progress" class="progress" hidden>
+        <div class="bar"><span></span></div>
+        <div class="row"><span id="progress-text"></span><button id="cancel" class="link">Cancel</button></div>
+      </div>
+      <p id="storage" class="muted small"></p>
+      <button id="clear-cache" class="link danger">Remove downloaded Card Conjurer files</button>
+    </section>
+
+    <footer class="muted small">
+      Card rendering by <a href="https://github.com/joshbirnholz/cardconjurer">Card Conjurer</a>, downloaded to this phone from its public repository.
+      Frames and symbols belong to their owners. For personal, non-commercial use.
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
