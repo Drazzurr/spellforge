@@ -12,6 +12,7 @@ const protocolMod = require('./protocol');
 const cc = require('./cc-manager');
 const { Library, writeAtomic } = require('./library');
 const { parseArgs, runRender, runSelfTest } = require('./render-cli');
+const updater = require('./updater');
 
 protocolMod.registerPrivileges();
 
@@ -135,6 +136,13 @@ function buildMenu() {
     {
       label: 'View',
       submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }],
+    },
+    {
+      label: 'Help',
+      submenu: [
+        { label: 'Check for Spellforge Updates…', click: () => updater.checkNow(() => mainWindow) },
+        { label: `Version ${app.getVersion()}`, enabled: false },
+      ],
     },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -357,6 +365,7 @@ app.whenReady().then(async () => {
   writeConfig({ lastCleanExit: null });
   buildMenu();
   createMainWindow();
+  updater.init(() => mainWindow);
 });
 
 app.on('before-quit', () => {
