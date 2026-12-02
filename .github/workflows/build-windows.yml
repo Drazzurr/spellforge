@@ -40,7 +40,7 @@ jobs:
           TOKEN: ${{ secrets.SPELLFORGE_UPDATE_TOKEN }}
         run: |
           if [ -z "$TOKEN" ]; then
-            echo "::warning::SPELLFORGE_UPDATE_TOKEN secret is not set; this build can't update itself."
+            echo "No SPELLFORGE_UPDATE_TOKEN secret: updates will only work while the repository is public."
           else
             node -e "require('fs').writeFileSync('src/main/update-config.json', JSON.stringify({ token: process.env.TOKEN }))"
           fi

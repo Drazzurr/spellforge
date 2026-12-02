@@ -51,7 +51,6 @@
         "provider": "github",
         "owner": "Drazzurr",
         "repo": "spellforge",
-        "private": true,
         "releaseType": "release"
       }
     ]
