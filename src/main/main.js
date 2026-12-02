@@ -54,6 +54,12 @@ function libraryDir() {
   return args.libraryDir ? path.resolve(args.libraryDir) : readConfig().libraryDir || path.join(app.getPath('documents'), 'Spellforge', 'Library');
 }
 
+/** Window-button strip colours; match --bg-2 / --fg in src/ui/ui.css and the setup page. */
+const TITLE_BAR = {
+  editor: { color: '#151821', symbolColor: '#eceef4', height: 56 },
+  setup: { color: '#1b1e27', symbolColor: '#eceef4', height: 40 },
+};
+
 function createMainWindow() {
   mainWindow = new BrowserWindow({
     width: 1500,
@@ -61,13 +67,22 @@ function createMainWindow() {
     minWidth: 900,
     minHeight: 600,
     title: 'Spellforge',
-    backgroundColor: '#1b1e27',
+    backgroundColor: '#0f1117',
+    // Our own top bar is the title bar: the window buttons sit on it in the same colours,
+    // and the File/Edit/View menu opens from the app menu button instead of a menu strip.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: TITLE_BAR.editor,
     show: false, // shown once the first paint is ready, so there is no white flash
     webPreferences: { preload: path.join(__dirname, '..', 'preload', 'preload.js'), contextIsolation: true, sandbox: false, spellcheck: false },
   });
   mainWindow.once('ready-to-show', () => mainWindow.show());
   setTimeout(() => mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible() && mainWindow.show(), 4000);
   watchRenderer(mainWindow);
+  mainWindow.webContents.on('did-navigate', (_e, url) => {
+    try {
+      mainWindow.setTitleBarOverlay(url.startsWith('file:') ? TITLE_BAR.setup : TITLE_BAR.editor);
+    } catch {}
+  });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     // Card Conjurer opens some links (tutorial, Scryfall) in new tabs: send web links to the real browser.
     if (/^https?:/.test(url)) {
@@ -387,6 +402,11 @@ function registerIpc() {
     await fs.promises.writeFile(res.filePath, bytes ? Buffer.from(bytes) : Buffer.from(dataUrl.split(',')[1], 'base64'));
     writeConfig({ lastExportDir: path.dirname(res.filePath) });
     return { path: res.filePath };
+  });
+  // Our top bar's menu button: show the application menu as a drop-down under it.
+  ipcMain.on('app:menu', (e, x, y) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    Menu.getApplicationMenu()?.popup({ window: win, x: Math.round(x), y: Math.round(y) });
   });
   ipcMain.handle('app:info', () => ({ version: app.getVersion(), ccDir: ccDir(), libraryDir: libraryDir(), source: ccDir() && cc.readSourceInfo(ccDir()) }));
 
