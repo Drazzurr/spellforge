@@ -31,6 +31,29 @@ module.exports = [
   { id: 'basic-land', name: 'Basic land', category: 'Common types', spec: { name: 'Forest', typeLine: 'Basic Land — Forest', rules: '({T}: Add {G}.)' } },
   { id: 'kindred', name: 'Kindred spell', category: 'Common types', spec: { name: 'Pack Tactics', manaCost: '{1}{G}', typeLine: 'Kindred Instant — Wolf', rules: 'Target creature you control fights target creature you don\'t control.' } },
 
+  // ------------------------------------------------------------ full art & borderless
+  // Same auto-frame specs, built with a different Card Conjurer frame style (autoFrame).
+  { id: 'full-art-legendary-creature', name: 'Full-art legendary creature', category: 'Full art & borderless', autoFrame: 'FullArtNew', spec: { name: 'Vessa, Ember Captain', manaCost: '{2}{R}{W}', typeLine: 'Legendary Creature — Human Soldier', rules: 'Haste\nWhenever Vessa attacks, other attacking creatures you control get +1/+0 until end of turn.', power: '4', toughness: '3' } },
+  { id: 'full-art-creature', name: 'Full-art creature', category: 'Full art & borderless', autoFrame: 'FullArtNew', spec: { name: 'Grovewatch Ranger', manaCost: '{1}{G}', typeLine: 'Creature — Elf Ranger', rules: 'Reach\nWhen this creature enters, look at the top card of your library. You may put it into your graveyard.', power: '2', toughness: '2' } },
+  { id: 'full-art-spell', name: 'Full-art instant', category: 'Full art & borderless', autoFrame: 'FullArtNew', spec: { name: 'Quick Refrain', manaCost: '{1}{U}', typeLine: 'Instant', rules: 'Counter target spell unless its controller pays {2}.\nDraw a card.' } },
+  { id: 'borderless-legendary-creature', name: 'Borderless legendary creature', category: 'Full art & borderless', autoFrame: 'Borderless', spec: { name: 'Thessaly, Tide Oracle', manaCost: '{1}{U}{U}', typeLine: 'Legendary Creature — Merfolk Wizard', rules: 'Flying\nWhenever you cast an instant or sorcery spell, scry 1.', power: '2', toughness: '3' } },
+  { id: 'borderless-creature', name: 'Borderless creature', category: 'Full art & borderless', autoFrame: 'Borderless', spec: { name: 'Ashmaw Prowler', manaCost: '{2}{B}', typeLine: 'Creature — Cat Horror', rules: 'Menace\nWhen this creature dies, each opponent loses 2 life.', power: '3', toughness: '2' } },
+  { id: 'borderless-spell', name: 'Borderless sorcery', category: 'Full art & borderless', autoFrame: 'Borderless', spec: { name: 'Cinder Surge', manaCost: '{2}{R}', typeLine: 'Sorcery', rules: 'Cinder Surge deals 3 damage to any target. If you control a Wizard, it deals 4 damage instead.' } },
+  { id: 'borderless-land', name: 'Borderless land', category: 'Full art & borderless', autoFrame: 'Borderless', spec: { name: 'Mistfall Grotto', typeLine: 'Land', rules: 'This land enters tapped.\n{T}: Add {U} or {B}.' } },
+  { id: 'extended-art-legendary-creature', name: 'Extended-art legendary creature', category: 'Full art & borderless', autoFrame: 'M15BoxTopper', spec: { name: 'Orin, Warden of Roots', manaCost: '{3}{G}{G}', typeLine: 'Legendary Creature — Treefolk Druid', rules: 'Vigilance, reach\nLands you control have "{T}: Add one mana of any color."', power: '5', toughness: '6' } },
+  { id: 'extended-art-creature', name: 'Extended-art creature', category: 'Full art & borderless', autoFrame: 'M15BoxTopper', spec: { name: 'Clockwork Sentinel', manaCost: '{4}', typeLine: 'Artifact Creature — Construct', rules: 'Vigilance', power: '3', toughness: '4' } },
+  {
+    id: 'borderless-planeswalker', name: 'Borderless planeswalker', category: 'Full art & borderless',
+    pack: { group: 'Planeswalker', pack: 'PlaneswalkerBorderless', frames: ['Red Frame'] },
+    text: { title: 'Kaela, Storm Herald', mana: '{2}{R}{R}', type: 'Legendary Planeswalker — Kaela', ability0: 'Kaela deals 1 damage to each opponent.', ability1: 'Discard a card, then draw two cards.', ability2: 'You get an emblem with "Whenever you cast an instant or sorcery spell, copy it."', loyalty: '4' },
+    patch: { planeswalker: { abilities: ['+1', '−2', '−7', '0'] } },
+  },
+  {
+    id: 'full-art-basic-land', name: 'Full-art basic land', category: 'Full art & borderless',
+    pack: { group: 'Textless-4', pack: 'TextlessBasics2022', frames: ['Green Frame', 'Green Mana Symbol'] },
+    text: { title: 'Forest', type: 'Basic Land — Forest' },
+  },
+
   // ------------------------------------------------------------ special layouts
   {
     id: 'planeswalker', name: 'Planeswalker', category: 'Special layouts',
