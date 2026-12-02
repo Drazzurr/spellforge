@@ -2,10 +2,10 @@
 /**
  * App auto-update (Windows installer builds only).
  *
- * Builds are published by GitHub Actions as releases of the private Drazzurr/spellforge
- * repository. Reading those needs a read-only token, which CI writes into
- * src/main/update-config.json at build time from the SPELLFORGE_UPDATE_TOKEN secret
- * (the file is git-ignored). Without it, or when running from source, updates are off.
+ * Builds are published by GitHub Actions as releases of Drazzurr/spellforge. If the repo
+ * is public, no key is needed. If it is private, reading releases needs a read-only token,
+ * which CI writes into src/main/update-config.json at build time from the
+ * SPELLFORGE_UPDATE_TOKEN secret (the file is git-ignored). Running from source: off.
  *
  * Behaviour: check on launch and every 6 hours, download in the background,
  * offer "Restart now"; otherwise the update installs when the app is closed.
@@ -29,9 +29,9 @@ function readToken() {
 function init(getWindow) {
   const token = readToken();
   // Portable builds can't update themselves; only the installed app does.
-  if (!app.isPackaged || !token || process.env.PORTABLE_EXECUTABLE_DIR) return;
+  if (!app.isPackaged || process.env.PORTABLE_EXECUTABLE_DIR) return;
   ({ autoUpdater: updater } = require('electron-updater'));
-  updater.setFeedURL({ provider: 'github', owner: 'Drazzurr', repo: 'spellforge', private: true, token });
+  updater.setFeedURL(token ? { provider: 'github', owner: 'Drazzurr', repo: 'spellforge', private: true, token } : { provider: 'github', owner: 'Drazzurr', repo: 'spellforge' });
   updater.autoDownload = true;
   updater.autoInstallOnAppQuit = true;
   enabled = true;
