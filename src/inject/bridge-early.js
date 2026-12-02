@@ -19,26 +19,41 @@
       return false;
     }
   };
+  // Which keys are library cards, kept here so reading a setting never waits on the host
+  // (on the desktop every host call is a synchronous round trip to the main process).
+  let cardKeySet = null;
+  const isCard = (k) => (cardKeySet || (cardKeySet = new Set(host.libraryKeys()))).has(k);
   const shim = {
     getItem(k) {
       k = String(k);
-      if (k === 'cardKeys') return JSON.stringify(host.libraryKeys());
-      const v = host.libraryGet(k);
-      return v != null ? v : real.getItem(k);
+      if (k === 'cardKeys') {
+        const keys = host.libraryKeys();
+        cardKeySet = new Set(keys);
+        return JSON.stringify(keys);
+      }
+      if (isCard(k)) {
+        const v = host.libraryGet(k);
+        if (v != null) return v;
+      }
+      return real.getItem(k);
     },
     setItem(k, v) {
       k = String(k);
       v = String(v);
       if (k === 'cardKeys') return; // derived from the library folder
-      if (host.libraryHas(k) || looksLikeCard(v)) {
+      if (isCard(k) || looksLikeCard(v)) {
         host.librarySet(k, v);
+        cardKeySet.add(k);
         return;
       }
       real.setItem(k, v);
     },
     removeItem(k) {
       k = String(k);
-      if (host.libraryHas(k)) host.libraryRemove(k);
+      if (isCard(k)) {
+        host.libraryRemove(k);
+        cardKeySet.delete(k);
+      }
       real.removeItem(k);
     },
     clear() {

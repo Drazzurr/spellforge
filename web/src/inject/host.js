@@ -216,8 +216,8 @@
       if (!card || !Array.isArray(card.frames)) throw new Error(`${f.name} is not a card file`);
       return { card, path: f.name };
     },
-    async savePng({ name, dataUrl }) {
-      return exportSheet(name, await dataUrlToBlob(dataUrl));
+    async savePng({ name, dataUrl, blob }) {
+      return exportSheet(name, blob || (await dataUrlToBlob(dataUrl)));
     },
     onCommand(cb) {
       commandHandler = cb;

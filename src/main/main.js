@@ -13,6 +13,7 @@ const cc = require('./cc-manager');
 const { Library, writeAtomic } = require('./library');
 const { parseArgs, runRender, runSelfTest } = require('./render-cli');
 const updater = require('./updater');
+const { runBench } = require('./bench');
 
 protocolMod.registerPrivileges();
 
@@ -61,8 +62,12 @@ function createMainWindow() {
     minHeight: 600,
     title: 'Spellforge',
     backgroundColor: '#1b1e27',
-    webPreferences: { preload: path.join(__dirname, '..', 'preload', 'preload.js'), contextIsolation: true, sandbox: false },
+    show: false, // shown once the first paint is ready, so there is no white flash
+    webPreferences: { preload: path.join(__dirname, '..', 'preload', 'preload.js'), contextIsolation: true, sandbox: false, spellcheck: false },
   });
+  mainWindow.once('ready-to-show', () => mainWindow.show());
+  setTimeout(() => mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible() && mainWindow.show(), 4000);
+  watchRenderer(mainWindow);
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     // Card Conjurer opens some links (tutorial, Scryfall) in new tabs: send web links to the real browser.
     if (/^https?:/.test(url)) {
@@ -90,6 +95,48 @@ function createMainWindow() {
   }
 }
 
+/** Keeps the editor alive: reload after a renderer crash (auto-save brings the card back), offer to wait or reload when it hangs. */
+function watchRenderer(win) {
+  let lastCrash = 0;
+  win.webContents.on('render-process-gone', (_e, details) => {
+    log(`renderer gone: ${details.reason} (exit ${details.exitCode})`);
+    if (details.reason === 'clean-exit' || win.isDestroyed()) return;
+    // Two crashes within a minute: stop reloading in a loop and tell the user.
+    if (Date.now() - lastCrash < 60000) {
+      dialog.showMessageBox(win, { type: 'error', message: 'Spellforge\'s editor keeps closing unexpectedly.', detail: `Reason: ${details.reason}. Your last card is kept in auto-save. Use View > Reload to try again.` });
+      return;
+    }
+    lastCrash = Date.now();
+    win.webContents.reload();
+  });
+  win.on('unresponsive', async () => {
+    log('window unresponsive');
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning',
+      buttons: ['Keep waiting', 'Reload editor'],
+      defaultId: 0,
+      cancelId: 0,
+      message: 'Spellforge is taking a long time to respond.',
+      detail: 'A very large image or frame may still be drawing. Reloading keeps your card (it is auto-saved).',
+    });
+    if (response === 1 && !win.isDestroyed()) win.webContents.reload();
+  });
+}
+
+/** Small rolling log in the user data folder, for diagnosing problems on Windows. */
+function log(msg) {
+  try {
+    const file = path.join(app.getPath('userData'), 'logs', 'main.log');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    try {
+      if (fs.statSync(file).size > 1e6) fs.renameSync(file, `${file}.old`);
+    } catch {}
+    fs.appendFileSync(file, `${new Date().toISOString()} ${msg}\n`);
+  } catch {}
+}
+process.on('uncaughtException', (err) => log(`uncaught: ${err?.stack || err}`));
+process.on('unhandledRejection', (err) => log(`unhandled rejection: ${err?.stack || err}`));
+
 function send(name) {
   const win = BrowserWindow.getFocusedWindow() || mainWindow;
   win?.webContents.send('command', name);
@@ -109,6 +156,7 @@ function buildMenu() {
         { label: 'Export PNG…', accelerator: 'CmdOrCtrl+E', click: () => send('export-png') },
         { type: 'separator' },
         { label: 'Open Library Folder', click: () => shell.openPath(libraryDir()) },
+        { label: 'Open Exports Folder', click: () => shell.openPath(exportsDir()) },
         { type: 'separator' },
         { role: 'quit' },
       ],
@@ -141,6 +189,7 @@ function buildMenu() {
       label: 'Help',
       submenu: [
         { label: 'Check for Spellforge Updates…', click: () => updater.checkNow(() => mainWindow) },
+        { label: 'Open Log Folder', click: () => shell.openPath(path.join(app.getPath('userData'), 'logs')) },
         { label: `Version ${app.getVersion()}`, enabled: false },
       ],
     },
@@ -257,7 +306,7 @@ function registerIpc() {
   });
 
   // Auto-save and crash recovery
-  ipcMain.handle('autosave:write', (_e, json) => {
+  const writeAutosave = (json) => {
     fs.mkdirSync(path.dirname(autosaveFile()), { recursive: true });
     let name = '';
     try {
@@ -265,16 +314,25 @@ function registerIpc() {
     } catch {}
     writeAtomic(autosaveFile(), JSON.stringify({ savedAt: new Date().toISOString(), name, json }));
     return true;
+  };
+  ipcMain.handle('autosave:write', (_e, json) => writeAutosave(json));
+  // Used while the window closes, when an async message might not arrive in time.
+  ipcMain.on('autosave:write-sync', (e, json) => {
+    try {
+      e.returnValue = writeAutosave(json);
+    } catch (err) {
+      log(`autosave failed: ${err.message}`);
+      e.returnValue = false;
+    }
   });
   ipcMain.handle('autosave:recovery', () => {
     try {
       const rec = startupRecovery;
       startupRecovery = null; // offer once per session
       if (!rec) return null;
+      // The editor reopens the card you were last working on; say so differently after a crash.
       const cleanExit = previousCleanExit;
-      // Only offer recovery after a crash or forced close.
-      if (cleanExit && new Date(cleanExit) >= new Date(rec.savedAt)) return null;
-      return rec;
+      return { ...rec, afterCrash: !(cleanExit && new Date(cleanExit) >= new Date(rec.savedAt)) };
     } catch {
       return null;
     }
@@ -307,13 +365,14 @@ function registerIpc() {
     const card = data?.format === 'spellforge-card' ? data.card : Array.isArray(data) ? data[0]?.data : data;
     return { path: res.filePaths[0], card };
   });
-  ipcMain.handle('file:save-png', async (e, { name, dataUrl }) => {
+  ipcMain.handle('file:save-png', async (e, { name, dataUrl, bytes }) => {
     const res = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), {
-      defaultPath: path.join(app.getPath('pictures'), `${safeName(name)}.png`),
+      defaultPath: path.join(readConfig().lastExportDir || exportsDir(), `${safeName(name)}.png`),
       filters: [{ name: 'PNG image', extensions: ['png'] }],
     });
     if (res.canceled) return null;
-    fs.writeFileSync(res.filePath, Buffer.from(dataUrl.split(',')[1], 'base64'));
+    await fs.promises.writeFile(res.filePath, bytes ? Buffer.from(bytes) : Buffer.from(dataUrl.split(',')[1], 'base64'));
+    writeConfig({ lastExportDir: path.dirname(res.filePath) });
     return { path: res.filePath };
   });
   ipcMain.handle('app:info', () => ({ version: app.getVersion(), ccDir: ccDir(), libraryDir: libraryDir(), source: ccDir() && cc.readSourceInfo(ccDir()) }));
@@ -335,11 +394,31 @@ function registerIpc() {
   });
 }
 
+function exportsDir() {
+  const dir = path.join(app.getPath('pictures'), 'Spellforge');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 function safeName(s) {
   return String(s || 'card').replace(/[<>:"/\\|?*\x00-\x1f]+/g, '').trim().slice(0, 100) || 'card';
 }
 
+// One copy of the editor at a time, so two windows never write the same library files.
+const cliMode = args.selftest || args.render || args.bench;
+if (!cliMode && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+}
+
 app.whenReady().then(async () => {
+  if (!cliMode && !app.hasSingleInstanceLock()) return;
   protocolMod.handle(ccDir, APP_ROOT);
   protocolMod.installOfflineRedirects(session.defaultSession);
   library = new Library(libraryDir());
@@ -347,6 +426,14 @@ app.whenReady().then(async () => {
 
   if (args.selftest) {
     const code = await runSelfTest({ ccDir, origin: protocolMod.ORIGIN, preload: path.join(__dirname, '..', 'preload', 'preload.js'), libraryDir: libraryDir() });
+    app.exit(code);
+    return;
+  }
+  if (args.bench) {
+    const code = await runBench({ ccDir, origin: protocolMod.ORIGIN, preload: path.join(__dirname, '..', 'preload', 'preload.js') }).catch((err) => {
+      console.error(err);
+      return 1;
+    });
     app.exit(code);
     return;
   }
