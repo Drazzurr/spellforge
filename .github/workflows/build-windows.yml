@@ -4,7 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    tags: ['v*']
+  release:
+    types: [published]
   pull_request:
 
 permissions:
@@ -31,13 +32,9 @@ jobs:
           path: |
             dist/*.exe
           retention-days: 30
-      - name: Publish release (version tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Attach installers to the release
+        if: github.event_name == 'release'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.exe \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Spellforge $GITHUB_REF_NAME for Windows" \
-            --notes-file .github/release-notes.md
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/*.exe --repo "$GITHUB_REPOSITORY" --clobber
