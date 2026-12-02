@@ -12,6 +12,7 @@
  * Spellforge bridge scripts plus a snapshot of the card library.
  */
 const CC_REF = '__CC_REF__';
+const CC_STYLE = '__CC_STYLE__';
 const SHELL_VERSION = '__SHELL_VERSION__';
 const SHELL_FILES = __SHELL_FILES__;
 const SHELL_CACHE = `sf-shell-${SHELL_VERSION}`;
@@ -20,8 +21,10 @@ const SOURCES = [
   `https://raw.githubusercontent.com/joshbirnholz/cardconjurer/${CC_REF}/`,
   `https://cdn.jsdelivr.net/gh/joshbirnholz/cardconjurer@${CC_REF}/`,
 ];
-// Top-level folders of the Card Conjurer repository that the creator uses.
-const CC_ROOTS = new Set(['creator', 'css', 'js', 'img', 'data', 'fonts', 'globalHTML', 'core', 'print', 'gallery', 'converter', 'phyrexian', 'theme', 'local_art', 'legal', 'about', 'tutorial']);
+// Top-level folders of the Card Conjurer repository that the card creator uses. Nothing
+// else from the site is ever loaded: other pages redirect to the creator.
+const CC_ROOTS = new Set(['creator', 'css', 'js', 'img', 'fonts']);
+const SITE_PAGES = new Set(['print', 'gallery', 'converter', 'phyrexian', 'theme', 'legal', 'about', 'tutorial', 'askurza']);
 const JSZIP_CDN = /^https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/jszip\/[^/]+\/jszip(\.min)?\.js$/;
 
 const MIME = {
@@ -67,9 +70,11 @@ self.addEventListener('fetch', (event) => {
   const top = rel.split('/')[0];
   if (rel === '' || rel === 'index.html' || top === '__spellforge' || SHELL_FILES.includes(rel)) {
     if (rel === '__spellforge/library-snapshot.js') return event.respondWith(librarySnapshot());
+    if (rel === '__spellforge/cc-fonts.css') return event.respondWith(fontsCss());
     return event.respondWith(shell(rel || 'index.html'));
   }
   if (CC_ROOTS.has(top)) event.respondWith(cardConjurer(rel, req));
+  else if (SITE_PAGES.has(top) && req.mode === 'navigate') event.respondWith(Response.redirect(`${BASE}creator/`, 302));
 });
 
 async function shell(rel) {
@@ -81,9 +86,11 @@ async function shell(rel) {
 const inflight = new Map();
 
 /** Returns the raw upstream file (from cache, else downloaded and cached). */
+let ccCachePromise = null;
+const ccCache = () => (ccCachePromise = ccCachePromise || caches.open(CC_CACHE));
 async function ccFile(rel) {
   const key = `${self.location.origin}/__cc/${rel}`;
-  const cache = await caches.open(CC_CACHE);
+  const cache = await ccCache();
   const hit = await cache.match(key);
   if (hit) return hit;
   if (inflight.has(rel)) return (await inflight.get(rel)).clone();
@@ -96,7 +103,12 @@ async function ccFile(rel) {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const body = await res.arrayBuffer();
         const out = new Response(body, { headers: { 'content-type': mimeOf(rel), 'x-sf-size': String(body.byteLength) } });
-        await cache.put(key, out.clone());
+        // A full phone (quota exceeded) must not stop the file being used right now.
+        try {
+          await cache.put(key, out.clone());
+        } catch (err) {
+          console.warn('[spellforge] could not cache', rel, err);
+        }
         return out;
       } catch (err) {
         lastErr = err;
@@ -117,18 +129,29 @@ async function cardConjurer(rel, req) {
   let file = rel;
   if (file.endsWith('/') || !/\.[a-z0-9]+$/i.test(file.split('/').pop())) file = file.replace(/\/?$/, '/index.html');
   const res = await ccFile(file);
+  if (file.endsWith('.html') && !/^creator\//.test(file)) return Response.redirect(`${BASE}creator/`, 302);
   if (!file.endsWith('.html') || !res.ok) return res;
   let html = await res.text();
   // htmx in-page navigation asks for the bare fragment.
   if (req.headers.get('hx-request')) return new Response(html, { headers: { 'content-type': MIME.html } });
   if (!/<html[\s>]/i.test(html)) {
+    // Spellforge's own page shell instead of the site's header, menu and footer.
     const part = async (f) => {
-      const r = await ccFile(`globalHTML/${f}`);
+      const r = await shell(`__spellforge/${f}`);
       return r.ok ? r.text() : '';
     };
-    html = (await part('header.html')) + html + (await part('footer.html'));
+    html = (await part('shell-head.html')) + html + (await part('shell-tail.html'));
   }
   return new Response(injectIntoHtml(html), { headers: { 'content-type': MIME.html, 'cache-control': 'no-store' } });
+}
+
+/** The card fonts' @font-face rules from Card Conjurer's stylesheet, with absolute URLs. */
+async function fontsCss() {
+  const res = await ccFile(CC_STYLE);
+  const css = res.ok ? await res.text() : '';
+  const blocks = css.match(/@font-face\s*{[^}]*}/g) || [];
+  const out = blocks.map((b) => b.replace(/url\((['"]?)\.\.\/fonts\//g, `url($1${BASE}fonts/`)).join('\n');
+  return new Response(out, { headers: { 'content-type': MIME.css } });
 }
 
 function injectIntoHtml(html) {
@@ -143,6 +166,8 @@ function injectIntoHtml(html) {
     `<script src="${b}__spellforge/host.js"></script>` +
     `<script src="${b}__spellforge/bridge-early.js"></script>`;
   const body = `<link rel="stylesheet" href="${b}__spellforge/bridge.css"><link rel="stylesheet" href="${b}__spellforge/host.css"><script defer src="${b}__spellforge/bridge.js"></script>`;
+  // The shell refers to its files from the site root; on GitHub Pages the app lives in a sub-folder.
+  if (b !== '/') html = html.replace(/(href|src)="\/__spellforge\//g, `$1="${b}__spellforge/`).replace(/src="\/js\//g, `src="${b}js/`);
   const headAt = html.search(/<head[^>]*>/i);
   if (headAt >= 0) {
     const end = html.indexOf('>', headAt) + 1;
@@ -193,6 +218,7 @@ self.addEventListener('message', (event) => {
   } else if (type === 'cached') {
     event.waitUntil(cachedPaths().then((paths) => reply({ type: 'cached', paths })));
   } else if (type === 'clear-cc') {
+    ccCachePromise = null;
     event.waitUntil(caches.delete(CC_CACHE).then(() => reply({ type: 'cleared' })));
   }
 });
@@ -203,7 +229,7 @@ self.addEventListener('message', (e) => {
 });
 
 async function cachedPaths() {
-  const cache = await caches.open(CC_CACHE);
+  const cache = await ccCache();
   const prefix = `${self.location.origin}/__cc/`;
   return (await cache.keys()).map((r) => r.url.slice(prefix.length));
 }

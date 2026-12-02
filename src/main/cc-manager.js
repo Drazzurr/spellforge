@@ -18,6 +18,14 @@ const UPSTREAM = { owner: 'joshbirnholz', repo: 'cardconjurer' };
 /** Known-good upstream commit Spellforge is tested against. "Update" can move past it. */
 const PINNED_REF = '50961f62af7f3bb5a0f1980e241dfe8254962f35';
 
+/**
+ * Spellforge uses only Card Conjurer's card creator: its page, scripts, card fonts and
+ * images. The rest of the site (gallery, sample images, other tools, launchers) is skipped.
+ */
+const KEEP = [/^creator\//, /^js\//, /^css\//, /^fonts\//, /^img\//];
+const SKIP = [/^img\/samples\//, /^img\/tutorial\//];
+const isNeeded = (rel) => KEEP.some((r) => r.test(rel)) && !SKIP.some((r) => r.test(rel));
+
 /** A folder is a usable Card Conjurer copy if it has the creator page and engine script. */
 function isCardConjurerDir(dir) {
   try {
@@ -94,7 +102,7 @@ function extractZip(zipPath, outDir, onProgress) {
         if (done % 200 === 0) onProgress(done, total);
         const rel = entry.fileName.split('/').slice(1).join('/');
         const target = path.join(outDir, rel);
-        if (!rel || !target.startsWith(path.resolve(outDir))) return zip.readEntry();
+        if (!rel || !target.startsWith(path.resolve(outDir)) || !isNeeded(rel)) return zip.readEntry();
         if (entry.fileName.endsWith('/')) {
           fs.mkdir(target, { recursive: true }, () => zip.readEntry());
           return;
@@ -121,4 +129,4 @@ function readSourceInfo(dir) {
   }
 }
 
-module.exports = { UPSTREAM, PINNED_REF, isCardConjurerDir, downloadCardConjurer, latestUpstreamRef, readSourceInfo, extractZip };
+module.exports = { UPSTREAM, PINNED_REF, isNeeded, isCardConjurerDir, downloadCardConjurer, latestUpstreamRef, readSourceInfo, extractZip };

@@ -5,7 +5,6 @@
  *   - card library in IndexedDB (no 5 MB localStorage cap), with history and trash
  *   - auto-save and crash recovery
  *   - .sfcard open/save and PNG share/download
- *   - a touch toolbar that sends the same commands the desktop menu does
  */
 (() => {
   const BASE = window.__SF_BASE__ || '/';
@@ -195,11 +194,7 @@
     async getRecovery() {
       const rec = await stateGet('autosave').catch(() => null);
       if (!rec || !rec.json) return null;
-      if (new URLSearchParams(location.search).has('open')) return null; // opening a saved card instead
-      // Nothing to recover if that exact card is already saved in the library.
-      for (const v of lib.values()) if (v === rec.json) return null;
-      if (rec.json === initialCardJson) return null;
-      return { json: rec.json, name: rec.name, savedAt: rec.savedAt };
+      return { json: rec.json, name: rec.name, savedAt: rec.savedAt, afterCrash: false };
     },
     clearRecovery: () => stateDelete('autosave'),
     async saveCardFile({ name, card }) {
@@ -229,76 +224,8 @@
     try {
       initialCardJson = JSON.stringify(window.spellforge.getCard());
     } catch {}
-    // Opened from the launcher's card list: creator/?open=<library key>
-    const key = new URLSearchParams(location.search).get('open');
-    if (key && lib.has(key)) {
-      await window.spellforge.loadCard(lib.get(key));
-      history.replaceState(null, '', location.pathname);
-    }
   });
 
-  // ------------------------------------------------------------------ touch toolbar
-  const icons = {
-    home: '<path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10"/>',
-    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
-    redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>',
-    save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
-    export: '<path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5"/><path d="M5 13v7h14v-7"/>',
-    more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
-  };
-  const svg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[k]}</svg>`;
-  function run(cmd) {
-    if (commandHandler) commandHandler(cmd);
-  }
-  function buildToolbar() {
-    if (new URLSearchParams(location.search).has('automation')) return;
-    const bar = document.createElement('nav');
-    bar.className = 'sf-toolbar';
-    bar.setAttribute('aria-label', 'Spellforge');
-    const items = [
-      ['home', 'Home', () => (location.href = BASE)],
-      ['undo', 'Undo', () => run('undo')],
-      ['redo', 'Redo', () => run('redo')],
-      ['save', 'Save', () => run('save')],
-      ['export', 'Export', () => run('export-png')],
-      ['more', 'More', toggleMore],
-    ];
-    for (const [icon, label, fn] of items) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.innerHTML = `${svg(icon)}<span>${label}</span>`;
-      b.addEventListener('click', fn);
-      bar.appendChild(b);
-    }
-    const more = document.createElement('div');
-    more.className = 'sf-more';
-    more.hidden = true;
-    for (const [label, cmd] of [
-      ['New card from a card type…', 'new-from-preset'],
-      ['Open card file (.sfcard)…', 'open-file'],
-      ['Save as card file (.sfcard)', 'save-file-as'],
-    ]) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = label;
-      b.addEventListener('click', () => {
-        more.hidden = true;
-        run(cmd);
-      });
-      more.appendChild(b);
-    }
-    function toggleMore(e) {
-      e.stopPropagation();
-      more.hidden = !more.hidden;
-    }
-    document.addEventListener('click', (e) => {
-      if (!more.contains(e.target)) more.hidden = true;
-    });
-    document.body.append(more, bar);
-    document.body.classList.add('sf-has-toolbar');
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', buildToolbar);
-  else buildToolbar();
 
   // Keep the library across browser storage clean-ups where the phone allows it.
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

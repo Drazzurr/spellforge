@@ -88,6 +88,16 @@ function createMainWindow() {
         if (ready) break;
         await new Promise((r) => setTimeout(r, 250));
       }
+      if (process.env.SPELLFORGE_SHOT_JS) {
+        await mainWindow.webContents.executeJavaScript(process.env.SPELLFORGE_SHOT_JS).catch((e) => console.log('shot js failed', e.message));
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+      if (process.env.SPELLFORGE_SHOT_SIZE) {
+        const [w, h] = process.env.SPELLFORGE_SHOT_SIZE.split('x').map(Number);
+        mainWindow.setMinimumSize(200, 200);
+        mainWindow.setContentSize(w, h);
+        await new Promise((r) => setTimeout(r, 800));
+      }
       const img = await mainWindow.webContents.capturePage();
       fs.writeFileSync(path.resolve(args.screenshot), img.toPNG());
       app.quit();
@@ -154,6 +164,8 @@ function buildMenu() {
         { label: 'Open Card File…', accelerator: 'CmdOrCtrl+O', click: () => send('open-file') },
         { type: 'separator' },
         { label: 'Export PNG…', accelerator: 'CmdOrCtrl+E', click: () => send('export-png') },
+        { label: 'Export JPEG…', accelerator: 'CmdOrCtrl+Shift+E', click: () => send('export-jpeg') },
+        { label: 'Library…', accelerator: 'CmdOrCtrl+L', click: () => mainWindow?.webContents.executeJavaScript('window.spellforgeUI && spellforgeUI.openLibrary()').catch(() => {}) },
         { type: 'separator' },
         { label: 'Open Library Folder', click: () => shell.openPath(libraryDir()) },
         { label: 'Open Exports Folder', click: () => shell.openPath(exportsDir()) },
@@ -365,10 +377,11 @@ function registerIpc() {
     const card = data?.format === 'spellforge-card' ? data.card : Array.isArray(data) ? data[0]?.data : data;
     return { path: res.filePaths[0], card };
   });
-  ipcMain.handle('file:save-png', async (e, { name, dataUrl, bytes }) => {
+  ipcMain.handle('file:save-png', async (e, { name, dataUrl, bytes, type }) => {
+    const jpeg = type === 'image/jpeg';
     const res = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), {
-      defaultPath: path.join(readConfig().lastExportDir || exportsDir(), `${safeName(name)}.png`),
-      filters: [{ name: 'PNG image', extensions: ['png'] }],
+      defaultPath: path.join(readConfig().lastExportDir || exportsDir(), `${safeName(name)}.${jpeg ? 'jpg' : 'png'}`),
+      filters: [jpeg ? { name: 'JPEG image', extensions: ['jpg', 'jpeg'] } : { name: 'PNG image', extensions: ['png'] }],
     });
     if (res.canceled) return null;
     await fs.promises.writeFile(res.filePath, bytes ? Buffer.from(bytes) : Buffer.from(dataUrl.split(',')[1], 'base64'));

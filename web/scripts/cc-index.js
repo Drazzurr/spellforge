@@ -11,7 +11,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { PINNED_REF } = require('../../src/main/cc-manager');
 
-const ROOTS = ['creator', 'css', 'js', 'img', 'data', 'fonts', 'globalHTML', 'core', 'print', 'converter', 'phyrexian', 'theme', 'legal', 'about', 'tutorial'];
+// Only the card creator and its assets (see src/main/cc-manager.js isNeeded).
+const { isNeeded } = require('../../src/main/cc-manager');
 
 async function fromGithub() {
   const res = await fetch(`https://api.github.com/repos/joshbirnholz/cardconjurer/git/trees/${PINNED_REF}?recursive=1`, { headers: { 'user-agent': 'spellforge-build' } });
@@ -37,7 +38,7 @@ function fromDir(dir) {
   const arg = process.argv[2];
   if (!arg) throw new Error('usage: cc-index.js <checkout> | --github');
   const files = (arg === '--github' ? await fromGithub() : fromDir(path.resolve(arg)))
-    .filter(([p]) => ROOTS.includes(p.split('/')[0]))
+    .filter(([p]) => isNeeded(p))
     .sort((a, b) => (a[0] < b[0] ? -1 : 1));
   const out = path.join(__dirname, '..', 'src', 'cc-index.json');
   fs.writeFileSync(out, JSON.stringify({ ref: PINNED_REF, files }));

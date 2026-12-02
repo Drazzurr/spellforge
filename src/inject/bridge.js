@@ -67,6 +67,7 @@
       tempEntry = null;
       restoring = false;
     }
+    document.dispatchEvent(new CustomEvent('spellforge:card-loaded'));
   }
   // Serve the temporary entry through the localStorage shim without touching disk.
   let tempEntry = null;
@@ -467,13 +468,18 @@
       } catch (err) {
         toast(`Couldn't reopen your last card: ${err.message || err}`, true);
       }
+    } else {
+      // First run: start from a finished-looking card rather than an empty canvas.
+      try {
+        await applyPreset('creature');
+      } catch {}
     }
     autosaveEnabled = true;
   }
 
   // ---------------------------------------------------------------- menu commands
   let currentFile = null;
-  host.onCommand(async (name) => {
+  async function runCommand(name) {
     try {
       if (name === 'save') {
         const key = window.getCardName();
@@ -493,10 +499,12 @@
           await loadCardObject(res.card);
           toast(`Opened ${res.path}`);
         }
-      } else if (name === 'export-png') {
+      } else if (name === 'export-png' || name === 'export-jpeg') {
+        const jpeg = name === 'export-jpeg';
         await whenIdle();
-        const blob = await new Promise((r) => window.cardCanvas.toBlob(r, 'image/png'));
-        const res = host.platform === 'web' ? await host.savePng({ name: window.getCardName(), blob }) : await host.savePng({ name: window.getCardName(), bytes: await blob.arrayBuffer() });
+        const blob = await new Promise((r) => window.cardCanvas.toBlob(r, jpeg ? 'image/jpeg' : 'image/png', jpeg ? 0.92 : undefined));
+        const payload = { name: window.getCardName(), type: blob.type };
+        const res = host.platform === 'web' ? await host.savePng({ ...payload, blob }) : await host.savePng({ ...payload, bytes: await blob.arrayBuffer() });
         if (res?.path) toast(`Exported ${res.path}`);
       } else if (name === 'new-from-preset') {
         await openPresetPicker();
@@ -505,7 +513,8 @@
     } catch (err) {
       toast(`Spellforge: ${err.message || err}`, true);
     }
-  });
+  }
+  host.onCommand(runCommand);
 
   // ---------------------------------------------------------------- tiny UI helpers
   function toast(text, isError) {
@@ -545,27 +554,63 @@
     presets,
     applyPreset,
     openPresetPicker,
+    command: runCommand,
     frameStyles: () => [...document.querySelectorAll('#autoFrame option')].map((o) => ({ value: o.value, label: o.textContent.trim() })),
   };
 
   // Let Card Conjurer finish its own start-up first (it loads the default frame version asynchronously).
+  // Card fonts load on first use, so text drawn a moment earlier comes out in a fallback
+  // font. Start the common ones now, and redraw text whenever more fonts finish loading.
+  if (document.fonts) {
+    let fontTimer = 0;
+    document.fonts.addEventListener('loadingdone', () => {
+      clearTimeout(fontTimer);
+      fontTimer = setTimeout(() => {
+        if (!window.card?.text) return;
+        window.drawTextBuffer?.();
+        window.bottomInfoEdited?.();
+      }, 30);
+    });
+  }
+  // Card Conjurer bug: on the very first run it stores these settings as on but leaves the
+  // checkboxes unticked, so new users get cards without a collector line.
+  for (const [id, key] of [['#enableCollectorInfo', 'enableCollectorInfo'], ['#art-update-autofit', 'autoFit']]) {
+    const box = document.querySelector(id);
+    try {
+      if (box && !box.checked && window.localStorage.getItem(key) === 'true') box.checked = true;
+    } catch {}
+  }
+  const warmFonts = () =>
+    document.fonts
+      ? Promise.race([Promise.all(['belerenb', 'belerenbsc', 'mplantin', 'mplantini', 'matrix', 'matrixb', 'gothammedium', 'plantinsemibold'].map((f) => document.fonts.load(`32px ${f}`).catch(() => {}))), sleep(8000)])
+      : Promise.resolve();
   (async () => {
+    await warmFonts();
     const start = Date.now();
     while (!window.card.version && Date.now() - start < 15000) await sleep(200);
     await whenIdle();
-  })().then(() => {
+  })().then(async () => {
     takeSnapshot();
     const params = new URLSearchParams(location.search);
     const startPreset = params.get('preset');
-    if (!automation && !startPreset && !params.has('new')) offerRecovery();
-    else autosaveEnabled = !automation;
-    if (startPreset) applyPreset(startPreset).catch((err) => toast(`Spellforge: ${err.message || err}`, true));
-    else if (params.has('new')) openPresetPicker().catch((err) => toast(`Spellforge: ${err.message || err}`, true));
-    if (startPreset || params.has('new')) {
-      params.delete('preset');
-      params.delete('new');
-      history.replaceState(null, '', location.pathname + (params.toString() ? `?${params}` : ''));
+    const openKey = params.get('open'); // phone launcher: creator/?open=<library key>
+    const fail = (err) => toast(`Spellforge: ${err.message || err}`, true);
+    if (automation) {
+      autosaveEnabled = false;
+    } else if (openKey && host.libraryHas?.(openKey)) {
+      await loadCardObject(host.libraryGet(openKey)).catch(fail);
+      lastSaved = packedCardJSON();
+      takeSnapshot();
+      autosaveEnabled = true;
+    } else if (startPreset) {
+      await applyPreset(startPreset).catch(fail);
+      autosaveEnabled = true;
+    } else {
+      await offerRecovery();
+      if (params.has('new')) openPresetPicker().catch(fail);
     }
+    for (const p of ['preset', 'new', 'open']) params.delete(p);
+    if (location.search && !automation) history.replaceState(null, '', location.pathname + (params.toString() ? `?${params}` : ''));
     document.dispatchEvent(new CustomEvent('spellforge:ready'));
     window.__spellforgeReady = true;
   });

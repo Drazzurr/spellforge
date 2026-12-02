@@ -150,12 +150,12 @@
   };
 
   // ---------------------------------------------------------------- offline packs
-  const CORE = ['creator/', 'css/', 'js/', 'fonts/', 'globalHTML/', 'core/', 'data/fonts/', 'data/scripts/', 'data/styles/', 'img/manaSymbols/', 'img/watermarks/', 'img/setSymbols/'];
+  const CORE = ['creator/', 'css/', 'js/', 'fonts/', 'img/manaSymbols/', 'img/watermarks/', 'img/setSymbols/'];
   const isRootImg = (p) => /^img\/[^/]+$/.test(p);
   const PACKS = [
     { id: 'core', name: 'Essentials', note: 'App code, fonts, mana and set symbols', test: (p) => CORE.some((c) => p.startsWith(c)) || isRootImg(p) },
     { id: 'm15', name: 'Modern frames', note: 'The standard frames most cards use', test: (p) => p.startsWith('img/frames/m15/') },
-    { id: 'all', name: 'Everything', note: 'Every frame style, plus samples', test: (p) => !p.startsWith('data/images/') },
+    { id: 'all', name: 'Everything', note: 'Every frame style', test: () => true },
   ];
   let index = null;
   let cached = new Set();

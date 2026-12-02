@@ -21,6 +21,7 @@ fs.mkdirSync(path.join(own, 'vendor'), { recursive: true });
 for (const f of ['bridge-early.js', 'bridge.js', 'bridge.css']) fs.copyFileSync(path.join(root, 'src', 'inject', f), path.join(own, f));
 for (const f of ['host.js', 'host.css']) fs.copyFileSync(path.join(src, 'inject', f), path.join(own, f));
 fs.copyFileSync(path.join(root, 'src', 'presets', 'presets.json'), path.join(own, 'presets.json'));
+for (const f of ['ui.css', 'ui.js', 'shell-head.html', 'shell-tail.html']) fs.copyFileSync(path.join(root, 'src', 'ui', f), path.join(own, f));
 fs.copyFileSync(require.resolve('jszip/dist/jszip.min.js'), path.join(own, 'vendor', 'jszip.min.js'));
 fs.writeFileSync(path.join(dist, '.nojekyll'), '');
 
@@ -38,11 +39,17 @@ const hash = crypto.createHash('sha256');
 for (const f of files) hash.update(f).update(fs.readFileSync(path.join(dist, f)));
 const version = hash.digest('hex').slice(0, 12);
 
+// Card Conjurer's site stylesheet holds the card fonts' @font-face rules; the service worker
+// extracts just those, so it needs the stylesheet's current name.
+const ccFiles = JSON.parse(fs.readFileSync(path.join(src, 'cc-index.json'), 'utf8')).files.map(([p]) => p);
+const ccStyle = ccFiles.filter((p) => /^css\/style-\d+\.css$/.test(p)).sort((a, b) => parseInt(a.slice(10)) - parseInt(b.slice(10))).pop() || 'css/style-9.css';
+
 const swPath = path.join(dist, 'sw.js');
 const sw = fs
   .readFileSync(swPath, 'utf8')
   .replace('__CC_REF__', PINNED_REF)
   .replace('__SHELL_VERSION__', version)
+  .replace('__CC_STYLE__', ccStyle)
   .replace('__SHELL_FILES__', JSON.stringify(files));
 fs.writeFileSync(swPath, sw);
 console.log(`web/dist built: ${files.length} files, shell ${version}, Card Conjurer ${PINNED_REF.slice(0, 7)}`);

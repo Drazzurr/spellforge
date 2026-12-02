@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { Library, looksLikeCard } = require('../src/main/library');
-const { injectIntoHtml, wrapFragment } = require('../src/main/protocol-html');
+const { injectIntoHtml, wrapFragment, isCreatorPath, fontFaceCss } = require('../src/main/protocol-html');
 const { parseArgs } = require('../src/main/args');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
@@ -38,14 +38,19 @@ test('looksLikeCard tells cards from settings', () => {
   assert.strictEqual(looksLikeCard('{"a":1,"bbbbbbbbbbbbbbbbbb":2}'), false);
 });
 
-test('fragments are wrapped and bridge scripts injected', () => {
-  const root = tmp();
-  fs.mkdirSync(path.join(root, 'globalHTML'));
-  fs.writeFileSync(path.join(root, 'globalHTML', 'header.html'), '<!DOCTYPE html><html><head><title>x</title></head><body>');
-  fs.writeFileSync(path.join(root, 'globalHTML', 'footer.html'), '</body></html>');
-  const html = injectIntoHtml(wrapFragment(root, '<div id="content"></div>'));
+test('the creator fragment is wrapped in Spellforge\'s own shell, not the site', () => {
+  const html = injectIntoHtml(wrapFragment('<div id="content"></div>'));
   assert.ok(html.indexOf('bridge-early.js') < html.indexOf('<title>'));
   assert.ok(html.indexOf('bridge.js"') > html.indexOf('id="content"'));
+  assert.ok(html.includes('/__spellforge/ui.css') && html.includes('/__spellforge/ui.js'));
+  assert.ok(!html.includes('globalHTML') && !html.includes('hamburger'));
+});
+
+test('only the creator is served; card fonts are extracted from the site stylesheet', () => {
+  assert.ok(isCreatorPath('/creator/') && isCreatorPath('/creator') && isCreatorPath('/creator/index.html'));
+  assert.ok(!isCreatorPath('/') && !isCreatorPath('/gallery/') && !isCreatorPath('/print/'));
+  const css = fontFaceCss('body{color:red}@font-face {\n\tfont-family: belerenb;\n\tsrc: url("../fonts/beleren-b.ttf") format(\'truetype\');\n}.x{}');
+  assert.ok(css.startsWith('@font-face') && css.includes('url("/fonts/beleren-b.ttf")') && !css.includes('color:red'));
 });
 
 test('command line arguments', () => {
