@@ -36,7 +36,11 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Spellforge-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Spellforge-Portable-${version}.${ext}"
     },
     "directories": {
       "output": "dist"
