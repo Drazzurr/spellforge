@@ -6,17 +6,28 @@ const path = require('node:path');
 const INJECT_HEAD = `<script src="/__spellforge/bridge-early.js"></script>`;
 const INJECT_BODY = `<link rel="stylesheet" href="/__spellforge/bridge.css"><script defer src="/__spellforge/bridge.js"></script>`;
 
-function wrapFragment(root, fragment) {
-  const read = (f) => {
-    try {
-      return fs.readFileSync(path.join(root, 'globalHTML', f), 'utf8');
-    } catch {
-      return '';
-    }
-  };
-  const header = read('header.html') || '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>';
-  const footer = read('footer.html') || '</body></html>';
-  return header + fragment + footer;
+const SHELL_DIR = path.join(__dirname, '..', 'ui');
+
+/**
+ * Card Conjurer's creator page is an htmx fragment its web server wraps in the site's
+ * header/footer (navigation, menu, other tools). Spellforge wraps it in its own minimal
+ * shell instead, so only the card creator itself is ever shown.
+ */
+function wrapFragment(fragment, shellDir = SHELL_DIR) {
+  const head = fs.readFileSync(path.join(shellDir, 'shell-head.html'), 'utf8');
+  const tail = fs.readFileSync(path.join(shellDir, 'shell-tail.html'), 'utf8');
+  return head + fragment + tail;
+}
+
+/** Only the card creator is part of Spellforge; every other page of the site leads there. */
+function isCreatorPath(rel) {
+  return /^\/?creator(\/|\/index\.html)?$/i.test(rel);
+}
+
+/** The @font-face rules from Card Conjurer's site stylesheet (the card fonts), with absolute URLs. */
+function fontFaceCss(css) {
+  const blocks = css.match(/@font-face\s*{[^}]*}/g) || [];
+  return blocks.map((b) => b.replace(/url\((['"]?)\.\.\/fonts\//g, 'url($1/fonts/')).join('\n');
 }
 
 function injectIntoHtml(html) {
@@ -31,4 +42,4 @@ function injectIntoHtml(html) {
   return bodyEnd >= 0 ? html.slice(0, bodyEnd) + INJECT_BODY + html.slice(bodyEnd) : html + INJECT_BODY;
 }
 
-module.exports = { injectIntoHtml, wrapFragment, INJECT_HEAD, INJECT_BODY };
+module.exports = { injectIntoHtml, wrapFragment, isCreatorPath, fontFaceCss, SHELL_DIR, INJECT_HEAD, INJECT_BODY };

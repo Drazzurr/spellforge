@@ -14,14 +14,44 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const TEMP_KEY = '__spellforge_temp__';
 
-  /** Same serialisation Card Conjurer's own saveCard() uses (decoded images removed). */
-  function serializeCard() {
-    const copy = JSON.parse(JSON.stringify(window.card));
-    (copy.frames || []).forEach((frame) => {
-      delete frame.image;
-      (frame.masks || []).forEach((mask) => delete mask.image);
+  // ---------------------------------------------------------------- serialisation
+  // Same result as Card Conjurer's own saveCard() (decoded <img> objects dropped), in one pass.
+  const dropImages = (k, v) => (k === 'image' && v && typeof v === 'object' ? undefined : v);
+  const cardJSON = () => JSON.stringify(window.card, dropImages);
+  const serializeCard = () => JSON.parse(cardJSON());
+
+  // Undo snapshots and auto-save comparisons share big strings (uploaded art is a multi-MB
+  // data: URL) through a table, so 60 undo steps cost kilobytes instead of hundreds of MB.
+  const BIG = 4096;
+  const bigToToken = new Map();
+  const tokenToBig = new Map();
+  let bigSeq = 0;
+  function packedCardJSON() {
+    return JSON.stringify(window.card, (k, v) => {
+      if (k === 'image' && v && typeof v === 'object') return undefined;
+      if (typeof v === 'string' && v.length > BIG) {
+        let t = bigToToken.get(v);
+        if (!t) {
+          t = `\u0000sf${++bigSeq}`;
+          bigToToken.set(v, t);
+          tokenToBig.set(t, v);
+        }
+        return t;
+      }
+      return v;
     });
-    return copy;
+  }
+  const unpack = (packed) => JSON.parse(packed, (k, v) => (typeof v === 'string' && v.charCodeAt(0) === 0 && tokenToBig.has(v) ? tokenToBig.get(v) : v));
+  /** Forget big strings no snapshot refers to any more. */
+  function pruneBigStrings(live) {
+    const used = new Set();
+    for (const s of live) if (s) for (const m of s.matchAll(/\\u0000sf\d+/g)) used.add(m[0].replace('\\u0000', '\u0000'));
+    for (const [t, v] of tokenToBig) {
+      if (!used.has(t)) {
+        tokenToBig.delete(t);
+        bigToToken.delete(v);
+      }
+    }
   }
 
   /** Loads a Card Conjurer card object using Card Conjurer's own loader. */
@@ -37,6 +67,7 @@
       tempEntry = null;
       restoring = false;
     }
+    document.dispatchEvent(new CustomEvent('spellforge:card-loaded'));
   }
   // Serve the temporary entry through the localStorage shim without touching disk.
   let tempEntry = null;
@@ -44,42 +75,127 @@
   const origGet = shim.getItem.bind(shim);
   shim.getItem = (k) => (String(k) === TEMP_KEY && tempEntry != null ? tempEntry : origGet(k));
 
-  /** Resolves when images have loaded and the card canvas has stopped changing. */
-  async function whenIdle({ timeoutMs = 20000 } = {}) {
-    const start = Date.now();
-    if (document.fonts?.ready) await document.fonts.ready;
-    let last = null;
-    let stable = 0;
-    while (Date.now() - start < timeoutMs) {
-      await sleep(150);
-      if (window.__spellforgePendingImages && window.__spellforgePendingImages() > 0) {
-        stable = 0;
-        continue;
-      }
-      const sig = canvasSignature();
-      if (sig === last) {
-        if (++stable >= 3) return true;
-      } else {
-        stable = 0;
-        last = sig;
-      }
+  // ---------------------------------------------------------------- smoother rendering
+  // Card Conjurer redraws every frame layer at full size (2010x2814) each time any frame or
+  // mask image finishes loading, so switching to a card with 6 frames used to redraw all
+  // layers a dozen or more times in a row. Here those redraws are merged into one per
+  // screen refresh. Anything that reads the finished card (export, getImageData, a direct
+  // drawCard call) first runs a pending redraw, so results are identical.
+  const render = { lastDrawAt: performance.now(), framesPending: false, cardPending: false, textPending: false, scripts: 0, textMs: 80 };
+  const rawDrawFrames = window.drawFrames;
+  const rawDrawCard = window.drawCard;
+  let drawRaf = 0;
+  let drawTimer = 0;
+  let inFlush = false;
+  /** Runs a pending redraw now. Returns true if there was one. */
+  function flushDraw() {
+    if (!render.framesPending && !render.cardPending) return false;
+    const frames = render.framesPending;
+    render.framesPending = render.cardPending = false;
+    cancelAnimationFrame(drawRaf);
+    clearTimeout(drawTimer);
+    inFlush = true;
+    try {
+      if (frames) rawDrawFrames(); // ends by drawing the card
+      else rawDrawCard();
+    } finally {
+      inFlush = false;
+      render.lastDrawAt = performance.now();
     }
-    return false;
+    return true;
+  }
+  function scheduleDraw() {
+    render.lastDrawAt = performance.now();
+    if (drawRaf) return;
+    drawRaf = requestAnimationFrame(() => ((drawRaf = 0), flushDraw()));
+    clearTimeout(drawTimer);
+    drawTimer = setTimeout(() => ((drawRaf = (cancelAnimationFrame(drawRaf), 0)), flushDraw()), 50); // hidden windows get no animation frames
+  }
+  if (typeof rawDrawFrames === 'function' && typeof rawDrawCard === 'function') {
+    window.drawFrames = function drawFrames() {
+      if (inFlush) return rawDrawFrames();
+      render.framesPending = true;
+      scheduleDraw();
+    };
+    window.drawCard = function drawCard() {
+      if (inFlush) return rawDrawCard();
+      render.cardPending = true;
+      scheduleDraw();
+    };
+    const c = window.cardCanvas;
+    for (const m of ['toDataURL', 'toBlob']) {
+      const f = c[m].bind(c);
+      c[m] = (...a) => (flushDraw(), f(...a));
+    }
   }
 
-  function canvasSignature() {
-    const c = window.cardCanvas;
-    if (!c) return '';
-    // Sample a coarse grid instead of hashing millions of pixels.
-    const ctx = c.getContext('2d');
-    const w = c.width;
-    const h = c.height;
-    let acc = 0;
-    for (let y = 1; y < 16; y++) {
-      const row = ctx.getImageData(0, Math.floor((h * y) / 16), w, 1).data;
-      for (let i = 0; i < row.length; i += 4 * 37) acc = (acc * 31 + row[i] + row[i + 1] * 3 + row[i + 2] * 7 + row[i + 3]) >>> 0;
+  // Typing: Card Conjurer waits a fixed 500 ms after each keystroke before redrawing text.
+  // Use the time the last text redraw actually took instead, so fast machines feel instant
+  // and slow phones don't redraw on every key.
+  if (typeof window.drawText === 'function') {
+    window.drawTextBuffer = function drawTextBuffer() {
+      clearTimeout(window.writingText);
+      render.textPending = true;
+      const delay = Math.min(450, Math.max(90, render.textMs * 1.5));
+      window.writingText = setTimeout(async () => {
+        const t = performance.now();
+        try {
+          await window.drawText();
+        } finally {
+          render.textMs = performance.now() - t;
+          render.textPending = false;
+          render.lastDrawAt = performance.now();
+        }
+      }, delay);
+    };
+  }
+
+  // The collector line is redrawn once per frame added; merge overlapping redraws into one.
+  if (typeof window.bottomInfoEdited === 'function') {
+    const rawBottom = window.bottomInfoEdited;
+    let running = null;
+    let again = false;
+    window.bottomInfoEdited = function bottomInfoEdited() {
+      if (running) {
+        again = true;
+        return running;
+      }
+      running = (async () => {
+        do {
+          again = false;
+          await rawBottom();
+        } while (again);
+      })().finally(() => (running = null));
+      return running;
+    };
+  }
+
+  // Frame packs and versions arrive as <script> tags; count the ones still loading.
+  if (typeof window.loadScript === 'function') {
+    const rawLoadScript = window.loadScript;
+    window.loadScript = function loadScript(src) {
+      render.scripts++;
+      const p = rawLoadScript(src);
+      p.then(
+        () => render.scripts--,
+        () => render.scripts--,
+      );
+      return p;
+    };
+  }
+
+  /** Resolves when images, scripts and text have loaded and nothing has drawn for a moment. */
+  async function whenIdle({ timeoutMs = 20000, quietMs = 200 } = {}) {
+    const start = Date.now();
+    if (document.fonts?.ready) await document.fonts.ready;
+    while (Date.now() - start < timeoutMs) {
+      await sleep(40);
+      const busy = render.framesPending || render.cardPending || render.textPending || render.scripts > 0 || (window.__spellforgePendingImages && window.__spellforgePendingImages() > 0);
+      if (busy) continue;
+      if (performance.now() - render.lastDrawAt >= quietMs) return true;
     }
-    return String(acc);
+    flushDraw();
+    return false;
   }
 
   /**
@@ -252,13 +368,14 @@
   function scheduleSnapshot() {
     if (restoring) return;
     clearTimeout(snapTimer);
-    snapTimer = setTimeout(takeSnapshot, 700);
+    snapTimer = setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(takeSnapshot, { timeout: 1000 }) : takeSnapshot()), 700);
   }
+  let snapCount = 0;
   function takeSnapshot() {
     if (restoring) return;
     let json;
     try {
-      json = JSON.stringify(serializeCard());
+      json = packedCardJSON();
     } catch {
       return;
     }
@@ -267,6 +384,7 @@
       undoStack.push(lastSnapshot);
       if (undoStack.length > 60) undoStack.shift();
       redoStack.length = 0;
+      if (++snapCount % 20 === 0) pruneBigStrings([...undoStack, ...redoStack, json, lastSaved]);
     }
     lastSnapshot = json;
   }
@@ -275,14 +393,14 @@
     if (!undoStack.length) return toast('Nothing to undo');
     redoStack.push(lastSnapshot);
     lastSnapshot = undoStack.pop();
-    await loadCardObject(lastSnapshot);
+    await loadCardObject(unpack(lastSnapshot));
     toast('Undone');
   }
   async function redo() {
     if (!redoStack.length) return toast('Nothing to redo');
     undoStack.push(lastSnapshot);
     lastSnapshot = redoStack.pop();
-    await loadCardObject(lastSnapshot);
+    await loadCardObject(unpack(lastSnapshot));
     toast('Redone');
   }
   ['input', 'change', 'mouseup', 'drop'].forEach((ev) => document.addEventListener(ev, scheduleSnapshot, true));
@@ -311,44 +429,61 @@
   const automation = new URLSearchParams(location.search).has('automation');
   let lastSaved = null;
   let autosaveEnabled = false; // starts after the recovery check, so it can't overwrite the file being offered
-  setInterval(async () => {
+  function autosaveNow() {
     if (restoring || automation || !autosaveEnabled) return;
-    let json;
+    let packed;
     try {
-      json = JSON.stringify(serializeCard());
+      packed = packedCardJSON();
     } catch {
       return;
     }
-    if (json !== lastSaved) {
-      lastSaved = json;
-      host.autosave(json);
-    }
-  }, 10000);
+    if (packed === lastSaved) return;
+    lastSaved = packed;
+    host.autosave(cardJSON());
+  }
+  setInterval(() => (window.requestIdleCallback ? requestIdleCallback(autosaveNow, { timeout: 3000 }) : autosaveNow()), 10000);
+  // Leaving the page (closing the window, reloading): save the very latest state.
+  window.addEventListener('pagehide', () => {
+    if (host.autosaveSync && autosaveEnabled && !automation && !restoring) {
+      try {
+        const packed = packedCardJSON();
+        if (packed !== lastSaved) host.autosaveSync(cardJSON());
+      } catch {}
+    } else autosaveNow();
+  });
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && autosaveNow());
 
+  /** Reopens the card you were last working on (auto-saved), so closing the app never loses work. */
   async function offerRecovery() {
-    const rec = await host.getRecovery();
+    let rec = null;
+    try {
+      rec = await host.getRecovery();
+    } catch {}
+    if (rec && rec.json) {
+      try {
+        await loadCardObject(rec.json);
+        lastSaved = packedCardJSON();
+        takeSnapshot();
+        toast(rec.afterCrash ? `Recovered your unsaved card${rec.name ? ` "${rec.name}"` : ''}.` : `Picked up where you left off${rec.name ? `: ${rec.name}` : ''}.`);
+      } catch (err) {
+        toast(`Couldn't reopen your last card: ${err.message || err}`, true);
+      }
+    } else {
+      // First run: start from a finished-looking card rather than an empty canvas.
+      try {
+        await applyPreset('creature');
+      } catch {}
+    }
     autosaveEnabled = true;
-    if (!rec) return;
-    const when = new Date(rec.savedAt).toLocaleString();
-    banner(`Spellforge found an unsaved card from ${when} (${rec.name || 'unnamed'}).`, [
-      {
-        label: 'Restore it',
-        run: async () => {
-          await loadCardObject(rec.json);
-          toast('Card restored');
-        },
-      },
-      { label: 'Discard', run: () => host.clearRecovery() },
-    ]);
   }
 
   // ---------------------------------------------------------------- menu commands
   let currentFile = null;
-  host.onCommand(async (name) => {
+  async function runCommand(name) {
     try {
       if (name === 'save') {
         const key = window.getCardName();
-        window.localStorage.setItem(key, JSON.stringify(serializeCard()));
+        window.localStorage.setItem(key, cardJSON());
         window.loadAvailableCards();
         toast(`Saved "${key}" to your library`);
       } else if (name === 'save-file' || name === 'save-file-as') {
@@ -364,9 +499,12 @@
           await loadCardObject(res.card);
           toast(`Opened ${res.path}`);
         }
-      } else if (name === 'export-png') {
-        const dataUrl = await exportPNG();
-        const res = await host.savePng({ name: window.getCardName(), dataUrl });
+      } else if (name === 'export-png' || name === 'export-jpeg') {
+        const jpeg = name === 'export-jpeg';
+        await whenIdle();
+        const blob = await new Promise((r) => window.cardCanvas.toBlob(r, jpeg ? 'image/jpeg' : 'image/png', jpeg ? 0.92 : undefined));
+        const payload = { name: window.getCardName(), type: blob.type };
+        const res = host.platform === 'web' ? await host.savePng({ ...payload, blob }) : await host.savePng({ ...payload, bytes: await blob.arrayBuffer() });
         if (res?.path) toast(`Exported ${res.path}`);
       } else if (name === 'new-from-preset') {
         await openPresetPicker();
@@ -375,7 +513,8 @@
     } catch (err) {
       toast(`Spellforge: ${err.message || err}`, true);
     }
-  });
+  }
+  host.onCommand(runCommand);
 
   // ---------------------------------------------------------------- tiny UI helpers
   function toast(text, isError) {
@@ -415,27 +554,63 @@
     presets,
     applyPreset,
     openPresetPicker,
+    command: runCommand,
     frameStyles: () => [...document.querySelectorAll('#autoFrame option')].map((o) => ({ value: o.value, label: o.textContent.trim() })),
   };
 
   // Let Card Conjurer finish its own start-up first (it loads the default frame version asynchronously).
+  // Card fonts load on first use, so text drawn a moment earlier comes out in a fallback
+  // font. Start the common ones now, and redraw text whenever more fonts finish loading.
+  if (document.fonts) {
+    let fontTimer = 0;
+    document.fonts.addEventListener('loadingdone', () => {
+      clearTimeout(fontTimer);
+      fontTimer = setTimeout(() => {
+        if (!window.card?.text) return;
+        window.drawTextBuffer?.();
+        window.bottomInfoEdited?.();
+      }, 30);
+    });
+  }
+  // Card Conjurer bug: on the very first run it stores these settings as on but leaves the
+  // checkboxes unticked, so new users get cards without a collector line.
+  for (const [id, key] of [['#enableCollectorInfo', 'enableCollectorInfo'], ['#art-update-autofit', 'autoFit']]) {
+    const box = document.querySelector(id);
+    try {
+      if (box && !box.checked && window.localStorage.getItem(key) === 'true') box.checked = true;
+    } catch {}
+  }
+  const warmFonts = () =>
+    document.fonts
+      ? Promise.race([Promise.all(['belerenb', 'belerenbsc', 'mplantin', 'mplantini', 'matrix', 'matrixb', 'gothammedium', 'plantinsemibold'].map((f) => document.fonts.load(`32px ${f}`).catch(() => {}))), sleep(8000)])
+      : Promise.resolve();
   (async () => {
+    await warmFonts();
     const start = Date.now();
     while (!window.card.version && Date.now() - start < 15000) await sleep(200);
     await whenIdle();
-  })().then(() => {
+  })().then(async () => {
     takeSnapshot();
     const params = new URLSearchParams(location.search);
     const startPreset = params.get('preset');
-    if (!automation && !startPreset && !params.has('new')) offerRecovery();
-    else autosaveEnabled = !automation;
-    if (startPreset) applyPreset(startPreset).catch((err) => toast(`Spellforge: ${err.message || err}`, true));
-    else if (params.has('new')) openPresetPicker().catch((err) => toast(`Spellforge: ${err.message || err}`, true));
-    if (startPreset || params.has('new')) {
-      params.delete('preset');
-      params.delete('new');
-      history.replaceState(null, '', location.pathname + (params.toString() ? `?${params}` : ''));
+    const openKey = params.get('open'); // phone launcher: creator/?open=<library key>
+    const fail = (err) => toast(`Spellforge: ${err.message || err}`, true);
+    if (automation) {
+      autosaveEnabled = false;
+    } else if (openKey && host.libraryHas?.(openKey)) {
+      await loadCardObject(host.libraryGet(openKey)).catch(fail);
+      lastSaved = packedCardJSON();
+      takeSnapshot();
+      autosaveEnabled = true;
+    } else if (startPreset) {
+      await applyPreset(startPreset).catch(fail);
+      autosaveEnabled = true;
+    } else {
+      await offerRecovery();
+      if (params.has('new')) openPresetPicker().catch(fail);
     }
+    for (const p of ['preset', 'new', 'open']) params.delete(p);
+    if (location.search && !automation) history.replaceState(null, '', location.pathname + (params.toString() ? `?${params}` : ''));
     document.dispatchEvent(new CustomEvent('spellforge:ready'));
     window.__spellforgeReady = true;
   });

@@ -14,6 +14,7 @@ function parseArgs(argv) {
     else if (a === '--jpeg') out.jpeg = true;
     else if (a === '--screenshot') out.screenshot = next();
     else if (a === '--selftest') out.selftest = true;
+    else if (a === '--bench') out.bench = true;
     else if (a === '--library-dir') out.libraryDir = next();
   }
   return out;

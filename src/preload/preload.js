@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('spellforgeHost', {
 
   // --- async ---
   autosave: (json) => ipcRenderer.invoke('autosave:write', json),
+  autosaveSync: (json) => ipcRenderer.sendSync('autosave:write-sync', json),
   getRecovery: () => ipcRenderer.invoke('autosave:recovery'),
   clearRecovery: () => ipcRenderer.invoke('autosave:clear'),
   saveCardFile: (payload) => ipcRenderer.invoke('file:save-card', payload),

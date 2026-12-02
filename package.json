@@ -10,6 +10,7 @@
     "render": "electron . --render",
     "test": "node --test \"test/**/*.test.js\"",
     "selftest": "electron . --selftest",
+    "bench": "electron . --bench",
     "dist:win": "electron-builder --win nsis portable",
     "dist:dir": "electron-builder --dir"
   },

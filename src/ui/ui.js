@@ -1,0 +1,442 @@
+/*
+ * Spellforge editor UI.
+ *
+ * Card Conjurer's creator page is loaded inside Spellforge's own page shell (no site
+ * header, menu, footer or other tools). This script then rebuilds the layout: a top bar,
+ * a section rail, one panel at a time, and a card stage. Card Conjurer's own controls are
+ * moved (not copied) into our panels, so every one of its features keeps working with its
+ * original event handlers, and the drawing engine is untouched.
+ */
+(() => {
+  if (!document.querySelector('#creator-menu-sections') || !document.querySelector('#previewCanvas')) return;
+  const $ = (s, el = document) => el.querySelector(s);
+  const host = window.spellforgeHost || {};
+  const isWeb = host.platform === 'web';
+  const BASE = window.__SF_BASE__ || '/';
+
+  const ICONS = {
+    frame: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M7 7h10M7 11h10v7H7z"/>',
+    text: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
+    art: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/>',
+    setSymbol: '<path d="M12 3 4 7v6c0 4 3.5 7 8 8 4.5-1 8-4 8-8V7z"/>',
+    watermark: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
+    bottomInfo: '<path d="M4 7h16M4 12h10M4 17h7"/>',
+    import: '<path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v3h16v-3"/>',
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+    redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    library: '<path d="M4 4h4v16H4zM10 4h4v16h-4z"/><path d="m16 5 3.5-1 3 15.5-3.5 1z"/>',
+    save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
+    export: '<path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5"/><path d="M5 13v7h14v-7"/>',
+    home: '<path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10"/>',
+    more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+    zoomIn: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M11 8v6M8 11h6"/>',
+    zoomOut: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6"/>',
+    fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+    close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  };
+  const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
+  const el = (tag, attrs = {}, html = '') => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') e.className = v;
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+    if (html) e.innerHTML = html;
+    return e;
+  };
+  const command = (name) => window.spellforge?.command?.(name);
+
+  const SECTIONS = [
+    ['frame', 'Frame', 'Frames, masks and layers'],
+    ['text', 'Text', 'Name, type line, rules and more'],
+    ['art', 'Art', 'Upload, position and credit art'],
+    ['setSymbol', 'Set symbol', 'Expansion symbol and rarity'],
+    ['watermark', 'Watermark', 'Background watermark'],
+    ['bottomInfo', 'Collector', 'Collector line, artist, serial'],
+    ['import', 'Import', 'Real cards, pasted text, bulk tools'],
+  ];
+
+  // ------------------------------------------------------------------ layout
+  document.body.classList.add('sf-app');
+  const app = el('div', { class: 'sf-shell' });
+  const top = el('header', { class: 'sf-top' });
+  const rail = el('nav', { class: 'sf-rail', 'aria-label': 'Editor sections' });
+  const panel = el('section', { class: 'sf-panel' });
+  const panelHead = el('div', { class: 'sf-panel-head' }, '<h2></h2><p></p>');
+  const panelBody = el('div', { class: 'sf-panel-body' });
+  panel.append(panelHead, panelBody);
+  const stage = el('main', { class: 'sf-stage' });
+  const stageInner = el('div', { class: 'sf-stage-inner' });
+  stage.appendChild(stageInner);
+  app.append(top, rail, panel, stage);
+
+  // Top bar
+  const brand = el('div', { class: 'sf-brand' }, `${isWeb ? `<a class="sf-icon-btn sf-home" href="${BASE}" aria-label="Home">${icon('home')}</a>` : ''}<span class="sf-logo">◆</span><span class="sf-brand-name">Spellforge</span>`);
+  const title = el('div', { class: 'sf-card-title', title: 'Card name' });
+  const actions = el('div', { class: 'sf-actions' });
+  const btn = (k, label, fn, cls = '') => {
+    const b = el('button', { type: 'button', class: `sf-btn ${cls}`, title: label, 'aria-label': label, onclick: fn }, `${icon(k)}<span>${label}</span>`);
+    return b;
+  };
+  actions.append(
+    btn('undo', 'Undo', () => command('undo'), 'sf-quiet sf-hide-label'),
+    btn('redo', 'Redo', () => command('redo'), 'sf-quiet sf-hide-label'),
+    btn('plus', 'New', () => command('new-from-preset'), 'sf-quiet'),
+    btn('library', 'Library', () => openLibrary(), 'sf-quiet'),
+    btn('save', 'Save', () => command('save'), 'sf-quiet'),
+    btn('export', 'Export', (e) => toggleMenu(e, exportMenu), 'sf-primary'),
+  );
+  const exportMenu = el('div', { class: 'sf-menu', hidden: '' });
+  for (const [label, cmd, hint] of [
+    ['Export PNG', 'export-png', 'Full size, lossless. Best for Tabletop Simulator.'],
+    ['Export JPEG', 'export-jpeg', 'Smaller file.'],
+    ['Save card file (.sfcard)…', 'save-file-as', 'Editable copy to share or back up.'],
+    ['Open card file…', 'open-file', ''],
+  ]) {
+    exportMenu.appendChild(
+      el('button', { type: 'button', onclick: () => ((exportMenu.hidden = true), command(cmd)) }, `<span>${label}</span>${hint ? `<small>${hint}</small>` : ''}`),
+    );
+  }
+  actions.appendChild(exportMenu);
+  top.append(brand, title, actions);
+  function toggleMenu(e, menu) {
+    e.stopPropagation();
+    menu.hidden = !menu.hidden;
+  }
+  document.addEventListener('click', (e) => {
+    if (!exportMenu.contains(e.target)) exportMenu.hidden = true;
+  });
+
+  // Sections: Card Conjurer's whole section container moves into our panel (its card-type
+  // scripts add their own sections to it later, e.g. Planeswalker, Saga, Class).
+  const sectionsRoot = $('#creator-menu-sections');
+  sectionsRoot.classList.remove('margin-bottom');
+  panelBody.appendChild(sectionsRoot);
+  const sections = new Map();
+  const ICON_FOR_EXTRA = 'more';
+  function register(node) {
+    const id = node.id.replace(/^creator-menu-/, '');
+    if (!id || sections.has(id) || id === 'tutorial') return;
+    const known = SECTIONS.find((x) => x[0] === id);
+    const label = known ? known[1] : id.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
+    const sub = known ? known[2] : `${label} layout options`;
+    node.classList.remove('hidden');
+    node.classList.add('sf-section');
+    node.hidden = current !== id;
+    const b = el('button', { type: 'button', class: 'sf-rail-btn', 'data-section': id, onclick: () => show(id) }, `${icon(ICONS[id] ? id : ICON_FOR_EXTRA)}<span></span>`);
+    b.querySelector('span').textContent = label;
+    rail.appendChild(b);
+    sections.set(id, { node, button: b, label, sub });
+    if (!known) b.classList.add('sf-rail-extra');
+  }
+  let current = null;
+  for (const [id] of SECTIONS) {
+    const node = document.getElementById(`creator-menu-${id}`);
+    if (node) register(node);
+  }
+  for (const node of [...sectionsRoot.children]) if (node.id) register(node);
+  new MutationObserver(() => {
+    for (const node of [...sectionsRoot.children]) if (node.id && !sections.has(node.id.replace(/^creator-menu-/, ''))) register(node);
+  }).observe(sectionsRoot, { childList: true });
+  // The "automatically update frame" block and the download block sit outside the tabs.
+  const leftovers = [...document.querySelectorAll('.creator-menu > .readable-background')];
+  const auto = leftovers.find((d) => d.querySelector('#autoFrame'));
+  if (auto && sections.get('frame')) {
+    auto.classList.add('sf-auto-frame');
+    sections.get('frame').node.prepend(auto);
+  }
+  // Card Conjurer's own tabs, tutorial and download links are replaced by ours.
+  // (The tab strip stays in the hidden page: card-type scripts append their tabs to it.)
+  $('#creator-menu-tutorial')?.remove();
+  for (const d of leftovers) if (d !== auto) d.remove();
+
+  // Card stage
+  const canvas = $('#previewCanvas');
+  const cardWrap = el('div', { class: 'sf-card' });
+  cardWrap.appendChild(canvas);
+  stageInner.appendChild(cardWrap);
+  const zoomBar = el('div', { class: 'sf-zoom' });
+  zoomBar.append(
+    el('button', { type: 'button', class: 'sf-icon-btn', 'aria-label': 'Zoom out', onclick: () => setZoom(zoom / 1.2) }, icon('zoomOut')),
+    el('button', { type: 'button', class: 'sf-zoom-label', 'aria-label': 'Fit card', onclick: () => setZoom('fit') }, 'Fit'),
+    el('button', { type: 'button', class: 'sf-icon-btn', 'aria-label': 'Zoom in', onclick: () => setZoom(zoom * 1.2) }, icon('zoomIn')),
+  );
+  const hint = el('div', { class: 'sf-stage-hint' }, 'Drag the card to move art · Scroll or pinch to zoom art');
+  stage.append(zoomBar, hint);
+
+  // Popups (frame layer editor, textbox bounds) stay as dialogs.
+  for (const id of ['#frame-element-editor', '#textbox-editor']) {
+    const p = $(id);
+    if (p) {
+      p.classList.add('sf-dialog');
+      document.body.appendChild(p);
+    }
+  }
+  const notes = $('.notification-container');
+  const old = $('.main-content');
+  document.body.prepend(app);
+  if (old) {
+    old.classList.add('sf-engine'); // whatever Card Conjurer left behind stays out of sight
+  }
+  if (notes) document.body.appendChild(notes);
+
+  // ------------------------------------------------------------------ polish Card Conjurer's controls
+  // Number boxes without a visible caption get one from their aria-label.
+  // Rows of bare number boxes (X, Y, scale...) get small captions from their aria-labels.
+  for (const grid of panelBody.querySelectorAll('.input-grid')) {
+    const inputs = [...grid.children].filter((c) => c.matches('input[aria-label], select[aria-label]'));
+    if (inputs.length < 2) continue;
+    for (const input of inputs) {
+      const text = input
+        .getAttribute('aria-label')
+        .replace(/^Select /, '')
+        .replace(/^(Art|Set Symbol|Watermark|Serial Number)\s+/i, '')
+        .replace(/ Position$/, '');
+      const wrap = el('label', { class: 'sf-field' });
+      input.replaceWith(wrap);
+      wrap.append(el('span'), input);
+      wrap.firstChild.textContent = text;
+    }
+  }
+  // Card Conjurer explains its localStorage limit; Spellforge's library has none.
+  for (const h of panelBody.querySelectorAll('.collapsible')) if (/How are my cards saved/i.test(h.textContent)) h.parentElement.remove();
+  const ccSave = [...panelBody.querySelectorAll('#creator-menu-import > .readable-background')].find((d) => d.querySelector('#load-card-options'));
+  if (ccSave) {
+    const note = el('p', { class: 'sf-note' }, 'Saved cards live in your Spellforge library (no size limit). Use <b>Library</b> in the top bar to browse them.');
+    ccSave.prepend(note);
+  }
+  // Long explanatory captions become compact hints.
+  for (const h of panelBody.querySelectorAll('h5.input-description')) {
+    if (h.textContent.trim().length > 110 && !h.classList.contains('collapsible')) h.classList.add('sf-hint');
+  }
+
+  // ------------------------------------------------------------------ sections
+  function show(id) {
+    const s = sections.get(id);
+    if (!s) return;
+    if (current) {
+      sections.get(current).node.hidden = true;
+      sections.get(current).button.classList.remove('active');
+    }
+    current = id;
+    s.node.hidden = false;
+    s.button.classList.add('active');
+    panelHead.querySelector('h2').textContent = s.label;
+    panelHead.querySelector('p').textContent = s.sub;
+    panelBody.scrollTop = 0;
+    app.dataset.section = id;
+    try {
+      localStorage.setItem('sf-section', id);
+    } catch {}
+  }
+  let start = 'frame';
+  try {
+    start = localStorage.getItem('sf-section') || 'frame';
+  } catch {}
+  show(sections.has(start) ? start : 'frame');
+
+  // Text section: tapping a text field focuses the editor.
+  $('#text-options')?.addEventListener('click', () => setTimeout(() => $('#text-editor')?.focus({ preventScroll: true }), 0));
+
+  // ------------------------------------------------------------------ card title
+  function refreshTitle() {
+    let name = '';
+    try {
+      name = window.getCardName ? window.getCardName() : '';
+    } catch {}
+    title.textContent = name && name !== 'unnamed' ? name : 'Untitled card';
+  }
+  let titleTimer = 0;
+  document.addEventListener('input', () => {
+    clearTimeout(titleTimer);
+    titleTimer = setTimeout(refreshTitle, 300);
+  });
+  document.addEventListener('spellforge:card-loaded', refreshTitle);
+  document.addEventListener('spellforge:ready', refreshTitle);
+
+  // ------------------------------------------------------------------ zoom (view only)
+  let zoom = 'fit';
+  function fitScale() {
+    const r = stageInner.getBoundingClientRect();
+    return Math.max(0.1, Math.min((r.width - 32) / canvas.width, (r.height - 32) / canvas.height));
+  }
+  function setZoom(z) {
+    zoom = z === 'fit' ? 'fit' : Math.min(4, Math.max(0.15, z));
+    const s = zoom === 'fit' ? fitScale() : zoom;
+    cardWrap.style.width = `${Math.round(canvas.width * s)}px`;
+    zoomBar.querySelector('.sf-zoom-label').textContent = zoom === 'fit' ? 'Fit' : `${Math.round(s * 100)}%`;
+    stageInner.classList.toggle('sf-zoomed', zoom !== 'fit');
+    if (zoom !== 'fit') zoom = s;
+  }
+  new ResizeObserver(() => zoom === 'fit' && setZoom('fit')).observe(stageInner);
+  setZoom('fit');
+
+  // ------------------------------------------------------------------ art: touch drag, wheel and pinch zoom
+  // Card Conjurer drags art with the mouse only; pointer events add touch and pen.
+  const target = () => ($('#drag-target-setSymbol')?.checked ? 'setSymbol' : 'art');
+  const edited = () => (target() === 'art' ? window.artEdited?.() : window.setSymbolEdited?.());
+  const scaleToCard = () => (window.card?.width || 2010) / canvas.getBoundingClientRect().width;
+  const nudge = (id, d) => {
+    const i = $(id);
+    if (i) i.value = Math.round((parseFloat(i.value) || 0) + d);
+  };
+  const zoomBy = (factor) => {
+    const i = $(`#${target()}-zoom`);
+    if (!i) return;
+    i.value = Math.max(0.1, Math.round((parseFloat(i.value) || 100) * factor * 10) / 10);
+  };
+  const pointers = new Map();
+  let pinch = null;
+  let raf = 0;
+  const schedule = () => {
+    if (!raf) raf = requestAnimationFrame(() => ((raf = 0), edited()));
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return; // Card Conjurer's own mouse dragging handles this
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    const prev = pointers.get(e.pointerId);
+    if (!prev) return;
+    e.preventDefault();
+    const cur = { x: e.clientX, y: e.clientY };
+    pointers.set(e.pointerId, cur);
+    if (pointers.size === 1) {
+      const k = scaleToCard();
+      let dx = (cur.x - prev.x) * k;
+      let dy = (cur.y - prev.y) * k;
+      if (window.card?.landscape) [dx, dy] = [-dy, dx];
+      nudge(`#${target()}-x`, dx);
+      nudge(`#${target()}-y`, dy);
+      schedule();
+    } else if (pointers.size === 2 && pinch) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      zoomAround(d / pinch);
+      pinch = d;
+      schedule();
+    }
+  });
+  const end = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+  };
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+  canvas.style.touchAction = 'none';
+  /** Zoom the art keeping the card's centre point steady. */
+  function zoomAround(factor) {
+    const t = target();
+    const z = $(`#${t}-zoom`);
+    const before = parseFloat(z?.value) || 100;
+    zoomBy(factor);
+    const after = parseFloat(z?.value) || before;
+    if (t !== 'art' || !window.art) return;
+    const ratio = after / before;
+    const cx = (window.card?.width || 2010) / 2;
+    const cy = (window.card?.height || 2814) / 2;
+    const x = $('#art-x');
+    const y = $('#art-y');
+    x.value = Math.round(cx - (cx - (parseFloat(x.value) || 0)) * ratio);
+    y.value = Math.round(cy - (cy - (parseFloat(y.value) || 0)) * ratio);
+  }
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      if (e.ctrlKey && !e.deltaMode) {
+        // trackpad pinch arrives as ctrl+wheel
+        e.preventDefault();
+        zoomAround(Math.exp(-e.deltaY / 200));
+        schedule();
+        return;
+      }
+      e.preventDefault();
+      zoomAround(Math.exp(-e.deltaY / 600));
+      schedule();
+    },
+    { passive: false },
+  );
+
+  // ------------------------------------------------------------------ library drawer
+  const drawer = el('div', { class: 'sf-drawer', hidden: '', role: 'dialog', 'aria-label': 'Library' });
+  drawer.innerHTML = `<div class="sf-drawer-panel">
+    <div class="sf-drawer-head"><h2>Library</h2><button type="button" class="sf-icon-btn" data-close aria-label="Close">${icon('close')}</button></div>
+    <label class="sf-search">${icon('search')}<input type="search" placeholder="Search your cards" aria-label="Search your cards"></label>
+    <ul class="sf-lib-list"></ul>
+    <p class="sf-empty" hidden>No saved cards yet. Press <b>Save</b> to add the current card.</p>
+    <div class="sf-drawer-foot"><button type="button" class="sf-btn sf-quiet" data-open>Open card file…</button></div>
+  </div>`;
+  document.body.appendChild(drawer);
+  const list = $('.sf-lib-list', drawer);
+  const search = $('input', drawer);
+  drawer.addEventListener('click', (e) => {
+    if (e.target === drawer || e.target.closest('[data-close]')) closeLibrary();
+    if (e.target.closest('[data-open]')) {
+      closeLibrary();
+      command('open-file');
+    }
+  });
+  search.addEventListener('input', renderLibrary);
+  function cardKeys() {
+    try {
+      return JSON.parse(localStorage.getItem('cardKeys') || '[]');
+    } catch {
+      return [];
+    }
+  }
+  function renderLibrary() {
+    const q = search.value.trim().toLowerCase();
+    const keys = cardKeys().filter((k) => !q || k.toLowerCase().includes(q));
+    list.textContent = '';
+    $('.sf-empty', drawer).hidden = keys.length > 0 || !!q;
+    for (const key of keys) {
+      const li = el('li');
+      const open = el('button', { type: 'button', class: 'sf-lib-open' });
+      open.textContent = key;
+      open.addEventListener('click', async () => {
+        closeLibrary();
+        const json = localStorage.getItem(key);
+        if (json) {
+          await window.spellforge.loadCard(json);
+          document.dispatchEvent(new CustomEvent('spellforge:card-loaded'));
+        }
+      });
+      const del = el('button', { type: 'button', class: 'sf-icon-btn sf-danger', 'aria-label': `Delete ${key}` }, icon('trash'));
+      del.addEventListener('click', () => {
+        if (!confirm(`Delete "${key}"? It moves to the library's trash.`)) return;
+        localStorage.removeItem(key);
+        window.loadAvailableCards?.();
+        renderLibrary();
+      });
+      li.append(open, del);
+      list.appendChild(li);
+    }
+  }
+  function openLibrary() {
+    search.value = '';
+    renderLibrary();
+    drawer.hidden = false;
+    setTimeout(() => search.focus({ preventScroll: true }), 50);
+  }
+  function closeLibrary() {
+    drawer.hidden = true;
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeLibrary();
+      exportMenu.hidden = true;
+      document.querySelectorAll('.sf-dialog.opened').forEach((d) => d.classList.remove('opened'));
+    }
+  });
+
+  window.spellforgeUI = { show, openLibrary, setZoom };
+})();

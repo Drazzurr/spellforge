@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { protocol, net } = require('electron');
 const { pathToFileURL } = require('node:url');
-const { injectIntoHtml, wrapFragment } = require('./protocol-html');
+const { injectIntoHtml, wrapFragment, isCreatorPath, fontFaceCss } = require('./protocol-html');
 
 const SCHEME = 'cc';
 const ORIGIN = `${SCHEME}://app`;
@@ -33,6 +33,8 @@ function ownFiles(appRoot) {
     'bridge.js': path.join(appRoot, 'src', 'inject', 'bridge.js'),
     'bridge.css': path.join(appRoot, 'src', 'inject', 'bridge.css'),
     'presets.json': path.join(appRoot, 'src', 'presets', 'presets.json'),
+    'ui.css': path.join(appRoot, 'src', 'ui', 'ui.css'),
+    'ui.js': path.join(appRoot, 'src', 'ui', 'ui.js'),
     'vendor/jszip.min.js': require.resolve('jszip/dist/jszip.min.js'),
   };
 }
@@ -47,6 +49,10 @@ function handle(getCcDir, appRoot) {
     const url = new URL(request.url);
     let rel = decodeURIComponent(url.pathname);
 
+    if (rel === '/__spellforge/cc-fonts.css') {
+      const root = getCcDir();
+      return new Response(root ? ccFontsCss(root) : '', { headers: { 'content-type': 'text/css; charset=utf-8' } });
+    }
     if (rel.startsWith('/__spellforge/')) {
       const file = own[rel.slice('/__spellforge/'.length)];
       if (!file) return new Response('Not found', { status: 404 });
@@ -64,6 +70,8 @@ function handle(getCcDir, appRoot) {
     }
 
     if (file.endsWith('.html')) {
+      // Spellforge is the card creator only: other pages of the site go to the creator.
+      if (!isCreatorPath(rel) && !request.headers.get('hx-request')) return Response.redirect(`${ORIGIN}/creator/${url.search}`, 302);
       let html;
       try {
         html = fs.readFileSync(file, 'utf8');
@@ -74,12 +82,24 @@ function handle(getCcDir, appRoot) {
       if (request.headers.get('hx-request')) return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
       // Card Conjurer's pages (creator/, print/...) are fragments; its web server wraps them in
       // globalHTML/header.html + footer.html. Do the same, so each tool opens as a full page.
-      if (!/<html[\s>]/i.test(html)) html = wrapFragment(root, html);
+      if (!/<html[\s>]/i.test(html)) html = wrapFragment(html);
       html = injectIntoHtml(html);
       return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
     }
     return net.fetch(pathToFileURL(file).toString());
   });
+}
+
+let fontsCache = null;
+function ccFontsCss(root) {
+  if (fontsCache?.root === root) return fontsCache.css;
+  let css = '';
+  try {
+    const name = fs.readdirSync(path.join(root, 'css')).filter((f) => /^style-\d+\.css$/.test(f)).sort((a, b) => parseInt(a.slice(6)) - parseInt(b.slice(6))).pop();
+    if (name) css = fontFaceCss(fs.readFileSync(path.join(root, 'css', name), 'utf8'));
+  } catch {}
+  fontsCache = { root, css };
+  return css;
 }
 
 /** Card Conjurer loads a few libraries from CDNs; point them at bundled copies so it works offline. */
