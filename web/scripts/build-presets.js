@@ -49,8 +49,10 @@ async function build(page, def) {
         }
       };
       if (def.spec) {
-        const card = await spellforge.importSpec(def.spec, { frame: AUTO });
-        return { autoFrame: AUTO, card };
+        const style = def.autoFrame || AUTO;
+        if (![...document.querySelectorAll('#autoFrame option')].some((o) => o.value === style)) throw new Error(`unknown auto-frame style ${style}`);
+        const card = await spellforge.importSpec(def.spec, { frame: style });
+        return { autoFrame: style, card };
       }
       const { group, pack, frames } = def.pack;
       document.querySelector('#autoFrame').value = 'false';
