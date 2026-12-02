@@ -351,3 +351,19 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .sf-rail-extra { border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); }
 #text-options { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 .text-option { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------------------------------------------------------------- desktop title bar
+   On Windows the top bar is the window's title bar: it drags the window, and the window
+   buttons (drawn by the system in our colours) sit in the space it leaves on the right. */
+body.sf-titlebar .sf-top {
+  -webkit-app-region: drag;
+  app-region: drag;
+  user-select: none;
+  padding-left: 8px;
+  padding-right: calc(100vw - env(titlebar-area-width, 100vw) + 10px);
+}
+body.sf-titlebar .sf-top button,
+body.sf-titlebar .sf-top a,
+body.sf-titlebar .sf-top input,
+body.sf-titlebar .sf-top .sf-menu { -webkit-app-region: no-drag; app-region: no-drag; }
+.sf-app-menu { margin-right: 2px; }

@@ -29,6 +29,7 @@
     save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
     export: '<path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5"/><path d="M5 13v7h14v-7"/>',
     home: '<path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
     more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
     zoomIn: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M11 8v6M8 11h6"/>',
     zoomOut: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6"/>',
@@ -103,6 +104,28 @@
   }
   actions.appendChild(exportMenu);
   top.append(brand, title, actions);
+  // Desktop: the top bar is the window's title bar (drag to move, window buttons on the right),
+  // and the File/Edit/View menu opens from a button at its left.
+  if (!isWeb && host.showAppMenu) {
+    document.body.classList.add('sf-titlebar');
+    const menuBtn = el('button', { type: 'button', class: 'sf-icon-btn sf-app-menu', title: 'Menu (Alt)', 'aria-label': 'Menu' }, icon('menu'));
+    const openAppMenu = () => {
+      const r = menuBtn.getBoundingClientRect();
+      host.showAppMenu(r.left, r.bottom + 4);
+    };
+    menuBtn.addEventListener('click', openAppMenu);
+    brand.prepend(menuBtn);
+    // Alt on its own opens the menu, as the old menu strip did.
+    let altAlone = false;
+    document.addEventListener('keydown', (e) => (altAlone = e.key === 'Alt' && !e.ctrlKey && !e.shiftKey && !e.metaKey), true);
+    document.addEventListener('keyup', (e) => {
+      if (e.key === 'Alt' && altAlone) {
+        e.preventDefault();
+        openAppMenu();
+      }
+      altAlone = false;
+    }, true);
+  }
   function toggleMenu(e, menu) {
     e.stopPropagation();
     menu.hidden = !menu.hidden;
