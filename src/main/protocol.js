@@ -35,6 +35,7 @@ function ownFiles(appRoot) {
     'presets.json': path.join(appRoot, 'src', 'presets', 'presets.json'),
     'ui.css': path.join(appRoot, 'src', 'ui', 'ui.css'),
     'ui.js': path.join(appRoot, 'src', 'ui', 'ui.js'),
+    'myframes.js': path.join(appRoot, 'src', 'ui', 'myframes.js'),
     'vendor/jszip.min.js': require.resolve('jszip/dist/jszip.min.js'),
   };
 }

@@ -411,3 +411,26 @@ body.sf-titlebar .sf-top a,
 body.sf-titlebar .sf-top input,
 body.sf-titlebar .sf-top .sf-menu { -webkit-app-region: no-drag; app-region: no-drag; }
 .sf-app-menu { margin-right: 2px; }
+
+/* ------------------------------------------------------------------ My frames */
+.sf-myframes-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.sf-myframes-head h5.input-description { margin-bottom: 0; }
+.sf-myframes-import { cursor: pointer; height: 32px; padding: 0 12px; }
+.sf-myframes-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; margin-top: 10px; }
+.sf-myframes-empty { color: var(--faint); font-size: 12.5px; grid-column: 1 / -1; }
+.sf-myframes-item { position: relative; }
+.sf-myframes-use {
+  display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 6px; cursor: pointer;
+  background: var(--card-2); border: 1px solid var(--line-2); border-radius: var(--radius-sm);
+  color: var(--fg); font: 500 12px var(--font); text-align: center;
+}
+.sf-myframes-use:hover { border-color: #4a5268; }
+.sf-myframes-use img { width: 100%; aspect-ratio: 5 / 7; object-fit: cover; border-radius: 4px; display: block; }
+.sf-myframes-use span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-myframes-item.active .sf-myframes-use { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.sf-myframes-del {
+  position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%;
+  border: 1px solid var(--line-2); background: var(--card); color: var(--muted); font: 600 14px/1 var(--font); cursor: pointer;
+}
+.sf-myframes-del:hover { color: var(--danger); border-color: var(--danger); }
+.sf-panel .sf-myframes-import span { display: inline; }
