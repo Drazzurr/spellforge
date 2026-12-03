@@ -261,6 +261,51 @@
     };
   }
 
+  // ---------------------------------------------------------------- keep hand-set text sizes
+  // Card Conjurer stores a text box's size change (fontSize) on the box object itself. Each
+  // time a frame pack or frame version loads, including when auto-frame switches packs while
+  // you type a mana cost or type line, loadTextOptions() gets fresh box objects: Card
+  // Conjurer copies the text across but not the size, so a size set by hand snaps back.
+  // Carry sizes across the same way Card Conjurer carries text, including for a box one
+  // frame drops and a later frame brings back. Opening, undoing or importing a card starts
+  // fresh, because that card brings its own sizes.
+  const savedFontSizes = new Map();
+  const hasSize = (v) => v != null && v !== '' && Number(v) !== 0 && !Number.isNaN(Number(v));
+  function carryFontSizes(textObject) {
+    if (!textObject || typeof textObject !== 'object') return;
+    const current = window.card && window.card.text;
+    if (textObject === current) {
+      savedFontSizes.clear();
+      return;
+    }
+    if (current && typeof current === 'object') {
+      for (const [key, t] of Object.entries(current)) if (t && typeof t === 'object') savedFontSizes.set(key, t.fontSize);
+    }
+    for (const [key, t] of Object.entries(textObject)) {
+      if (!t || typeof t !== 'object' || hasSize(t.fontSize)) continue;
+      const size = savedFontSizes.get(key);
+      if (hasSize(size)) t.fontSize = size;
+    }
+  }
+  if (typeof window.loadTextOptions === 'function') {
+    const rawLoadTextOptions = window.loadTextOptions;
+    window.loadTextOptions = function loadTextOptions(textObject, ...rest) {
+      try {
+        carryFontSizes(textObject);
+      } catch (e) {
+        console.warn('spellforge: text sizes', e);
+      }
+      return rawLoadTextOptions.call(this, textObject, ...rest);
+    };
+  }
+  if (typeof window.importCard === 'function') {
+    const rawImportCard = window.importCard;
+    window.importCard = function importCard(...args) {
+      savedFontSizes.clear();
+      return rawImportCard.apply(this, args);
+    };
+  }
+
   // Typing: Card Conjurer waits a fixed 500 ms after each keystroke before redrawing text.
   // Use the time the last text redraw actually took instead, so fast machines feel instant
   // and slow phones don't redraw on every key.
