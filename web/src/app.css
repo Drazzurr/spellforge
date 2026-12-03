@@ -62,3 +62,13 @@ p { margin: 6px 0; }
 
 footer { margin-top: 36px; border-top: 1px solid var(--line); padding-top: 14px; }
 [hidden] { display: none !important; }
+
+/* Page appears once saved cards are listed (see app.js), then nothing shifts. */
+main { transition: opacity .15s ease-out; }
+body.loading main { opacity: 0; }
+/* Room for the three download rows before they are listed. */
+.packs:empty { min-height: 236px; }
+/* Touch: no double-tap zoom delay, no rubber-banding, pressed state on tap. */
+html, body { overscroll-behavior: none; }
+body { touch-action: manipulation; }
+.btn:active, .cards li:active { filter: brightness(1.15); }
