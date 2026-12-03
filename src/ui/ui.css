@@ -131,7 +131,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .sf-panel-head { padding: 16px 18px 12px; border-bottom: 1px solid var(--line); }
 .sf-panel-head h2 { font-size: 17px; font-weight: 650; }
 .sf-panel-head p { color: var(--muted); font-size: 13px; margin-top: 2px; }
-.sf-panel-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 14px 14px 40px; scroll-behavior: smooth; }
+.sf-panel-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 14px 14px 40px; -webkit-overflow-scrolling: touch; }
 .sf-section[hidden] { display: none !important; }
 
 /* Card Conjurer's grouped blocks become cards */
@@ -265,7 +265,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .sf-stage { grid-area: stage; position: relative; min-width: 0; min-height: 0; background: radial-gradient(ellipse at 50% 35%, #1d2130 0%, var(--bg) 70%); }
 .sf-stage-inner { position: absolute; inset: 0 0 52px; display: grid; place-items: center; overflow: hidden; }
 .sf-stage-inner.sf-zoomed { overflow: auto; place-items: start center; padding: 16px; }
-.sf-card { position: relative; filter: drop-shadow(0 24px 40px #000b) drop-shadow(0 4px 10px #0006); }
+.sf-card { position: relative; filter: drop-shadow(0 24px 40px #000b) drop-shadow(0 4px 10px #0006); transition: opacity .18s ease-out; }
+.sf-card.sf-card-loading { opacity: 0; }
+.sf-card.sf-card-loading::after { content: ""; position: absolute; inset: 0; border-radius: 3.6% / 2.6%; background: linear-gradient(100deg, #ffffff06 30%, #ffffff12 50%, #ffffff06 70%) 0 0 / 300% 100%; animation: sf-shimmer 1.2s linear infinite; }
 .sf-card canvas#previewCanvas { display: block; width: 100% !important; height: auto !important; max-width: none !important; border-radius: 3.6% / 2.6%; cursor: grab; background: transparent; }
 .sf-card canvas#previewCanvas:active { cursor: grabbing; }
 .sf-zoom {
@@ -305,6 +307,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .sf-toast { background: var(--card-2) !important; border: 1px solid var(--line-2); }
 
 @keyframes sf-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sf-shimmer { from { background-position: 100% 0; } to { background-position: -200% 0; } }
 @keyframes sf-slide { from { transform: translateX(24px); opacity: .6; } to { transform: none; opacity: 1; } }
 
 /* ------------------------------------------------------------------ medium screens */
@@ -328,7 +331,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   .sf-rail { flex-direction: row; padding: 4px 4px env(safe-area-inset-bottom); border-right: 0; border-top: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; gap: 0; }
   .sf-rail-btn { flex: 1 0 54px; padding: 6px 1px 4px; gap: 2px; font-size: 10.5px; white-space: nowrap; }
   .sf-rail-btn svg { width: 20px; height: 20px; }
-  .sf-toast { bottom: calc(78px + env(safe-area-inset-bottom)) !important; left: 12px; right: 12px !important; }
+  .sf-toast { left: 12px; right: 12px !important; width: fit-content; max-width: calc(100vw - 24px); margin: 0 auto; }
   .input-grid { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
   .sf-panel { border-right: 0; border-top: 1px solid var(--line); }
   .sf-panel-head { display: none; }
@@ -340,6 +343,47 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   .checkbox-container { min-height: 42px; }
   .sf-menu { position: fixed; left: 8px; right: 8px; top: auto; bottom: calc(70px + env(safe-area-inset-bottom)); width: auto; }
   .notification-container { bottom: calc(76px + env(safe-area-inset-bottom)); }
+
+  /* Taps: no double-tap zoom delay, no rubber-banding the whole app, no grey flash. */
+  html, body.sf-app { overscroll-behavior: none; touch-action: manipulation; }
+  .sf-brand .sf-logo { display: none; }
+  /* Shorter tab names so neighbours never run into each other ("Set symbol" -> "Symbol"). */
+  .sf-rail-btn span[data-short] { font-size: 0; }
+  .sf-rail-btn span[data-short]::after { content: attr(data-short); font-size: 10.5px; }
+  .sf-rail-btn { position: relative; }
+  .sf-rail-btn.active::before { content: ""; position: absolute; top: 0; left: 22%; right: 22%; height: 2px; border-radius: 0 0 2px 2px; background: var(--accent); }
+  .sf-rail-btn.active { background: transparent; }
+  /* Messages sit at the bottom edge of the card area: never over the field you are editing or the card's name. */
+  .sf-toast { top: calc(var(--top-h) + env(safe-area-inset-top) + max(200px, 42dvh) - 50px) !important; bottom: auto !important; text-align: center; pointer-events: none; font-size: 13px !important; padding: 8px 12px !important; }
+  /* Typing: hide the tab bar and give the field the room; the card stays visible above it. */
+  body.sf-kb .sf-shell { grid-template: "top" calc(var(--top-h) + env(safe-area-inset-top)) "stage" minmax(110px, 34%) "panel" 1fr / 100%; }
+  body.sf-kb .sf-rail { display: none; }
+  body.sf-kb .sf-toast { display: none; }
+}
+
+/* Touch screens have no hover: a tapped button must not stay lit after the finger lifts.
+   Press feedback comes from :active instead. */
+@media (hover: none) {
+  .sf-btn:hover { background: var(--card); border-color: var(--line-2); }
+  .sf-btn.sf-quiet:hover { background: transparent; border-color: transparent; color: var(--muted); }
+  .sf-btn.sf-primary:hover { background: var(--accent); border-color: var(--accent); }
+  .sf-icon-btn:hover { background: transparent; color: var(--muted); }
+  .sf-zoom-label:hover { background: none; }
+  .sf-rail-btn:hover { background: none; color: var(--faint); }
+  .sf-rail-btn.active:hover { color: var(--accent); }
+  .sf-app button.input:hover { background: var(--card-2); }
+  .sf-app .input:hover { border-color: var(--line-2); }
+  .frame-option:hover, .mask-option:hover { border-color: transparent; }
+  .frame-option.selected:hover, .mask-option.selected:hover { border-color: var(--accent); }
+  .text-option:hover { border-color: var(--line); }
+  .text-option.selected:hover { border-color: var(--accent); }
+  .frame-element:hover { border-color: var(--line); }
+  .sf-lib-list li:hover { background: none; }
+  .sf-menu button:hover { background: none; }
+  .checkbox-container:hover .checkmark { border-color: #586079; }
+  .sf-btn:active, .sf-icon-btn:active, .sf-rail-btn:active, .sf-menu button:active, .sf-lib-list li:active { background: var(--card-2); }
+  .sf-btn.sf-primary:active { background: var(--accent-2); }
+  .frame-option:active, .mask-option:active, .text-option:active { border-color: var(--line-2); }
 }
 
 /* Card outline behind the canvas, so an empty card still reads as a card */

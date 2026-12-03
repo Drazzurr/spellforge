@@ -129,6 +129,102 @@
     }
   }
 
+  // ---------------------------------------------------------------- live art dragging
+  // Moving or pinching the art redraws the whole full-size card (art, every frame layer,
+  // text, symbols, collector line) for each finger movement, which lags badly on phones.
+  // During a gesture the preview is painted from two pieces instead: the art, and one
+  // cached picture of everything that sits above it. When the finger lifts, the card is
+  // drawn properly once, so the finished card and exports are exactly as before.
+  const gesture = { on: false, overlay: null, raf: 0 };
+  // Card Conjurer declares its corner image with const: a global binding, not a window property.
+  const cornerImage = () => {
+    try {
+      return corner; // eslint-disable-line no-undef
+    } catch {
+      return null;
+    }
+  };
+  const canFastArt = () =>
+    typeof rawDrawCard === 'function' && window.previewContext && window.cardCanvas && window.art && typeof window.scaleX === 'function' && !window.card?.landscape;
+  function artGestureStart() {
+    if (gesture.on || !canFastArt()) return false;
+    flushDraw();
+    const c = window.card;
+    const zoom = c.artZoom;
+    c.artZoom = 0; // the card with no art: everything that is drawn on top of it
+    inFlush = true;
+    try {
+      rawDrawCard();
+    } finally {
+      inFlush = false;
+      c.artZoom = zoom;
+    }
+    const pc = window.previewCanvas;
+    const ov = gesture.overlay || (gesture.overlay = document.createElement('canvas'));
+    ov.width = pc.width;
+    ov.height = pc.height;
+    ov.getContext('2d').drawImage(window.cardCanvas, 0, 0, pc.width, pc.height);
+    gesture.on = true;
+    paintArtGesture();
+    return true;
+  }
+  function paintArtGesture() {
+    gesture.raf = 0;
+    if (!gesture.on) return;
+    const c = window.card;
+    const val = (id) => parseFloat(document.querySelector(id)?.value) || 0;
+    // Same fields artEdited() sets, without its full redraw.
+    c.artX = val('#art-x') / c.width;
+    c.artY = val('#art-y') / c.height;
+    c.artZoom = (parseFloat(document.querySelector('#art-zoom')?.value) || 100) / 100;
+    c.artRotate = document.querySelector('#art-rotate')?.value ?? c.artRotate;
+    const pc = window.previewCanvas;
+    const ctx = window.previewContext;
+    const s = pc.width / window.cardCanvas.width;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, pc.width, pc.height);
+    ctx.scale(s, s);
+    ctx.save();
+    ctx.translate(window.scaleX(c.artX), window.scaleY(c.artY));
+    ctx.rotate((Math.PI / 180) * (c.artRotate || 0));
+    if (document.querySelector('#grayscale-art')?.checked) ctx.filter = 'grayscale(1)';
+    ctx.drawImage(window.art, 0, 0, window.art.width * c.artZoom, window.art.height * c.artZoom);
+    ctx.restore();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(gesture.overlay, 0, 0);
+    // Rounded corners, cut the same way drawCard() cuts them.
+    const corner = cornerImage();
+    if (corner && corner.complete && !c.noCorners && c.marginX == 0 && c.marginY == 0 && typeof window.getStandardWidth === 'function') {
+      const w = c.version == 'battle' ? 2100 : window.getStandardWidth();
+      const r = window.scaleWidth(59 / w);
+      ctx.scale(s, s);
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.drawImage(corner, 0, 0, r, r);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(corner, 0, -c.width, r, r);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(corner, -c.width, -c.height, r, r);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(corner, -c.height, 0, r, r);
+    }
+    ctx.restore();
+  }
+  function artGestureMove() {
+    if (!gesture.on) return false;
+    if (!gesture.raf) gesture.raf = requestAnimationFrame(paintArtGesture);
+    return true;
+  }
+  function artGestureEnd() {
+    if (!gesture.on) return;
+    gesture.on = false;
+    cancelAnimationFrame(gesture.raf);
+    gesture.raf = 0;
+    window.artEdited(); // the real, full-quality redraw
+    document.dispatchEvent(new CustomEvent('spellforge:art-moved'));
+  }
+
   // ---------------------------------------------------------------- power/toughness baseline
   // Card Conjurer centres P/T text in its box, which prints a little higher than on real
   // cards (real P/T digits sit closer to the box's lower bevel). Every frame pack hands its
@@ -439,7 +535,7 @@
     await loadCardObject(unpack(lastSnapshot));
     toast('Redone');
   }
-  ['input', 'change', 'mouseup', 'drop'].forEach((ev) => document.addEventListener(ev, scheduleSnapshot, true));
+  ['input', 'change', 'mouseup', 'drop', 'spellforge:art-moved'].forEach((ev) => document.addEventListener(ev, scheduleSnapshot, true));
 
   document.addEventListener(
     'keydown',
@@ -591,6 +687,7 @@
     applyPreset,
     openPresetPicker,
     command: runCommand,
+    artGesture: { start: artGestureStart, move: artGestureMove, end: artGestureEnd },
     frameStyles: () => [...document.querySelectorAll('#autoFrame option')].map((o) => ({ value: o.value, label: o.textContent.trim() })),
   };
 
