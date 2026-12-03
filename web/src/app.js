@@ -37,19 +37,50 @@
     const fn = listeners.get(e.data?.id);
     if (fn) fn(e.data);
   });
-  async function ask(msg, onMessage) {
+  navigator.serviceWorker?.startMessages?.();
+  /**
+   * Sends a message to the service worker and waits for its answer. Gives up after
+   * `timeout` ms of silence (progress messages count as activity), because a worker that
+   * was just replaced by an update, or stopped by the phone, never answers.
+   */
+  async function ask(msg, onMessage, timeout = 15000) {
     const reg = await swReady;
     const id = ++msgId;
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
+      let timer = null;
+      const arm = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          listeners.delete(id);
+          reject(new Error('no answer'));
+        }, timeout);
+      };
       listeners.set(id, (data) => {
+        arm();
         if (onMessage) onMessage(data);
         if (data.type !== 'progress') {
+          clearTimeout(timer);
           listeners.delete(id);
           resolve(data);
         }
       });
-      (navigator.serviceWorker.controller || reg.active).postMessage({ ...msg, id });
+      arm();
+      // The newest active worker, not the page's controller, which may be an old version on its way out.
+      const target = reg.active || navigator.serviceWorker.controller;
+      if (!target) return reject(new Error('no worker'));
+      target.postMessage({ ...msg, id });
     });
+  }
+  /** ask() with a few retries, for answers the page cannot do without. */
+  async function askRetry(msg, tries = 3) {
+    for (let i = 1; ; i++) {
+      try {
+        return await ask(msg, null, 5000 * 2 ** (i - 1)); // 5 s, then 10 s, then 20 s
+      } catch (err) {
+        if (i >= tries) throw err;
+        await new Promise((r) => setTimeout(r, 600 * i));
+      }
+    }
   }
 
   // ---------------------------------------------------------------- library
@@ -162,30 +193,86 @@
   let index = null;
   let cached = new Set();
   let busy = false;
+  let cancelled = false;
+
+  // Files Card Conjurer itself no longer has (404). Remembered so a pack can still finish.
+  const MISSING_KEY = 'sf-cc-missing';
+  let missing = new Set();
+  try {
+    missing = new Set(JSON.parse(localStorage.getItem(MISSING_KEY) || '[]'));
+  } catch {}
+  const saveMissing = () => {
+    try {
+      localStorage.setItem(MISSING_KEY, JSON.stringify([...missing]));
+    } catch {}
+  };
 
   async function loadIndex() {
-    if (!index) index = (await (await fetch('cc-index.json')).json()).files;
+    if (!index) {
+      const res = await fetch('cc-index.json');
+      if (!res.ok) throw new Error(`file list: HTTP ${res.status}`);
+      index = (await res.json()).files;
+    }
     return index;
   }
-  async function refreshPacks() {
-    if (!swReady) return;
-    const files = await loadIndex();
-    const r = await ask({ type: 'cached' });
-    cached = new Set(r.paths);
+
+  function packsMessage(text, retry) {
+    const ul = $('#packs');
+    ul.textContent = '';
+    const li = document.createElement('li');
+    li.className = 'packs-msg';
+    const span = document.createElement('div');
+    span.className = 'meta';
+    span.textContent = text;
+    li.appendChild(span);
+    if (retry) {
+      const b = document.createElement('button');
+      b.className = 'btn small';
+      b.textContent = 'Try again';
+      b.onclick = () => refreshPacks();
+      li.appendChild(b);
+    }
+    ul.appendChild(li);
+  }
+
+  let refreshing = null;
+  function refreshPacks() {
+    // One refresh at a time; a second request waits for it and then runs again.
+    refreshing = (refreshing || Promise.resolve()).then(doRefresh, doRefresh);
+    return refreshing;
+  }
+  async function doRefresh() {
+    if (!swReady) return packsMessage('Downloads need a browser with service worker support.');
+    if (!$('#packs').children.length) packsMessage('Checking what is on this phone…');
+    let files;
+    try {
+      files = await loadIndex();
+      cached = new Set((await askRetry({ type: 'cached' })).paths || []);
+    } catch (err) {
+      packsMessage('Could not check the downloads on this phone.', true);
+      showStorage();
+      return;
+    }
     const ul = $('#packs');
     ul.textContent = '';
     for (const pack of PACKS) {
       const list = files.filter(([p]) => pack.test(p));
       const total = list.reduce((n, [, s]) => n + s, 0);
-      const have = list.filter(([p]) => cached.has(p));
+      const ok = (p) => cached.has(p) || missing.has(p);
+      const have = list.filter(([p]) => ok(p));
       const haveBytes = have.reduce((n, [, s]) => n + s, 0);
+      const gone = list.filter(([p]) => missing.has(p) && !cached.has(p)).length;
+      const complete = have.length === list.length;
       const li = document.createElement('li');
       const left = document.createElement('div');
       left.innerHTML = `<div class="name"></div><div class="meta"></div>`;
       left.querySelector('.name').textContent = pack.name;
-      left.querySelector('.meta').textContent = `${pack.note} · ${fmtBytes(total)}${have.length && have.length < list.length ? ` · ${Math.floor((haveBytes / total) * 100)}% downloaded` : ''}`;
+      let meta = `${pack.note} · ${fmtBytes(total)}`;
+      if (have.length && !complete) meta += ` · ${Math.min(99, Math.floor((haveBytes / total) * 100))}% downloaded`;
+      if (complete && gone) meta += ` · ${gone} file${gone === 1 ? '' : 's'} not available from Card Conjurer`;
+      left.querySelector('.meta').textContent = meta;
       li.appendChild(left);
-      if (have.length === list.length) {
+      if (complete) {
         const s = document.createElement('span');
         s.className = 'done';
         s.textContent = 'Downloaded';
@@ -203,31 +290,76 @@
     showStorage();
   }
 
+  const BATCH = 60;
   async function download(pack, list) {
     if (busy) return;
     const total = list.reduce((n, [, s]) => n + s, 0);
+    const todo = list.filter(([p]) => !cached.has(p) && !missing.has(p));
+    const need = todo.reduce((n, [, s]) => n + s, 0);
     const est = await navigator.storage?.estimate?.().catch(() => null);
-    if (est && est.quota && est.quota - est.usage < total * 1.1 && !confirm(`${pack.name} needs about ${fmtBytes(total)}, but the phone reports only ${fmtBytes(est.quota - est.usage)} free for this app. Try anyway?`)) return;
-    if (total > 300e6 && !confirm(`${pack.name} is about ${fmtBytes(total)}. Best on Wi-Fi. Download now?`)) return;
+    if (est && est.quota && est.quota - est.usage < need * 1.1 && !confirm(`${pack.name} needs about ${fmtBytes(need)} more, but the phone reports only ${fmtBytes(est.quota - est.usage)} free for this app. Try anyway?`)) return;
+    if (need > 300e6 && !confirm(`${pack.name} needs about ${fmtBytes(need)} more. Best on Wi-Fi. Download now?`)) return;
     navigator.storage?.persist?.().catch(() => {});
     busy = true;
+    cancelled = false;
     refreshPacks();
-    const startBytes = list.filter(([p]) => cached.has(p)).reduce((n, [, s]) => n + s, 0);
+    let got = total - need;
+    const failed = [];
+    const newlyMissing = [];
     $('#progress').hidden = false;
     const bar = $('#progress .bar span');
     const text = $('#progress-text');
-    const res = await ask({ type: 'prefetch', files: list }, (m) => {
-      if (m.type !== 'progress') return;
-      const got = startBytes + m.bytes;
-      bar.style.width = `${Math.min(100, (got / total) * 100)}%`;
-      text.textContent = `${pack.name}: ${fmtBytes(got)} of ${fmtBytes(total)}${m.failed ? ` · ${m.failed} failed` : ''}`;
-    });
+    const show = (extra = 0) => {
+      bar.style.width = `${Math.min(100, ((got + extra) / total) * 100)}%`;
+      text.textContent = `${pack.name}: ${fmtBytes(got + extra)} of ${fmtBytes(total)}${failed.length ? ` · ${failed.length} failed` : ''}`;
+    };
+    show();
+    const run = async (files) => {
+      for (let i = 0; i < files.length && !cancelled; i += BATCH) {
+        const batch = files.slice(i, i + BATCH);
+        let r;
+        try {
+          r = await ask({ type: 'prefetch', files: batch }, (m) => m.type === 'progress' && show(m.bytes), 60000);
+        } catch {
+          // The worker went quiet (stopped by the phone, or replaced by an update): count
+          // the batch as failed for now; the retry pass below picks it up.
+          failed.push(...batch);
+          show();
+          continue;
+        }
+        got += r.bytes || 0;
+        const byPath = new Map(batch.map((f) => [f[0], f]));
+        for (const p of r.missing || []) newlyMissing.push(p);
+        for (const p of r.failed || []) failed.push(byPath.get(p));
+        show();
+      }
+    };
+    await run(todo);
+    // One more pass over anything that failed, now that the network has had a moment.
+    if (failed.length && !cancelled) {
+      const retry = failed.splice(0);
+      await new Promise((r) => setTimeout(r, 1500));
+      await run(retry);
+    }
+    for (const p of newlyMissing) missing.add(p);
+    if (newlyMissing.length) saveMissing();
     busy = false;
     $('#progress').hidden = true;
-    if (res.failed) alert(`${res.failed} files could not be downloaded. Tap Resume to retry them.`);
-    refreshPacks();
+    await refreshPacks();
+    if (failed.length && !cancelled) {
+      const est2 = await navigator.storage?.estimate?.().catch(() => null);
+      const full = est2 && est2.quota && est2.quota - est2.usage < 50e6;
+      alert(
+        full
+          ? `The phone ran out of space for Spellforge: ${failed.length} files were not saved. Free up some space, then tap Resume.`
+          : `${failed.length} files could not be downloaded (connection trouble). Tap Resume to try them again.`,
+      );
+    }
   }
-  $('#cancel').onclick = async () => (await swReady).active.postMessage({ type: 'cancel-prefetch' });
+  $('#cancel').onclick = () => {
+    cancelled = true;
+    $('#progress-text').textContent = 'Stopping…';
+  };
 
   async function showStorage() {
     const est = await navigator.storage?.estimate?.().catch(() => null);
@@ -235,10 +367,16 @@
   }
   $('#clear-cache').onclick = async () => {
     if (!confirm('Remove all downloaded Card Conjurer files? Your saved cards are kept. Files download again when needed.')) return;
-    await ask({ type: 'clear-cc' });
+    await ask({ type: 'clear-cc' }).catch(() => {});
+    missing = new Set();
+    saveMissing();
     refreshPacks();
   };
-  if (swReady) swReady.then(refreshPacks);
+  if (swReady) swReady.then(refreshPacks, () => packsMessage('Could not start offline support in this browser.', true));
+  else refreshPacks();
+  // An app update swaps the service worker; ask the new one.
+  navigator.serviceWorker?.addEventListener('controllerchange', () => !busy && refreshPacks());
+  window.addEventListener('pageshow', (e) => e.persisted && !busy && refreshPacks());
 
   // ---------------------------------------------------------------- install prompt
   const standalone = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone;
