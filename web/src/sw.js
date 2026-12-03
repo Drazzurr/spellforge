@@ -159,7 +159,7 @@ function injectIntoHtml(html) {
   html = html.replace(/<link[^>]+rel=["']manifest["'][^>]*>/gi, '');
   html = html.replace(/<meta[^>]+name=["']viewport["'][^>]*>/gi, '');
   const head =
-    `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">` +
+    `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">` +
     `<meta name="theme-color" content="#14161c"><link rel="manifest" href="${b}manifest.webmanifest">` +
     `<script>window.__SF_BASE__=${JSON.stringify(b)};</script>` +
     `<script src="${b}__spellforge/library-snapshot.js"></script>` +

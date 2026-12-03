@@ -120,9 +120,11 @@
     btn.textContent = `Continue unsaved card${rec.name ? `: ${rec.name}` : ''}`;
     btn.hidden = false;
   }
-  renderCards();
-  showContinue();
-  window.addEventListener('pageshow', () => (renderCards(), showContinue()));
+  // The list and the Continue button come from on-phone storage a moment after the page
+  // opens; show the page once they are in place so nothing below them jumps down.
+  const settled = Promise.all([renderCards(), showContinue()]).catch(() => {});
+  Promise.race([settled, new Promise((r) => setTimeout(r, 400))]).then(() => document.body.classList.remove('loading'));
+  window.addEventListener('pageshow', (e) => e.persisted && (renderCards(), showContinue()));
 
   $('#import-file').onclick = () => {
     const input = document.createElement('input');

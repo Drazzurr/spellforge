@@ -55,7 +55,7 @@
     ['frame', 'Frame', 'Frames, masks and layers'],
     ['text', 'Text', 'Name, type line, rules and more'],
     ['art', 'Art', 'Upload, position and credit art'],
-    ['setSymbol', 'Set symbol', 'Expansion symbol and rarity'],
+    ['setSymbol', 'Set symbol', 'Expansion symbol and rarity', 'Symbol'],
     ['watermark', 'Watermark', 'Background watermark'],
     ['bottomInfo', 'Collector', 'Collector line, artist, serial'],
     ['import', 'Import', 'Real cards, pasted text, bulk tools'],
@@ -152,6 +152,7 @@
     node.hidden = current !== id;
     const b = el('button', { type: 'button', class: 'sf-rail-btn', 'data-section': id, onclick: () => show(id) }, `${icon(ICONS[id] ? id : ICON_FOR_EXTRA)}<span></span>`);
     b.querySelector('span').textContent = label;
+    if (known && known[3]) b.querySelector('span').dataset.short = known[3]; // shorter name on the phone tab bar
     rail.appendChild(b);
     sections.set(id, { node, button: b, label, sub });
     if (!known) b.classList.add('sf-rail-extra');
@@ -238,10 +239,18 @@
   }
 
   // ------------------------------------------------------------------ sections
+  // Each section remembers how far down you were, so switching tabs never jumps you to the top
+  // (or scrolls the new section through the old one's position).
+  const scrollPos = new Map();
   function show(id) {
     const s = sections.get(id);
     if (!s) return;
+    if (id === current) {
+      panelBody.scrollTo({ top: 0, behavior: 'smooth' }); // tapping the open tab again goes back to its top
+      return;
+    }
     if (current) {
+      scrollPos.set(current, panelBody.scrollTop);
       sections.get(current).node.hidden = true;
       sections.get(current).button.classList.remove('active');
     }
@@ -250,7 +259,7 @@
     s.button.classList.add('active');
     panelHead.querySelector('h2').textContent = s.label;
     panelHead.querySelector('p').textContent = s.sub;
-    panelBody.scrollTop = 0;
+    panelBody.scrollTop = scrollPos.get(id) || 0;
     app.dataset.section = id;
     try {
       localStorage.setItem('sf-section', id);
@@ -315,13 +324,27 @@
   const pointers = new Map();
   let pinch = null;
   let raf = 0;
+  // While a finger is on the art, the bridge paints a light live preview and draws the
+  // full card once when the gesture ends (see artGesture in bridge.js).
+  const fastArt = () => window.spellforge?.artGesture;
+  let fast = false;
   const schedule = () => {
+    if (fast && fastArt().move()) return;
     if (!raf) raf = requestAnimationFrame(() => ((raf = 0), edited()));
+  };
+  const startFast = () => {
+    if (!fast && target() === 'art' && fastArt()) fast = fastArt().start();
+  };
+  const endFast = () => {
+    if (!fast) return;
+    fast = false;
+    fastArt().end();
   };
   canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse') return; // Card Conjurer's own mouse dragging handles this
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    startFast();
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       pinch = Math.hypot(a.x - b.x, a.y - b.y);
@@ -350,8 +373,9 @@
     }
   });
   const end = (e) => {
-    pointers.delete(e.pointerId);
+    if (!pointers.delete(e.pointerId)) return;
     if (pointers.size < 2) pinch = null;
+    if (pointers.size === 0) endFast();
   };
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
@@ -372,9 +396,15 @@
     x.value = Math.round(cx - (cx - (parseFloat(x.value) || 0)) * ratio);
     y.value = Math.round(cy - (cy - (parseFloat(y.value) || 0)) * ratio);
   }
+  let wheelEnd = 0;
   canvas.addEventListener(
     'wheel',
     (e) => {
+      if (!pointers.size) {
+        startFast();
+        clearTimeout(wheelEnd);
+        wheelEnd = setTimeout(() => !pointers.size && endFast(), 220);
+      }
       if (e.ctrlKey && !e.deltaMode) {
         // trackpad pinch arrives as ctrl+wheel
         e.preventDefault();
@@ -460,6 +490,87 @@
       document.querySelectorAll('.sf-dialog.opened').forEach((d) => d.classList.remove('opened'));
     }
   });
+
+  // ------------------------------------------------------------------ back button closes pop-ups
+  // On phones the system Back gesture used to leave the editor even when a sheet or menu was
+  // open. Now an open pop-up (library, export menu, card-type picker, export sheet, layer
+  // editor) takes one history step, so Back closes it and keeps you in the editor.
+  if (isWeb) {
+    const OPEN = '.sf-drawer:not([hidden]), .sf-menu:not([hidden]), .sf-picker, .sf-sheet-backdrop, .sf-dialog.opened';
+    let pushed = false;
+    let ignorePop = false;
+    const closeAll = () => {
+      closeLibrary();
+      exportMenu.hidden = true;
+      document.querySelectorAll('.sf-picker').forEach((p) => p.remove());
+      document.querySelectorAll('.sf-sheet-backdrop [data-a="close"]').forEach((b) => b.click());
+      document.querySelectorAll('.sf-dialog.opened').forEach((d) => d.classList.remove('opened'));
+    };
+    const sync = () => {
+      const open = !!document.querySelector(OPEN);
+      if (open && !pushed) {
+        history.pushState({ sfPopup: true }, '');
+        pushed = true;
+      } else if (!open && pushed) {
+        pushed = false;
+        if (history.state?.sfPopup) {
+          ignorePop = true;
+          history.back();
+        }
+      }
+    };
+    window.addEventListener('popstate', () => {
+      if (ignorePop) return void (ignorePop = false);
+      if (pushed) {
+        pushed = false;
+        closeAll();
+      }
+    });
+    let syncQueued = false;
+    const queueSync = () => {
+      if (!syncQueued) (syncQueued = true), queueMicrotask(() => ((syncQueued = false), sync()));
+    };
+    new MutationObserver(queueSync).observe(document.body, { childList: true });
+    const watched = [drawer, exportMenu, ...document.querySelectorAll('.sf-dialog')];
+    for (const w of watched) new MutationObserver(queueSync).observe(w, { attributes: true, attributeFilter: ['hidden', 'class'] });
+  }
+
+  // ------------------------------------------------------------------ phones: on-screen keyboard
+  // While typing, the keyboard takes half the screen. The tab bar hides and the card shrinks
+  // to a strip above the field, so the field and the live card both stay in view instead of
+  // the whole page being pushed up and down.
+  // The phone app asks for interactive-widget=resizes-content, so on Android the page itself
+  // gets shorter when the keyboard opens. Browsers that only pan the page (iOS) are left as they are.
+  if (matchMedia('(max-width: 820px)').matches) {
+    let tallest = window.innerHeight;
+    const typing = () => {
+      const a = document.activeElement;
+      return !!a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|range|color|file|button|submit)$/.test(a.type)) || a.isContentEditable);
+    };
+    const update = () => {
+      tallest = Math.max(tallest, window.innerHeight);
+      const kb = typing() && window.innerHeight < tallest * 0.78;
+      if (kb !== document.body.classList.contains('sf-kb')) document.body.classList.toggle('sf-kb', kb);
+      // Keep the field being typed in on screen inside the (now shorter) panel.
+      if (kb) requestAnimationFrame(() => document.activeElement?.scrollIntoView?.({ block: 'nearest' }));
+    };
+    window.addEventListener('resize', update);
+    window.addEventListener('orientationchange', () => setTimeout(() => ((tallest = window.innerHeight), update()), 300));
+    document.addEventListener('focusin', () => setTimeout(update, 50));
+    document.addEventListener('focusout', () => setTimeout(update, 50));
+  }
+
+  // ------------------------------------------------------------------ start-up
+  // The card is drawn in several passes while frames, fonts and the last card load. Keep it
+  // out of sight until it settles (at most a moment), then fade it in, instead of showing
+  // half-drawn frames and text popping in.
+  cardWrap.classList.add('sf-card-loading');
+  const reveal = () => cardWrap.classList.remove('sf-card-loading');
+  setTimeout(reveal, 2500);
+  document.addEventListener('spellforge:ready', reveal, { once: true });
+  const settle = () => (window.spellforge?.whenIdle ? window.spellforge.whenIdle({ timeoutMs: 2500, quietMs: 120 }).then(reveal, reveal) : reveal());
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', settle, { once: true });
+  else setTimeout(settle, 0);
 
   window.spellforgeUI = { show, openLibrary, setZoom };
 })();
