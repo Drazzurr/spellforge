@@ -129,6 +129,42 @@
     }
   }
 
+  // ---------------------------------------------------------------- power/toughness baseline
+  // Card Conjurer centres P/T text in its box, which prints a little higher than on real
+  // cards (real P/T digits sit closer to the box's lower bevel). Every frame pack hands its
+  // text boxes to loadTextOptions(), so the default P/T position is lowered there, once per
+  // text box. The box is marked so it is never lowered twice (undo, reload, frame changes),
+  // and a position the user set by hand is left alone: Card Conjurer's own defaults are
+  // written with at most 4 decimals, hand-set positions (pixels / card height) are not.
+  const PT_LOWER = 0.003; // of card height (about 8 px on a full-size 2010x2814 card)
+  const isPtKey = (k) => /^pt\d*$/.test(k);
+  const isPackDefault = (v) => typeof v === 'number' && Math.abs(v * 1e4 - Math.round(v * 1e4)) < 1e-6;
+  function lowerDefaultPT(textObject) {
+    if (!textObject || typeof textObject !== 'object') return;
+    for (const [key, t] of Object.entries(textObject)) {
+      if (!isPtKey(key) || !t || typeof t !== 'object' || t.sfPtBaseline) continue;
+      // Only the standard P/T box: one line of Beleren small caps, box-sized, upright or
+      // upside down (flip cards), not the wide battle/split/aftermath layouts.
+      const rot = Number(t.rotation) || 0;
+      const standard = t.font === 'belerenbsc' && t.oneLine && (rot === 0 || rot === 180) && t.height >= 0.035 && t.height <= 0.047 && t.width <= 0.17;
+      if (!standard) continue;
+      // Upside-down text is drawn rotated about (x, y), so "lower" on it means a smaller y.
+      if (isPackDefault(t.y)) t.y = Math.round((t.y + (rot === 180 ? -PT_LOWER : PT_LOWER)) * 1e6) / 1e6;
+      t.sfPtBaseline = 1;
+    }
+  }
+  if (typeof window.loadTextOptions === 'function') {
+    const rawLoadTextOptions = window.loadTextOptions;
+    window.loadTextOptions = function loadTextOptions(textObject, ...rest) {
+      try {
+        lowerDefaultPT(textObject);
+      } catch (e) {
+        console.warn('spellforge: P/T baseline', e);
+      }
+      return rawLoadTextOptions.call(this, textObject, ...rest);
+    };
+  }
+
   // Typing: Card Conjurer waits a fixed 500 ms after each keystroke before redrawing text.
   // Use the time the last text redraw actually took instead, so fast machines feel instant
   // and slow phones don't redraw on every key.
