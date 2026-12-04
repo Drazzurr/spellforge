@@ -460,3 +460,4 @@ button.sf-d-setrow:hover, label.sf-d-setrow:hover { background: var(--sf-raised)
 .sf-dash select.sf-d-chip.sf-d-on { border-color: #d7ab5880; background-color: var(--sf-accent-soft); color: var(--sf-text); }
 .sf-dash textarea.sf-d-input, .sf-dash textarea.sf-d-input:focus { width: 100%; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--sf-border); background: var(--sf-bg); box-shadow: none; font: inherit; font-size: 1rem; }
 .sf-dash textarea.sf-d-input:focus { border-color: var(--sf-accent); }
+.sf-dash .sf-d-search:focus-visible { outline: none; }
