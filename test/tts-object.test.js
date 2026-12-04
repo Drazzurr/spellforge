@@ -33,6 +33,6 @@ test('writes pictures and the saved object', () => {
   assert.ok(r.jsonPath.endsWith(path.join('Saved Objects', 'Spellforge', 'My Deck.json')));
   const j = JSON.parse(fs.readFileSync(r.jsonPath, 'utf8'));
   assert.strictEqual(j.ObjectStates[0].Name, 'Card');
-  assert.ok(fs.existsSync(j.ObjectStates[0].CustomDeck[1].FaceURL.replace('file://', '')));
+  assert.ok(fs.existsSync(j.ObjectStates[0].CustomDeck[1].FaceURL.replace(/^file:\/\//, '').replace(/^\/([A-Za-z]:)/, '$1')));
   assert.strictEqual(r.ttsFound, false);
 });
