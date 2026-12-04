@@ -37,6 +37,13 @@
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    logo: '<path d="M12 3 5 12l7 9 7-9z"/><path d="M5 12h14M12 3v18"/>',
+    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/>',
+    deck: '<rect x="7" y="3" width="12" height="16" rx="2"/><path d="M5 6v13a2 2 0 0 0 2 2h9"/>',
+    print: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
+    file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+    folder: '<path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
+    template: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 9v12"/>',
   };
   const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
   const el = (tag, attrs = {}, html = '') => {
@@ -76,7 +83,7 @@
   app.append(top, rail, panel, stage);
 
   // Top bar
-  const brand = el('div', { class: 'sf-brand' }, `${isWeb ? `<a class="sf-icon-btn sf-home" href="${BASE}" aria-label="Home">${icon('home')}</a>` : ''}<span class="sf-logo">◆</span><span class="sf-brand-name">Spellforge</span>`);
+  const brand = el('div', { class: 'sf-brand' }, `${isWeb ? `<a class="sf-icon-btn sf-home" href="${BASE}" aria-label="Home" title="Home">${icon('home')}</a>` : `<button type="button" class="sf-icon-btn sf-home" aria-label="Home" title="Home" hidden>${icon('home')}</button>`}<span class="sf-logo" aria-hidden="true">${icon('logo')}</span><span class="sf-brand-name">Spellforge</span>`);
   const title = el('div', { class: 'sf-card-title', title: 'Card name' });
   const actions = el('div', { class: 'sf-actions' });
   const btn = (k, label, fn, cls = '') => {
@@ -92,20 +99,30 @@
     btn('export', 'Export', (e) => toggleMenu(e, exportMenu), 'sf-primary'),
   );
   const exportMenu = el('div', { class: 'sf-menu', hidden: '' });
-  for (const [label, cmd, hint] of [
-    ['Export PNG', 'export-png', 'Full size, lossless. Best for Tabletop Simulator.'],
-    ['Export JPEG', 'export-jpeg', 'Smaller file.'],
-    ['Tabletop Simulator deck…', 'tts-deck', 'Deck sheets from your library, ready for Custom Deck.'],
-    ['Print sheets (PDF)…', 'print-sheets', '9 real-size cards per page with cut marks.'],
-    ['Save card file (.sfcard)…', 'save-file-as', 'Editable copy to share or back up.'],
-    ['Open card file…', 'open-file', ''],
+  for (const [k, label, cmd, hint] of [
+    ['image', 'Export PNG', 'export-png', 'Full size, lossless. Best for Tabletop Simulator.'],
+    ['image', 'Export JPEG', 'export-jpeg', 'Smaller file.'],
+    ['deck', 'Tabletop Simulator deck…', 'tts-deck', 'Deck sheets from your library, ready for Custom Deck.'],
+    ['print', 'Print sheets (PDF)…', 'print-sheets', '9 real-size cards per page with cut marks.'],
+    ['file', 'Save card file (.sfcard)…', 'save-file-as', 'Editable copy to share or back up.'],
+    ['template', 'Save as template', 'save-template', 'Start new cards from this design.'],
+    ['folder', 'Open card file…', 'open-file', ''],
   ]) {
     exportMenu.appendChild(
-      el('button', { type: 'button', onclick: () => ((exportMenu.hidden = true), command(cmd)) }, `<span>${label}</span>${hint ? `<small>${hint}</small>` : ''}`),
+      el('button', { type: 'button', class: 'sf-menu-item', onclick: () => ((exportMenu.hidden = true), command(cmd)) }, `${icon(k)}<span>${label}${hint ? `<small>${hint}</small>` : ''}</span>`),
     );
   }
   actions.appendChild(exportMenu);
   top.append(brand, title, actions);
+  // Desktop: Home opens the dashboard layer over the editor (src/ui/home-desktop.js), when it is there.
+  const homeBtn = !isWeb && brand.querySelector('button.sf-home');
+  if (homeBtn) {
+    homeBtn.addEventListener('click', () => window.spellforgeHome?.show?.());
+    const showHome = () => (homeBtn.hidden = !window.spellforgeHome?.show);
+    showHome();
+    window.addEventListener('load', showHome);
+    window.addEventListener('spellforge:home-ready', showHome);
+  }
   // Desktop: the top bar is the window's title bar (drag to move, window buttons on the right),
   // and the File/Edit/View menu opens from a button at its left.
   if (!isWeb && host.showAppMenu) {

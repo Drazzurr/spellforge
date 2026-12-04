@@ -368,9 +368,9 @@
       };
       const del = document.createElement('button');
       del.type = 'button';
-      del.className = 'sf-myframes-del';
+      del.className = 'sf-myframes-del sf-x';
       del.setAttribute('aria-label', `Remove ${s.name} from My frames`);
-      del.textContent = '×';
+      del.title = 'Remove';
       del.onclick = async () => {
         if (!window.confirm(`Remove "${s.name}" from My frames? Cards already using it keep their frame.`)) return;
         await deleteStyle(s.id);
