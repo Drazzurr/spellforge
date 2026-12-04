@@ -58,6 +58,12 @@ self.addEventListener('activate', (event) => {
         if (key.startsWith('sf-shell-') && key !== SHELL_CACHE) await caches.delete(key);
       }
       await self.clients.claim();
+      // An app update: Home screens still showing the previous version reload into this one.
+      // (Editor pages are left alone so nothing being edited is interrupted; they update next time they open.)
+      for (const c of await self.clients.matchAll({ type: 'window' })) {
+        const path = new URL(c.url).pathname;
+        if ((path === BASE || path === `${BASE}index.html`) && 'navigate' in c) c.navigate(c.url).catch(() => {});
+      }
     })(),
   );
 });
