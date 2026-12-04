@@ -634,6 +634,7 @@
     document.dispatchEvent(new CustomEvent('spellforge:preset-applied', { detail: { id: preset.id } }));
     await whenIdle();
     takeSnapshot();
+    markPristine();
     return preset;
   }
   async function openPresetPicker() {
@@ -759,6 +760,30 @@
   // ---------------------------------------------------------------- auto-save
   const automation = new URLSearchParams(location.search).has('automation');
   let lastSaved = null;
+  // The card as it was when it was last opened, started or saved. Anything else is work the
+  // library does not have yet (the Home screen asks before replacing it).
+  let pristine = null;
+  const markPristine = () => {
+    try {
+      pristine = packedCardJSON();
+    } catch {}
+  };
+  function hasUnsavedWork() {
+    try {
+      if (packedCardJSON() === pristine) return false;
+      const key = window.card?.sfKey;
+      if (key && libraryHas(key) && cardJSON() === window.localStorage.getItem(key)) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  /** Records an export for the Recent exports screen. */
+  const logExport = (entry) => {
+    try {
+      window.SpellforgeStudio?.logExport(entry);
+    } catch {}
+  };
   let autosaveEnabled = false; // starts after the recovery check, so it can't overwrite the file being offered
   function autosaveNow() {
     if (restoring || automation || !autosaveEnabled) return;
@@ -950,6 +975,7 @@
     window.loadAvailableCards?.();
     lastSnapshot = packedCardJSON(); // the key change is not an undo step
     autosaveNow(); // the "continue unsaved card" record now matches what was saved
+    markPristine();
     await saveThumb(key);
     toast(renameFrom ? `Renamed "${renameFrom}" to "${key}" and saved` : `Saved "${key}" to your library`);
     document.dispatchEvent(new CustomEvent('spellforge:saved', { detail: { key } }));
@@ -1190,6 +1216,7 @@
           const w = await handle.createWritable();
           await w.write(blob);
           await w.close();
+          logExport({ name: handle.name || suggestedName, format: description, path: handle.name || suggestedName, where: 'picked', bytes: blob.size });
         };
       } catch (err) {
         if (err?.name === 'AbortError') return null;
@@ -1203,6 +1230,7 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      logExport({ name: suggestedName, format: description, path: suggestedName, where: host.platform === 'web' ? 'phone' : 'download', bytes: blob.size });
     };
   }
   /** Copies a library card under a free name ("Name (2)"). Returns the new name. */
@@ -1223,13 +1251,57 @@
   }
 
   /** Opens a library card and remembers it as the card's library entry. */
-  async function openFromLibrary(key) {
+  async function openFromLibrary(key, { makeThumb = false } = {}) {
     const json = window.localStorage.getItem(key);
     if (!json) throw new Error(`"${key}" is not in your library`);
     await loadCardObject(json);
     window.card.sfKey = key;
     lastSaved = packedCardJSON();
     takeSnapshot();
+    markPristine();
+    // A card without a preview picture (imported, renamed, or saved before previews existed)
+    // gets one now that it is drawn anyway.
+    if (makeThumb) {
+      if (window.spellforgeFaces?.isTwoSided() && window.spellforgeFaces.side() !== 'front') await window.spellforgeFaces.showSide('front');
+      await saveThumb(key);
+    }
+  }
+  /** Starts a new card from a card type with its sample text and art cleared. */
+  async function newBlankCard(presetId = 'creature') {
+    const preset = (await presets()).find((p) => p.id === presetId);
+    if (!preset) throw new Error(`Unknown card type "${presetId}"`);
+    await applyPreset(presetId);
+    const t = window.card.text || {};
+    const typeWord = String(t.type?.text || '').split(/\s+[—-]\s+/)[0];
+    for (const [k, v] of Object.entries({ title: '', mana: '', rules: '', flavor: '', pt: '', type: typeWord })) if (t[k]) t[k].text = v;
+    await loadCardObject(cardJSON());
+    window.card.sfAutoFrame = preset.autoFrame || 'false';
+    takeSnapshot();
+    markPristine();
+  }
+  /** Starts a new card from a saved template (the template itself is untouched). */
+  async function useTemplate(id) {
+    const t = await window.SpellforgeStudio?.getTemplate(id);
+    if (!t) throw new Error('That template is gone');
+    const c = JSON.parse(JSON.stringify(t.card));
+    delete c.sfKey;
+    await loadCardObject(c);
+    delete window.card.sfKey;
+    takeSnapshot();
+    markPristine();
+    return t;
+  }
+  /** Saves the open card as a reusable template. */
+  async function saveAsTemplate() {
+    const studio = window.SpellforgeStudio;
+    if (!studio) return null;
+    const suggested = window.getCardName?.() && window.getCardName() !== 'unnamed' ? window.getCardName() : 'My template';
+    const name = window.prompt('Name this template:', suggested);
+    if (name == null || !name.trim()) return null;
+    flushDraw();
+    const t = await studio.saveTemplate({ name: name.trim(), card: JSON.parse(cardJSON()), thumb: await thumbnail(240) });
+    toast(`Saved "${t.name}" to My templates. Start new cards from it in Templates.`);
+    return t;
   }
   // Card Conjurer's own "Load a saved card" list opens cards with loadCard(key).
   if (typeof window.loadCard === 'function') {
@@ -1281,7 +1353,9 @@
     await whenIdle();
     const blob = await new Promise((r) => window.cardCanvas.toBlob(r, jpeg ? 'image/jpeg' : 'image/png', jpeg ? 0.92 : undefined));
     const payload = { name, type: blob.type };
-    return host.platform === 'web' ? host.savePng({ ...payload, blob }) : host.savePng({ ...payload, bytes: await blob.arrayBuffer() });
+    const res = host.platform === 'web' ? await host.savePng({ ...payload, blob }) : await host.savePng({ ...payload, bytes: await blob.arrayBuffer() });
+    if (res?.path) logExport({ name, format: jpeg ? 'JPEG' : 'PNG', path: res.path, where: host.platform === 'web' ? 'phone' : 'file', bytes: blob.size });
+    return res;
   }
   async function runCommand(name) {
     try {
@@ -1292,6 +1366,7 @@
         if (res?.path) {
           currentFile = res.path;
           toast(`Saved ${res.path}`);
+          logExport({ name: window.getCardName(), format: 'Card file (.sfcard)', path: res.path, where: host.platform === 'web' ? 'phone' : 'file' });
         }
       } else if (name === 'open-file') {
         const res = await host.openCardFile();
@@ -1314,6 +1389,10 @@
         if (window.spellforgeTTS) await window.spellforgeTTS.open('print');
       } else if (name === 'new-from-preset') {
         await openPresetPicker();
+      } else if (name === 'save-template') {
+        await saveAsTemplate();
+      } else if (name === 'home') {
+        window.spellforgeHome?.show();
       } else if (name === 'undo') undo();
       else if (name === 'redo') redo();
     } catch (err) {
@@ -1355,6 +1434,11 @@
     loadCard: loadCardObject,
     openFromLibrary,
     saveToLibrary,
+    hasUnsavedWork,
+    newBlankCard,
+    useTemplate,
+    saveAsTemplate,
+    logExport,
     thumbnail,
     makeMissingThumbs,
     duplicateInLibrary,
@@ -1442,22 +1526,50 @@
     const params = new URLSearchParams(location.search);
     const startPreset = params.get('preset');
     const openKey = params.get('open'); // phone launcher: creator/?open=<library key>
+    const template = params.get('template');
+    const frameStyle = params.get('frame');
     const fail = (err) => toast(`Spellforge: ${err.message || err}`, true);
+    let started = true;
     if (automation) {
       autosaveEnabled = false;
+      started = false;
     } else if (openKey && host.libraryHas?.(openKey)) {
-      await openFromLibrary(openKey).catch(fail);
-      autosaveEnabled = true;
+      await openFromLibrary(openKey, { makeThumb: params.has('thumb') }).catch(fail);
+    } else if (template) {
+      await useTemplate(template).catch(fail);
+    } else if (params.has('blank') || frameStyle) {
+      await newBlankCard().catch(fail);
+      if (frameStyle) {
+        try {
+          const style = (await window.spellforgeFrames?.list())?.find((s) => s.id === frameStyle);
+          if (style) await window.spellforgeFrames.apply(style);
+          markPristine();
+        } catch (err) {
+          fail(err);
+        }
+      }
     } else if (startPreset) {
       await applyPreset(startPreset).catch(fail);
-      autosaveEnabled = true;
     } else {
+      started = false;
       await offerRecovery();
+      markPristine();
       if (params.has('new')) openPresetPicker().catch(fail);
     }
-    for (const p of ['preset', 'new', 'open']) params.delete(p);
+    if (started) autosaveEnabled = true;
+    // A new card started from a collection's page joins that collection.
+    const setId = params.get('set');
+    const set = setId && window.spellforgeSets?.get(setId);
+    if (set && !openKey && !automation) {
+      await window.spellforgeSets.applyToOpenCard(set).catch(fail);
+      markPristine();
+    }
+    const cmd = params.get('cmd');
+    for (const p of ['preset', 'new', 'open', 'thumb', 'template', 'blank', 'frame', 'set', 'cmd']) params.delete(p);
     if (location.search && !automation) history.replaceState(null, '', location.pathname + (params.toString() ? `?${params}` : ''));
     document.dispatchEvent(new CustomEvent('spellforge:ready'));
     window.__spellforgeReady = true;
+    // Home screen shortcuts that need the editor (export a card, import a deck list...).
+    if (cmd && !automation && /^(export-png|export-jpeg|save-file-as|tts-deck|print-sheets|import-deck|open-file|new-from-preset|save-template)$/.test(cmd)) setTimeout(() => runCommand(cmd), 200);
   });
 })();
