@@ -71,3 +71,13 @@ test('library lists cards with dates and keeps preview pictures', () => {
   lib.remove('A card');
   assert.deepStrictEqual(fs.readdirSync(path.join(lib.dir, 'thumbs')), []);
 });
+
+test('library list knows which set a card is in', () => {
+  const lib = new Library(tmp());
+  lib.set('In set', JSON.stringify({ frames: [], text: {}, sfSet: { id: 's1', name: 'My Set', code: 'MYS' } }));
+  lib.set('Loose', CARD);
+  const rows = Object.fromEntries(lib.list().map((r) => [r.key, r.set]));
+  assert.deepStrictEqual(rows, { 'In set': 's1', Loose: null });
+  lib.set('In set', CARD);
+  assert.strictEqual(lib.list().find((r) => r.key === 'In set').set, null);
+});

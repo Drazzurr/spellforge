@@ -11,6 +11,5 @@ Windows may show "Windows protected your PC" because the app isn't code-signed: 
 **Updates:** the installed app (Setup) checks for new versions on launch and updates itself. The portable exe doesn't.
 
 New in this build:
-- **One-tap symbols** under the card text box: mana, tap/untap, energy, snow, Phyrexian, em dash, bullet, flavor text bar. No more typing {codes} by hand.
-- Fixed: pausing while typing (when auto-frame redraws the frame) jumped the text box back to Mana Cost, so the next letters went into the mana cost. The box you are typing in now stays selected.
-- Library with card pictures and the Tabletop Simulator deck export (Export menu or Ctrl+T) arrived in the previous update.
+- **Sets** (like Magic Set Editor): make a set in the Library (+ New set) with a name, set code and symbol (a Card Conjurer set code like MOM, or your own picture). Add cards from a card's ⋯ menu or the Collector tab, then press **Update cards**: every card gets the set code, the symbol in its rarity colour, and collector numbers in real set order (white, blue, black, red, green, multicolour, colourless, lands, tokens), like 001/120.
+- **Print sheets (PDF)** (Export menu or Ctrl+P): 9 real-size cards (63 x 88 mm) per Letter or A4 page with cut marks. Print at 100% / actual size.

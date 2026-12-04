@@ -96,6 +96,7 @@
     ['Export PNG', 'export-png', 'Full size, lossless. Best for Tabletop Simulator.'],
     ['Export JPEG', 'export-jpeg', 'Smaller file.'],
     ['Tabletop Simulator deck…', 'tts-deck', 'Deck sheets from your library, ready for Custom Deck.'],
+    ['Print sheets (PDF)…', 'print-sheets', '9 real-size cards per page with cut marks.'],
     ['Save card file (.sfcard)…', 'save-file-as', 'Editable copy to share or back up.'],
     ['Open card file…', 'open-file', ''],
   ]) {
@@ -530,8 +531,13 @@
     <div class="sf-drawer-head"><h2>Library <span class="sf-lib-count"></span></h2><button type="button" class="sf-icon-btn" data-close aria-label="Close">${icon('close')}</button></div>
     <div class="sf-lib-tools">
       <label class="sf-search">${icon('search')}<input type="search" placeholder="Search your cards" aria-label="Search your cards"></label>
-      <select class="sf-lib-sort" aria-label="Sort cards"><option value="recent">Recent</option><option value="name">A to Z</option></select>
+      <select class="sf-lib-sort" aria-label="Sort cards"><option value="recent">Recent</option><option value="name">A to Z</option><option value="set">Set order</option></select>
     </div>
+    <div class="sf-lib-sets" role="tablist" aria-label="Sets"></div>
+    <div class="sf-lib-setbar" hidden><div><b></b><span></span></div><div>
+      <button type="button" class="sf-btn sf-quiet" data-set-edit>Edit set</button>
+      <button type="button" class="sf-btn sf-primary" data-set-update title="Give every card in this set its code, symbol and collector number">Update cards</button>
+    </div></div>
     <div class="sf-lib-missing" hidden><span></span><button type="button" class="sf-btn sf-quiet" data-thumbs>Make previews</button></div>
     <ul class="sf-lib-grid"></ul>
     <p class="sf-empty" hidden>No saved cards yet. Press <b>Save</b> to add the current card.</p>
@@ -555,6 +561,66 @@
     if (!e.target.closest('.sf-lib-menu, .sf-lib-more')) closeTileMenus();
   });
   search.addEventListener('input', renderLibrary);
+  // Sets: a row of chips filters the library to one set; the set bar numbers its cards.
+  let setFilter = 'all';
+  const Sets = () => window.spellforgeSets;
+  function renderSetChips() {
+    const bar = $('.sf-lib-sets', drawer);
+    bar.textContent = '';
+    const sets = Sets()?.list() || [];
+    if (!Sets()) return;
+    if (setFilter !== 'all' && setFilter !== 'none' && !sets.some((x) => x.id === setFilter)) setFilter = 'all';
+    const chip = (id, label, count) => {
+      const b = el('button', { type: 'button', role: 'tab', class: `sf-chip${setFilter === id ? ' active' : ''}`, 'aria-selected': String(setFilter === id) });
+      b.textContent = count == null ? label : `${label} · ${count}`;
+      b.onclick = () => {
+        setFilter = id;
+        if (id !== 'all' && id !== 'none') sortSel.value = 'set';
+        renderLibrary();
+      };
+      bar.appendChild(b);
+    };
+    chip('all', 'All cards', rows.length);
+    for (const x of sets) chip(x.id, x.name, rows.filter((r) => r.set === x.id).length);
+    if (sets.length) chip('none', 'Not in a set', rows.filter((r) => !r.set || !sets.some((x) => x.id === r.set)).length);
+    const add = el('button', { type: 'button', class: 'sf-chip sf-chip-add' }, '+ New set');
+    add.onclick = async () => {
+      const made = await Sets().editDialog();
+      if (made && !made.deleted) {
+        setFilter = made.id;
+        sortSel.value = 'set';
+        renderLibrary();
+      }
+    };
+    bar.appendChild(add);
+  }
+  $('[data-set-edit]', drawer).addEventListener('click', async () => {
+    const set = Sets().get(setFilter);
+    if (!set) return;
+    const res = await Sets().editDialog(set);
+    if (res?.deleted) {
+      Sets().setMembership(rows.filter((r) => r.set === res.id).map((r) => r.key), null);
+      Sets().remove(res.id);
+      setFilter = 'all';
+    }
+    await refreshLibrary();
+  });
+  $('[data-set-update]', drawer).addEventListener('click', async (e) => {
+    const set = Sets().get(setFilter);
+    const keys = rows.filter((r) => r.set === setFilter).map((r) => r.key);
+    if (!set || !keys.length) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const note = $('.sf-lib-setbar span', drawer);
+    try {
+      const { failed } = await Sets().updateSetCards(set, keys, (i, n, key) => (note.textContent = ` · Updating ${i + 1} of ${n}: ${key}`));
+      window.spellforge.toast(`Updated ${keys.length - failed} card${keys.length - failed === 1 ? '' : 's'} in "${set.name}"${failed ? ` (${failed} could not be opened)` : ''}.`);
+    } finally {
+      btn.disabled = false;
+      await refreshLibrary();
+    }
+  });
+  document.addEventListener('spellforge:sets-changed', () => !drawer.hidden && renderLibrary());
   sortSel.addEventListener('change', () => {
     try {
       localStorage.setItem('sf-lib-sort', sortSel.value);
@@ -583,9 +649,25 @@
   }
   function renderLibrary() {
     const q = search.value.trim().toLowerCase();
-    const shown = rows.filter((r) => !q || r.key.toLowerCase().includes(q));
+    renderSetChips();
+    const known = new Set((Sets()?.list() || []).map((x) => x.id));
+    let shown = rows.filter((r) => !q || r.key.toLowerCase().includes(q));
+    if (setFilter === 'none') shown = shown.filter((r) => !r.set || !known.has(r.set));
+    else if (setFilter !== 'all') shown = shown.filter((r) => r.set === setFilter);
     if (sortSel.value === 'name') shown.sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true, sensitivity: 'base' }));
-    else shown.sort((a, b) => (Date.parse(b.updatedAt || '') || 0) - (Date.parse(a.updatedAt || '') || 0));
+    else if (sortSel.value === 'set' && Sets()) {
+      const order = Sets().orderKeys(shown.map((r) => r.key));
+      shown.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+    } else shown.sort((a, b) => (Date.parse(b.updatedAt || '') || 0) - (Date.parse(a.updatedAt || '') || 0));
+    const setBar = $('.sf-lib-setbar', drawer);
+    const activeSet = setFilter !== 'all' && setFilter !== 'none' ? Sets()?.get(setFilter) : null;
+    setBar.hidden = !activeSet;
+    if (activeSet) {
+      const n = rows.filter((r) => r.set === activeSet.id).length;
+      setBar.querySelector('b').textContent = `${activeSet.name}${activeSet.code ? ` (${activeSet.code})` : ''}`;
+      setBar.querySelector('span').textContent = ` · ${n} card${n === 1 ? '' : 's'}${n ? ' · Update cards numbers them in set order' : ' · add cards from a card\'s ⋯ menu'}`;
+      setBar.querySelector('[data-set-update]').disabled = !n;
+    }
     list.textContent = '';
     $('.sf-lib-count', drawer).textContent = rows.length ? `(${rows.length})` : '';
     $('.sf-empty', drawer).hidden = rows.length > 0;
@@ -632,6 +714,17 @@
             window.spellforge.toast(`Couldn't copy "${r.key}": ${err.message || err}`, true);
           }
         });
+        if (Sets()) {
+          const inSet = r.set && Sets().get(r.set);
+          item(inSet ? 'Move to another set…' : 'Add to set…', async () => {
+            const set = await Sets().pickDialog(`Put "${r.key}" in which set?`);
+            if (set && !set.deleted) {
+              Sets().setMembership([r.key], set);
+              window.spellforge.toast(`"${r.key}" is in "${set.name}". Press Update cards there to number it.`);
+            }
+          });
+          if (inSet) item(`Remove from ${inSet.name}`, () => Sets().setMembership([r.key], null));
+        }
         item('Delete', async () => {
           const pick = await window.spellforge.choose(`Delete "${r.key}"? It moves to the library's trash.`, [
             { id: 'delete', label: 'Delete', primary: true },

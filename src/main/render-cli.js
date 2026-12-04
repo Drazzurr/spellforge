@@ -149,6 +149,8 @@ async function runSelfTest({ ccDir, origin, preload, libraryDir }) {
   check('library picture saved', fs.existsSync(path.join(libraryDir, 'thumbs', 'Selftest-Golem.jpg')));
   check('library list has the picture', (await js(`spellforge.libraryList().then((r) => r.some((x) => x.key === 'Selftest Golem' && String(x.thumb).startsWith('data:image/jpeg')))`)) === true);
   check('Tabletop Simulator exporter loaded', (await js(`typeof spellforgeTTS === 'object' && JSON.stringify(spellforgeTTS.grid(69))`)) === '{"cols":10,"rows":7}');
+  check('sets loaded', (await js(`typeof spellforgeSets === 'object' && spellforgeSets.numberText({ showTotal: true }, 7, 120)`)) === '007/120');
+  check('print PDF writer', (await js(`new TextDecoder().decode(spellforgeTTS.buildPdf([], [], [215.9, 279.4], true).slice(0, 8))`)) === '%PDF-1.4');
   await js(`spellforge.applyPreset('battle')`);
   check('battle preview is landscape', (await js('previewCanvas.width > previewCanvas.height && cardCanvas.width > cardCanvas.height')) === true);
   await js(`spellforge.loadCard(localStorage.getItem('Selftest Golem'))`);

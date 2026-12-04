@@ -60,8 +60,11 @@
 
   // ------------------------------------------------------------------ dialog
   let dialog = null;
-  async function open() {
+  async function open(mode = 'tts') {
     if (dialog) return;
+    const print = mode === 'print';
+    let paper = /^en-(US|CA)|^es-(MX|US)/.test(navigator.language || '') ? 'letter' : 'a4';
+    let cutMarks = true;
     const rows = ((await sf().libraryList().catch(() => [])) || []).sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true, sensitivity: 'base' }));
     const counts = new Map(); // key -> copies (0 = not in the deck)
     let backSrc = DEFAULT_BACK;
@@ -71,9 +74,13 @@
     dialog = document.createElement('div');
     dialog.className = 'sf-picker sf-tts';
     dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-label', 'Tabletop Simulator deck');
+    dialog.setAttribute('aria-label', print ? 'Print sheets' : 'Tabletop Simulator deck');
     dialog.innerHTML = `<div class="sf-picker-panel">
-      <div class="sf-picker-head"><h2>Tabletop Simulator deck</h2><p>Pick cards from your library. Spellforge lays them out as deck sheets ready for Tabletop Simulator's Custom Deck.</p>
+      <div class="sf-picker-head"><h2>${print ? 'Print sheets' : 'Tabletop Simulator deck'}</h2><p>${
+        print
+          ? 'Pick cards from your library. Spellforge makes a PDF with 9 real-size cards (63 x 88 mm) per page and cut marks. Print at 100% / actual size.'
+          : "Pick cards from your library. Spellforge lays them out as deck sheets ready for Tabletop Simulator's Custom Deck."
+      }</p>
         <button type="button" class="sf-picker-close" aria-label="Close">×</button></div>
       <div class="sf-tts-bar">
         <label class="sf-tts-search"><input type="search" placeholder="Search your cards" aria-label="Search your cards"></label>
@@ -82,7 +89,13 @@
       </div>
       <ul class="sf-tts-list"></ul>
       <p class="sf-tts-empty" hidden>Save some cards to your library first (Save in the top bar).</p>
-      <div class="sf-tts-opts">
+      ${print ? `<div class="sf-tts-opts">
+        <div><h3>Paper</h3>
+          <label class="sf-tts-q"><input type="radio" name="sf-paper" value="letter"${paper === 'letter' ? ' checked' : ''}><span><b>Letter</b> 8.5 x 11 in</span></label>
+          <label class="sf-tts-q"><input type="radio" name="sf-paper" value="a4"${paper === 'a4' ? ' checked' : ''}><span><b>A4</b> 210 x 297 mm</span></label></div>
+        <div><h3>Cutting</h3>
+          <label class="sf-tts-q"><input type="checkbox" name="sf-cut" checked><span><b>Cut marks</b> Short lines in the margins at every card edge.</span></label></div>
+      </div>` : `<div class="sf-tts-opts">
         <div><h3>Card back</h3>
           <div class="sf-tts-back"><img alt="Card back" src="${DEFAULT_BACK}"><div>
             <button type="button" class="sf-tts-link" data-back-default>Default back</button>
@@ -93,8 +106,8 @@
             .map(([k, q]) => `<label class="sf-tts-q"><input type="radio" name="sf-tts-q" value="${k}"${k === quality ? ' checked' : ''}><span><b>${q.label}</b> ${q.note}</span></label>`)
             .join('')}
         </div>
-      </div>
-      <div class="sf-tts-foot"><span class="sf-tts-total"></span><button type="button" class="sf-choose-btn sf-choose-primary" data-make>Make deck</button></div>
+      </div>`}
+      <div class="sf-tts-foot"><span class="sf-tts-total"></span><button type="button" class="sf-choose-btn sf-choose-primary" data-make>${print ? 'Make PDF' : 'Make deck'}</button></div>
       <div class="sf-tts-progress" hidden><div class="sf-tts-bar-fill"><span></span></div><p></p></div>
     </div>`;
     document.body.appendChild(dialog);
@@ -109,8 +122,9 @@
     }
     function updateTotal() {
       const n = total();
-      const sheets = Math.max(1, Math.ceil(n / PER_SHEET));
-      $('.sf-tts-total').textContent = n ? `${n} card${n === 1 ? '' : 's'}${n > PER_SHEET ? ` · ${sheets} sheets` : ''}` : 'No cards picked yet';
+      const per = print ? 9 : PER_SHEET;
+      const sheets = Math.max(1, Math.ceil(n / per));
+      $('.sf-tts-total').textContent = n ? `${n} card${n === 1 ? '' : 's'}${print ? ` · ${sheets} page${sheets === 1 ? '' : 's'}` : n > PER_SHEET ? ` · ${sheets} sheets` : ''}` : 'No cards picked yet';
       $('[data-make]').disabled = !n;
     }
     function render() {
@@ -146,11 +160,11 @@
       counts.clear();
       render();
     };
-    $('[data-back-default]').onclick = () => {
+    if (!print) $('[data-back-default]').onclick = () => {
       backSrc = DEFAULT_BACK;
       $('.sf-tts-back img').src = backSrc;
     };
-    $('[data-back-upload]').onclick = () => {
+    if (!print) $('[data-back-upload]').onclick = () => {
       const input = document.createElement('input');
       input.type = 'file';
       input.accept = 'image/*';
@@ -168,6 +182,8 @@
     };
     dialog.addEventListener('change', (e) => {
       if (e.target.name === 'sf-tts-q') quality = e.target.value;
+      if (e.target.name === 'sf-paper') paper = e.target.value;
+      if (e.target.name === 'sf-cut') cutMarks = e.target.checked;
     });
     const close = () => {
       if (busy) return;
@@ -189,15 +205,24 @@
       };
       try {
         const picked = rows.filter((r) => counts.get(r.key)).map((r) => ({ key: r.key, copies: counts.get(r.key) }));
-        const res = await makeDeck(picked, { quality, backSrc, onProgress: say });
-        if (res) {
-          busy = false;
-          close();
-          sf().toast(`Deck saved: ${res.cards} cards on ${res.sheets} sheet${res.sheets === 1 ? '' : 's'}. Open "How to load" in the zip for the Tabletop Simulator steps.`);
+        if (print) {
+          const res = await makePrintPdf(picked, { paper, cutMarks, onProgress: say });
+          if (res) {
+            busy = false;
+            close();
+            sf().toast(`PDF saved: ${res.cards} cards on ${res.pages} page${res.pages === 1 ? '' : 's'}. Print at 100% (actual size), not "fit to page".`);
+          }
+        } else {
+          const res = await makeDeck(picked, { quality, backSrc, onProgress: say });
+          if (res) {
+            busy = false;
+            close();
+            sf().toast(`Deck saved: ${res.cards} cards on ${res.sheets} sheet${res.sheets === 1 ? '' : 's'}. Open "How to load" in the zip for the Tabletop Simulator steps.`);
+          }
         }
       } catch (err) {
-        console.error('Spellforge: TTS deck', err);
-        sf().toast(`Couldn't make the deck: ${err.message || err}`, true);
+        console.error('Spellforge: export', err);
+        sf().toast(`Couldn't make the ${print ? 'PDF' : 'deck'}: ${err.message || err}`, true);
       } finally {
         busy = false;
         if (dialog) {
@@ -291,6 +316,125 @@
     return lines.join('\r\n');
   }
 
-  window.spellforgeTTS = { open, makeDeck, grid };
-  document.addEventListener('spellforge:command', (e) => e.detail === 'tts-deck' && open());
+  // ------------------------------------------------------------------ print sheets (PDF)
+  // Real cards are 63 x 88 mm. Nine to a page, centred, edge to edge so one cut serves two
+  // cards, with short cut marks in the margins. Pictures are 300 dpi JPEGs; each card face
+  // is stored once in the PDF however many copies you print.
+  const MM = 72 / 25.4;
+  const PAPER = { letter: [215.9, 279.4], a4: [210, 297] };
+  const CARD_MM = [63, 88];
+  const DPI_W = 744; // 63 mm at 300 dpi
+  const DPI_H = 1039;
+
+  async function makePrintPdf(picked, { paper = 'letter', cutMarks = true, onProgress } = {}) {
+    const save = await sf().pickSaveTarget('Spellforge print sheets.pdf', 'PDF document', 'application/pdf', '.pdf');
+    if (!save) return null;
+    const images = []; // { bytes } per unique face
+    const faces = []; // index into images, one per printed card
+    const copies = new Map(picked.map((p) => [p.key, p.copies]));
+    await sf().forEachLibraryCard(picked.map((p) => p.key), async ({ key, canvas }) => {
+      const cell = document.createElement('canvas');
+      cell.width = DPI_W;
+      cell.height = DPI_H;
+      const ctx = cell.getContext('2d');
+      ctx.fillStyle = '#000'; // the rounded corners print black, so straight cuts look clean
+      ctx.fillRect(0, 0, DPI_W, DPI_H);
+      drawCell(ctx, canvas, 0, 0, DPI_W, DPI_H);
+      const blob = await canvasBlob(cell, 'image/jpeg', 0.92);
+      images.push({ bytes: new Uint8Array(await blob.arrayBuffer()) });
+      for (let i = 0; i < copies.get(key); i++) faces.push(images.length - 1);
+    }, { onProgress: (i, n, key) => onProgress?.(`Drawing ${key} (${i + 1} of ${n})`, (i / n) * 0.9) });
+    if (!faces.length) throw new Error('none of the cards could be drawn');
+    onProgress?.('Writing the PDF…', 0.95);
+    const pdf = buildPdf(faces, images, PAPER[paper] || PAPER.letter, cutMarks);
+    await save(new Blob([pdf], { type: 'application/pdf' }));
+    return { cards: faces.length, pages: Math.ceil(faces.length / 9) };
+  }
+
+  /** A small PDF: one JPEG image object per face, pages of 3 x 3 cards with cut marks. */
+  function buildPdf(faces, images, [pw, ph], cutMarks) {
+    const enc = new TextEncoder();
+    const parts = [];
+    const offsets = [];
+    let size = 0;
+    const push = (x) => {
+      const b = typeof x === 'string' ? enc.encode(x) : x;
+      parts.push(b);
+      size += b.length;
+    };
+    const pages = [];
+    for (let i = 0; i < faces.length; i += 9) pages.push(faces.slice(i, i + 9));
+    // Object numbers: 1 catalog, 2 pages, then images, then (page, content) pairs.
+    const imgObj = (i) => 3 + i;
+    const pageObj = (p) => 3 + images.length + p * 2;
+    const total = 2 + images.length + pages.length * 2;
+    const obj = (n, body) => {
+      offsets[n] = size;
+      push(`${n} 0 obj\n`);
+      for (const b of [].concat(body)) push(b);
+      push('\nendobj\n');
+    };
+    push('%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n');
+    obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    obj(2, `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, p) => `${pageObj(p)} 0 R`).join(' ')}] >>`);
+    images.forEach((im, i) =>
+      obj(imgObj(i), [`<< /Type /XObject /Subtype /Image /Width ${DPI_W} /Height ${DPI_H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.bytes.length} >>\nstream\n`, im.bytes, '\nendstream']),
+    );
+    const W = pw * MM;
+    const H = ph * MM;
+    const cw = CARD_MM[0] * MM;
+    const chh = CARD_MM[1] * MM;
+    const x0 = (W - 3 * cw) / 2;
+    const y0 = (H - 3 * chh) / 2;
+    const f = (n) => n.toFixed(2);
+    pages.forEach((list, p) => {
+      let c = '';
+      const used = new Set();
+      list.forEach((img, i) => {
+        used.add(img);
+        const col = i % 3;
+        const row = Math.floor(i / 3);
+        const x = x0 + col * cw;
+        const y = H - y0 - (row + 1) * chh; // PDF y runs upwards
+        c += `q ${f(cw)} 0 0 ${f(chh)} ${f(x)} ${f(y)} cm /Im${img} Do Q\n`;
+      });
+      if (cutMarks) {
+        const rows = Math.ceil(list.length / 3);
+        const cols = Math.min(3, list.length);
+        const len = Math.min(x0, y0, 8 * MM) - 1.5 * MM;
+        c += '0.4 w 0 G\n';
+        for (let k = 0; k <= cols; k++) {
+          const x = x0 + k * cw;
+          const top = H - y0;
+          const bottom = H - y0 - rows * chh;
+          c += `${f(x)} ${f(top + 1.5 * MM)} m ${f(x)} ${f(top + 1.5 * MM + len)} l S\n${f(x)} ${f(bottom - 1.5 * MM)} m ${f(x)} ${f(bottom - 1.5 * MM - len)} l S\n`;
+        }
+        for (let k = 0; k <= rows; k++) {
+          const y = H - y0 - k * chh;
+          const left = x0;
+          const right = x0 + cols * cw;
+          c += `${f(left - 1.5 * MM)} ${f(y)} m ${f(left - 1.5 * MM - len)} ${f(y)} l S\n${f(right + 1.5 * MM)} ${f(y)} m ${f(right + 1.5 * MM + len)} ${f(y)} l S\n`;
+        }
+      }
+      const xobjs = [...used].map((i) => `/Im${i} ${imgObj(i)} 0 R`).join(' ');
+      obj(pageObj(p), `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(W)} ${f(H)}] /Resources << /XObject << ${xobjs} >> >> /Contents ${pageObj(p) + 1} 0 R >>`);
+      const bytes = enc.encode(c);
+      obj(pageObj(p) + 1, [`<< /Length ${bytes.length} >>\nstream\n`, bytes, '\nendstream']);
+    });
+    const xref = size;
+    let x = `xref\n0 ${total + 1}\n0000000000 65535 f \n`;
+    for (let n = 1; n <= total; n++) x += `${String(offsets[n]).padStart(10, '0')} 00000 n \n`;
+    push(x);
+    push(`trailer\n<< /Size ${total + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+    const out = new Uint8Array(size);
+    let o = 0;
+    for (const b of parts) {
+      out.set(b, o);
+      o += b.length;
+    }
+    return out;
+  }
+
+  window.spellforgeTTS = { open, makeDeck, grid, makePrintPdf, buildPdf };
+  window.spellforgePrint = { open: () => open('print') };
 })();

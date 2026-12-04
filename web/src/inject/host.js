@@ -195,7 +195,8 @@
         tx(['state'], 'readonly', (t) => reqP(t.objectStore('state').getAll(IDBKeyRange.bound('thumb:', 'thumb:\uffff')))).then((p) => p),
       ]);
       const pics = new Map(thumbs.map((t) => [t.key.slice(6), t.dataUrl]));
-      return cards.filter((c) => lib.has(c.key)).map((c) => ({ key: c.key, createdAt: c.createdAt || null, updatedAt: c.savedAt || null, thumb: pics.get(c.key) || null }));
+      const setOf = (json) => /"sfSet":\{"id":"([^"\\]{1,80})"/.exec(String(json))?.[1] || null;
+      return cards.filter((c) => lib.has(c.key)).map((c) => ({ key: c.key, createdAt: c.createdAt || null, updatedAt: c.savedAt || null, thumb: pics.get(c.key) || null, set: setOf(lib.get(c.key) ?? c.json) }));
     },
     librarySetThumb(key, dataUrl) {
       if (!lib.has(key) || !/^data:image\/jpeg;base64,/.test(String(dataUrl))) return Promise.resolve(false);
