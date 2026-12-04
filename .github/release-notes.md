@@ -11,6 +11,7 @@ Windows may show "Windows protected your PC" because the app isn't code-signed: 
 **Updates:** the installed app (Setup) checks for new versions on launch and updates itself. The portable exe doesn't.
 
 New in this build:
+- **Decks go straight into Tabletop Simulator**: in the TTS deck dialog choose **Send to: Tabletop Simulator** and the deck appears in TTS under **Objects > Saved Objects > Spellforge**, every card named, two-sided cards as one card you can flip between faces (TTS states), and copies sharing one picture. Playing with friends: after placing it, use **Modding > Cloud Manager > Upload All** so they see the cards. The zip option is still there.
 - **Deck list to proxies**: Library → **+ Import deck list** (or the Import tab, or Ctrl+D). Paste a list from Arena, Moxfield, Archidekt or MTGO ("4 Lightning Bolt", "1 Sol Ring (CMR) 263") and every card is built as a normal editable card with its real text, frame colour, art and collector line. Transform cards come out two-sided. Needs the internet for the lookup.
 - **Replace art…** in any card's ⋯ menu in the Library: pick a picture and it goes on the card, fitted, with everything else kept.
 - **Decks in the Library**: a deck chip shows its cards with the number of copies, and its **Print…** and **TTS deck…** buttons fill in the right counts.

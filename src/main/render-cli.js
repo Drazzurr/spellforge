@@ -151,6 +151,10 @@ async function runSelfTest({ ccDir, origin, preload, libraryDir }) {
   check('Tabletop Simulator exporter loaded', (await js(`typeof spellforgeTTS === 'object' && JSON.stringify(spellforgeTTS.grid(69))`)) === '{"cols":10,"rows":7}');
   check('sets loaded', (await js(`typeof spellforgeSets === 'object' && spellforgeSets.numberText({ showTotal: true }, 7, 120)`)) === '007/120');
   check('print PDF writer', (await js(`new TextDecoder().decode(spellforgeTTS.buildPdf([], [], [215.9, 279.4], true).slice(0, 8))`)) === '%PDF-1.4');
+  check('deck list parser', (await js(`typeof spellforgeDecks === 'object' && JSON.stringify(spellforgeDecks.parse('4 Lightning Bolt\\n1 Sol Ring (CMR) 263').map((e) => [e.count, e.set]))`)) === '[[4,""],[1,"cmr"]]');
+  check('TTS saved objects available', (await js(`typeof spellforgeHost.ttsSaveObject === 'function'`)) === true);
+  await js(`spellforge.importScryfall([{ object: 'card', layout: 'normal', lang: 'en', name: 'Selftest Bolt', mana_cost: '{R}', type_line: 'Instant', oracle_text: 'Selftest Bolt deals 3 damage to any target.', colors: ['R'], color_identity: ['R'], set: 'm11', rarity: 'common', collector_number: '149', artist: 'Nobody' }])`);
+  check('real card import builds a card', (await js(`[card.text.title.text, card.text.type.text, card.frames.some((f) => /Red/.test(f.name))].join('|')`)) === 'Selftest Bolt|Instant|true');
   await js(`spellforge.applyPreset('battle')`);
   check('battle preview is landscape', (await js('previewCanvas.width > previewCanvas.height && cardCanvas.width > cardCanvas.height')) === true);
   await js(`spellforge.loadCard(localStorage.getItem('Selftest Golem'))`);

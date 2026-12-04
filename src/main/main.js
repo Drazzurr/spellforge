@@ -413,6 +413,11 @@ function registerIpc() {
     const win = BrowserWindow.fromWebContents(e.sender);
     Menu.getApplicationMenu()?.popup({ window: win, x: Math.round(x), y: Math.round(y) });
   });
+  ipcMain.handle('tts:save-object', (_e, payload) => {
+    const r = require('./tts-object').writeSavedObject(app.getPath('documents'), payload);
+    return r;
+  });
+  ipcMain.handle('shell:show-item', (_e, p) => shell.showItemInFolder(String(p)));
   ipcMain.handle('app:info', () => ({ version: app.getVersion(), ccDir: ccDir(), libraryDir: libraryDir(), source: ccDir() && cc.readSourceInfo(ccDir()) }));
 
   // Setup page
