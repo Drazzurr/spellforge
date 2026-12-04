@@ -1,55 +1,90 @@
-/* Spellforge overlays inside Card Conjurer's page. */
+/* Spellforge overlays inside Card Conjurer's page (toasts, banners, pop-up dialogs).
+   Colours come from the shared theme (src/ui/theme.css); fallbacks keep them right
+   if a page loads this file on its own. */
 .sf-toast {
   position: fixed; right: 16px; bottom: 16px; z-index: 100000;
-  background: #1d2230; color: #f2f4f8; padding: 10px 14px; border-radius: 8px;
-  font: 14px/1.4 system-ui, sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.35);
+  background: var(--sf-raised, #24242c); color: var(--sf-text, #f5f5f7); padding: 12px 16px; border-radius: 12px;
+  border: 1px solid var(--sf-border, #3c3d46);
+  font: 14px/1.4 var(--sf-font, system-ui, sans-serif); box-shadow: 0 10px 28px #0008;
   animation: sf-in .15s ease-out;
 }
-.sf-toast.sf-error { background: #7a1f1f; }
+.sf-toast.sf-error { background: #3a1f1f !important; border-color: var(--sf-danger, #e68179) !important; color: #ffe3e0; }
 .sf-banner {
   position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 100000;
   display: flex; gap: 10px; align-items: center; max-width: min(720px, calc(100vw - 32px));
-  background: #fff8e1; color: #3b2f00; border: 1px solid #e0c766; padding: 10px 12px; border-radius: 10px;
-  font: 14px/1.4 system-ui, sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.25);
+  background: var(--sf-raised, #24242c); color: var(--sf-text, #f5f5f7); border: 1px solid #d7ab5866;
+  box-shadow: inset 3px 0 0 var(--sf-accent, #d7ab58), 0 10px 28px #0008;
+  padding: 8px 8px 8px 16px; border-radius: 12px;
+  font: 14px/1.4 var(--sf-font, system-ui, sans-serif);
 }
-.sf-banner button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid #b89a2c; background: #fff; cursor: pointer; }
+.sf-banner button {
+  font: 600 14px var(--sf-font, system-ui, sans-serif); min-height: 40px; padding: 0 14px; border-radius: 10px;
+  border: 1px solid var(--sf-border, #3c3d46); background: var(--sf-surface, #202128); color: var(--sf-text, #f5f5f7); cursor: pointer;
+}
+.sf-banner button:first-of-type { background: var(--sf-accent, #d7ab58); border-color: var(--sf-accent, #d7ab58); color: var(--sf-on-accent, #1c170e); }
 @keyframes sf-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
-/* New card: card-type picker */
+/* Pop-up sheets: New card type picker, and every dialog built on it (TTS, sets, decks...).
+   Bottom sheet on phones, centred dialog on wide screens. z-index sits above the
+   desktop Home layer (#sf-home, 900). */
 .sf-picker {
-  position: fixed; inset: 0; z-index: 99996; background: rgba(6,7,10,.72);
+  position: fixed; inset: 0; z-index: 99996; background: #0a0a0dc2;
   display: flex; align-items: flex-end; justify-content: center;
-  font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 15px/1.4 var(--sf-font, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  animation: sf-fade-in .14s ease-out;
 }
 .sf-picker-panel {
   width: min(760px, 100%); max-height: 88vh; overflow-y: auto; overscroll-behavior: contain;
-  background: #181b23; color: #eef0f5; border-radius: 16px 16px 0 0;
+  background: var(--sf-raised, #24242c); color: var(--sf-text, #f5f5f7);
+  border: 1px solid var(--sf-border, #3c3d46); border-bottom: 0; border-radius: 20px 20px 0 0;
   padding: 0 16px calc(20px + env(safe-area-inset-bottom));
+  animation: sf-sheet-up .18s cubic-bezier(.2, .7, .2, 1);
 }
-@media (min-width: 800px) { .sf-picker { align-items: center; } .sf-picker-panel { border-radius: 16px; max-height: 84vh; } }
-.sf-picker-head { position: sticky; top: 0; background: #181b23; padding: 16px 40px 8px 0; z-index: 1; }
-.sf-picker-head h2 { margin: 0; font-size: 20px; color: #fff; }
-.sf-picker-head p { margin: 2px 0 0; color: #9aa1b2; font-size: 14px; }
+@media (min-width: 800px) {
+  .sf-picker { align-items: center; }
+  .sf-picker-panel { border-radius: 18px; border-bottom: 1px solid var(--sf-border, #3c3d46); max-height: 84vh; padding: 0 20px 20px; animation-name: sf-in; }
+}
+.sf-picker-head { position: sticky; top: 0; background: var(--sf-raised, #24242c); padding: 18px 52px 10px 0; z-index: 1; }
+/* Grab handle on phone sheets */
+@media (max-width: 799px) { .sf-picker-head::before { content: ""; position: absolute; top: 7px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--sf-border, #3c3d46); } }
+.sf-picker-head h2 { margin: 0; font: 700 20px/1.25 var(--sf-font-head, system-ui, sans-serif); letter-spacing: -.01em; color: var(--sf-text, #f5f5f7); }
+.sf-picker-head p { margin: 3px 0 0; color: var(--sf-text-2, #a1a1aa); font-size: 14px; }
 .sf-picker-close {
-  position: absolute; right: -6px; top: 8px; width: 44px; height: 44px; border: 0; background: none;
-  color: #9aa1b2; font-size: 28px; line-height: 1; cursor: pointer;
+  position: absolute; right: -4px; top: 12px; width: 48px; height: 48px; border: 0; border-radius: 12px; background: none;
+  color: var(--sf-text-2, #a1a1aa); font-size: 0; cursor: pointer; display: grid; place-items: center;
 }
-.sf-picker h3 { margin: 16px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #d9a441; }
+.sf-picker-close::before {
+  content: ""; width: 22px; height: 22px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.sf-picker-close:hover { background: var(--sf-raised-2, #2b2b34); color: var(--sf-text, #f5f5f7); }
+.sf-picker h3 { margin: 18px 0 8px; font: 600 12px var(--sf-font, system-ui, sans-serif); text-transform: uppercase; letter-spacing: .07em; color: var(--sf-text-2, #a1a1aa); }
 .sf-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .sf-picker-item {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
-  min-height: 56px; padding: 10px 12px; border-radius: 10px; border: 1px solid #2f3546; background: #1f2330;
-  color: #eef0f5; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2px; text-align: left;
+  min-height: 60px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--sf-border-soft, #2c2d35); background: var(--sf-surface, #202128);
+  color: var(--sf-text, #f5f5f7); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: border-color .14s, background .14s, transform .06s;
 }
-.sf-picker-item:hover, .sf-picker-item:focus-visible { border-color: #d9a441; outline: none; }
-.sf-picker-item:active { background: #262c3c; }
+.sf-picker-item:hover, .sf-picker-item:focus-visible { border-color: var(--sf-accent, #d7ab58); outline: none; }
+.sf-picker-item:active { background: var(--sf-raised-2, #2b2b34); transform: scale(.98); }
 .sf-picker-name { font-weight: 600; }
-.sf-picker-type { font-size: 12px; color: #9aa1b2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.sf-picker-type { font-size: 12.5px; color: var(--sf-text-2, #a1a1aa); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 
 /* Small question dialogs (save over another card...) */
 .sf-choose { align-items: center; padding: 16px; }
-.sf-choose-panel { width: min(420px, 100%); border-radius: 14px; padding: 18px 16px 16px; display: flex; flex-direction: column; gap: 8px; max-height: none; }
-.sf-choose-panel p { margin: 0 0 8px; font-size: 15px; line-height: 1.4; }
-.sf-choose-btn { min-height: 44px; padding: 10px 14px; border-radius: 10px; border: 1px solid #2f3546; background: #1f2330; color: #eef0f5; font: inherit; cursor: pointer; text-align: center; }
-.sf-choose-btn:hover, .sf-choose-btn:focus-visible { border-color: #d9a441; outline: none; }
-.sf-choose-primary { background: #d9a441; border-color: #d9a441; color: #1a1406; font-weight: 600; }
+.sf-choose-panel { width: min(440px, 100%); border-radius: 18px; border-bottom: 1px solid var(--sf-border, #3c3d46); padding: 20px; display: flex; flex-direction: column; gap: 8px; max-height: none; animation-name: sf-in; }
+.sf-choose-panel p { margin: 0 0 8px; font-size: 15px; line-height: 1.45; }
+.sf-choose-btn {
+  min-height: 48px; padding: 10px 16px; border-radius: 12px; border: 1px solid var(--sf-border, #3c3d46); background: var(--sf-surface, #202128);
+  color: var(--sf-text, #f5f5f7); font: 600 15px var(--sf-font, system-ui, sans-serif); cursor: pointer; text-align: center;
+  transition: border-color .14s, background .14s, transform .06s;
+}
+.sf-choose-btn:hover, .sf-choose-btn:focus-visible { border-color: var(--sf-accent, #d7ab58); outline: none; }
+.sf-choose-btn:active { transform: scale(.98); }
+.sf-choose-primary { background: var(--sf-accent, #d7ab58); border-color: var(--sf-accent, #d7ab58); color: var(--sf-on-accent, #1c170e); font-weight: 700; }
+.sf-choose-primary:hover { background: var(--sf-accent-hover, #e2bb70); }
+@keyframes sf-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sf-sheet-up { from { transform: translateY(24px); opacity: .6; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sf-picker, .sf-picker-panel, .sf-toast { animation: none; } }
