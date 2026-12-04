@@ -114,8 +114,8 @@
     } finally {
       inFlush = false;
       render.lastDrawAt = performance.now();
+      document.dispatchEvent(new CustomEvent('spellforge:drawn'));
     }
-    document.dispatchEvent(new CustomEvent('spellforge:drawn'));
     return true;
   }
   function scheduleDraw() {
