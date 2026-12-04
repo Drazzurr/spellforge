@@ -306,6 +306,96 @@
     };
   }
 
+  // ---------------------------------------------------------------- auto-frame that respects your choices
+  // Card Conjurer's "Automatically update frame" is one global setting, and while it is on,
+  // every text edit throws away all frame layers and rebuilds them from the mana cost (an
+  // empty mana cost, as on a back face, gives a colourless frame), dropping colour identity
+  // pips and transform icons on the way. Starting a new card from a regular card type also
+  // switched it back on for every card. So:
+  //  - the setting now belongs to each card (card.sfAutoFrame) and comes back with the card;
+  //  - adding, removing or editing a frame layer by hand turns it off for that card, so hand
+  //    edits are never overwritten;
+  //  - when it does rebuild, pips, transform icons and holo stamps are kept.
+  const autoSel = () => document.querySelector('#autoFrame');
+  const SPECIAL_LAYOUT = /transform|modal|dfc|saga|planeswalker|battle|split|fuse|aftermath|flip|room|class|case|level|mutate|token|emblem|meld/i;
+  const HAND_LAYER = /\/ciPips\/|\/transform\/icons\/|\/stamp\//;
+  const isKeptLayer = (f) => !!f && (HAND_LAYER.test(f.src || '') || /\bPip\b|Pip Base|Holo Stamp|Transform Icon/.test(f.name || ''));
+  function showAutoFrame(value) {
+    const sel = autoSel();
+    if (!sel || ![...sel.options].some((o) => o.value === value)) return;
+    sel.value = value;
+    try {
+      window.localStorage.setItem('autoFrame', value);
+    } catch {}
+  }
+  /** After a card opens: show (and use) that card's own auto-frame setting. */
+  function syncAutoFrameToCard() {
+    const c = window.card;
+    if (!c) return;
+    if (typeof c.sfAutoFrame === 'string') return showAutoFrame(c.sfAutoFrame);
+    // Cards saved before this: special layouts and hand-built frames never want auto-frame.
+    const handBuilt = (c.frames || []).some((f) => /\/transform\/|\/modal\/|\/ciPips\//.test(f.src || ''));
+    if (SPECIAL_LAYOUT.test(c.version || '') || handBuilt || c.sfFrameStyle || c.sfDFC) {
+      c.sfAutoFrame = 'false';
+      showAutoFrame('false');
+    }
+  }
+  document.addEventListener('spellforge:card-loaded', syncAutoFrameToCard);
+  let handEditNoticeAt = 0;
+  function frameEditedByHand() {
+    if (restoring || !window.card) return;
+    document.dispatchEvent(new CustomEvent('spellforge:frame-hand-edit'));
+    const sel = autoSel();
+    if (!sel || sel.value === 'false' || window.card.sfFrameStyle) return;
+    clearTimeout(window.autoFrameTimer); // a rebuild queued by the last keystroke
+    window.card.sfAutoFrame = 'false';
+    showAutoFrame('false');
+    if (Date.now() - handEditNoticeAt > 20000) {
+      handEditNoticeAt = Date.now();
+      toast('Auto-frame is now off for this card, so your frame changes stay. Turn it back on under "Automatically update frame".');
+    }
+  }
+  if (typeof window.addFrame === 'function') {
+    const rawAddFrame = window.addFrame;
+    window.addFrame = function addFrame(additionalMasks = [], loadingFrame = false) {
+      if (!loadingFrame) frameEditedByHand(); // loadingFrame = a card or auto-frame restoring its layers
+      return rawAddFrame.call(this, additionalMasks, loadingFrame);
+    };
+  }
+  if (typeof window.removeFrame === 'function') {
+    const rawRemoveFrame = window.removeFrame;
+    window.removeFrame = function removeFrame(...args) {
+      frameEditedByHand();
+      return rawRemoveFrame.apply(this, args);
+    };
+  }
+  const layerEditor = () => document.querySelector('#frame-element-editor');
+  for (const ev of ['change', 'input']) {
+    document.addEventListener(ev, (e) => layerEditor()?.contains(e.target) && frameEditedByHand(), true);
+  }
+  if (typeof window.setAutoFrame === 'function') {
+    const rawSetAutoFrame = window.setAutoFrame;
+    window.setAutoFrame = function setAutoFrame(...args) {
+      if (window.card) window.card.sfAutoFrame = autoSel()?.value ?? 'false';
+      return rawSetAutoFrame.apply(this, args);
+    };
+  }
+  if (typeof window.autoFrameUnified === 'function') {
+    const rawUnified = window.autoFrameUnified;
+    window.autoFrameUnified = async function autoFrameUnified(...args) {
+      const keep = (window.card.frames || []).filter(isKeptLayer);
+      await rawUnified.apply(this, args);
+      const missing = keep.filter((f) => !window.card.frames.includes(f));
+      if (!missing.length) return;
+      // Put them back on top, in the same order (the layer list shows card.frames top-first).
+      for (let i = missing.length - 1; i >= 0; i--) {
+        window.card.frames.unshift(missing[i]);
+        window.addFrame([], missing[i]);
+      }
+      window.drawFrames();
+    };
+  }
+
   // Typing: Card Conjurer waits a fixed 500 ms after each keystroke before redrawing text.
   // Use the time the last text redraw actually took instead, so fast machines feel instant
   // and slow phones don't redraw on every key.
@@ -479,6 +569,9 @@
       } catch {}
     }
     await loadCardObject(preset.card);
+    window.card.sfAutoFrame = preset.autoFrame || 'false';
+    document.dispatchEvent(new CustomEvent('spellforge:preset-applied', { detail: { id: preset.id } }));
+    await whenIdle();
     takeSnapshot();
     return preset;
   }
@@ -656,6 +749,13 @@
 
   // ---------------------------------------------------------------- menu commands
   let currentFile = null;
+  /** Saves the card as it is drawn now, through the host's save dialog or share sheet. */
+  async function exportCanvas(name, jpeg) {
+    await whenIdle();
+    const blob = await new Promise((r) => window.cardCanvas.toBlob(r, jpeg ? 'image/jpeg' : 'image/png', jpeg ? 0.92 : undefined));
+    const payload = { name, type: blob.type };
+    return host.platform === 'web' ? host.savePng({ ...payload, blob }) : host.savePng({ ...payload, bytes: await blob.arrayBuffer() });
+  }
   async function runCommand(name) {
     try {
       if (name === 'save') {
@@ -678,10 +778,9 @@
         }
       } else if (name === 'export-png' || name === 'export-jpeg') {
         const jpeg = name === 'export-jpeg';
-        await whenIdle();
-        const blob = await new Promise((r) => window.cardCanvas.toBlob(r, jpeg ? 'image/jpeg' : 'image/png', jpeg ? 0.92 : undefined));
-        const payload = { name: window.getCardName(), type: blob.type };
-        const res = host.platform === 'web' ? await host.savePng({ ...payload, blob }) : await host.savePng({ ...payload, bytes: await blob.arrayBuffer() });
+        // A two-sided card exports both faces, one file each (what Tabletop Simulator wants).
+        if (window.spellforgeFaces?.isTwoSided()) return void (await window.spellforgeFaces.exportBoth(exportCanvas, jpeg));
+        const res = await exportCanvas(window.getCardName(), jpeg);
         if (res?.path) toast(`Exported ${res.path}`);
       } else if (name === 'new-from-preset') {
         await openPresetPicker();
@@ -732,6 +831,7 @@
     applyPreset,
     openPresetPicker,
     command: runCommand,
+    toast,
     artGesture: { start: artGestureStart, move: artGestureMove, end: artGestureEnd },
     frameStyles: () => [...document.querySelectorAll('#autoFrame option')].map((o) => ({ value: o.value, label: o.textContent.trim() })),
   };

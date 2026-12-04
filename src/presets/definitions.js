@@ -122,7 +122,7 @@ module.exports = [
     text: { title: 'Mossback Behemoth', mana: '{3}{G}{G}', type: 'Creature — Beast', mutate: 'Mutate {2}{G} {i}(If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.){/i}', rules2: 'Trample\nWhenever this creature mutates, put two +1/+1 counters on it.', pt: '5/5' },
   },
   {
-    id: 'transform-front', name: 'Transform (front)', category: 'Double-faced',
+    id: 'transform-front', name: 'Transform (two-sided)', category: 'Double-faced',
     pack: { group: 'DFC', pack: 'M15TransformFront', frames: ['Black Frame', 'Black Power/Toughness'] },
     text: { title: 'Village Recluse', mana: '{1}{B}', type: 'Creature — Human Werewolf', rules: 'At the beginning of each upkeep, if no spells were cast last turn, transform this creature.', pt: '2/2' },
   },
