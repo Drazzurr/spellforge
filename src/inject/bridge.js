@@ -312,6 +312,53 @@
       return rawLoadTextOptions.call(this, textObject, ...rest);
     };
   }
+  // ---------------------------------------------------------------- keep the text box you are typing in
+  // Every frame load (including auto-frame, which runs a moment after you stop typing a
+  // mana cost or type line) rebuilds the text box list and selects the FIRST box. You
+  // could be typing rules text, pause, and the next keys went into the mana cost. The box
+  // you had selected now stays selected, with the cursor where it was.
+  if (typeof window.loadTextOptions === 'function') {
+    const rawLoadTextOptions = window.loadTextOptions;
+    window.loadTextOptions = function loadTextOptions(...args) {
+      const editor = document.querySelector('#text-editor');
+      let key = null;
+      try {
+        key = Object.keys(window.card?.text || {})[window.selectedTextIndex] ?? null;
+      } catch {}
+      const typing = editor && document.activeElement === editor;
+      const sel = editor ? [editor.selectionStart, editor.selectionEnd] : null;
+      const out = rawLoadTextOptions.apply(this, args);
+      try {
+        const keys = Object.keys(window.card?.text || {});
+        const i = key == null ? -1 : keys.indexOf(key);
+        if (i > 0) document.querySelector('#text-options')?.children[i]?.click();
+        if (typing && i >= 0) {
+          editor.focus({ preventScroll: true });
+          const len = editor.value.length;
+          editor.setSelectionRange(Math.min(sel[0], len), Math.min(sel[1], len));
+        }
+      } catch (e) {
+        console.warn('spellforge: keep text box', e);
+      }
+      return out;
+    };
+  }
+  // Card Conjurer shows a box's font size in a number field, which complains about the
+  // value "undefined" for boxes with no size set.
+  const sizeField = document.querySelector('#text-editor-font-size');
+  if (sizeField) {
+    const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    Object.defineProperty(sizeField, 'value', {
+      configurable: true,
+      get() {
+        return desc.get.call(this);
+      },
+      set(v) {
+        desc.set.call(this, v == null || v === 'undefined' ? '' : v);
+      },
+    });
+  }
+
   if (typeof window.importCard === 'function') {
     const rawImportCard = window.importCard;
     window.importCard = function importCard(...args) {
