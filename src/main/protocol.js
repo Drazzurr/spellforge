@@ -42,6 +42,13 @@ function ownFiles(appRoot) {
     'sets.js': path.join(appRoot, 'src', 'ui', 'sets.js'),
     'reminders.js': path.join(appRoot, 'src', 'ui', 'reminders.js'),
     'decks.js': path.join(appRoot, 'src', 'ui', 'decks.js'),
+    'theme.css': path.join(appRoot, 'src', 'ui', 'theme.css'),
+    'studio-core.js': path.join(appRoot, 'src', 'ui', 'studio-core.js'),
+    'studio-store.js': path.join(appRoot, 'src', 'ui', 'studio-store.js'),
+    'dash.js': path.join(appRoot, 'src', 'ui', 'dash.js'),
+    'dash.css': path.join(appRoot, 'src', 'ui', 'dash.css'),
+    'home-desktop.js': path.join(appRoot, 'src', 'ui', 'home-desktop.js'),
+    'fonts/manrope.woff2': path.join(appRoot, 'src', 'ui', 'fonts', 'manrope.woff2'),
     'vendor/jszip.min.js': require.resolve('jszip/dist/jszip.min.js'),
   };
 }

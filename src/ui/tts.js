@@ -409,6 +409,7 @@
       thumb: new Uint8Array(await (await canvasBlob(thumb, 'image/png')).arrayBuffer()),
       cards,
     });
+    if (res?.jsonPath) window.spellforge?.logExport?.({ name, format: 'Tabletop Simulator saved object', path: res.jsonPath, where: 'file', count: cards.length });
     return { ...res, cards: cards.length };
   }
 
