@@ -456,7 +456,7 @@ if (!cliMode && !app.requestSingleInstanceLock()) {
 
 app.whenReady().then(async () => {
   if (!cliMode && !app.hasSingleInstanceLock()) return;
-  protocolMod.handle(ccDir, APP_ROOT);
+  protocolMod.handle(ccDir, APP_ROOT, () => path.join(app.getPath('userData'), 'extras'));
   protocolMod.installOfflineRedirects(session.defaultSession);
   library = new Library(libraryDir());
   registerIpc();
