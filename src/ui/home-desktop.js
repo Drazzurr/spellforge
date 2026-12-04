@@ -205,6 +205,7 @@
     layer.append(back);
     layer.hidden = !wanted;
     if (wanted) document.body.classList.add('sf-home-open');
+    window.dispatchEvent(new CustomEvent('spellforge:home-ready'));
   }
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !layer.hidden && !layer.querySelector('.sf-d-overlay')) hide();
