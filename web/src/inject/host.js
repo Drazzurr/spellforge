@@ -88,7 +88,7 @@
       tx(['cards', 'trash'], 'readwrite', (t) => {
         t.objectStore('trash').add({ key, json, deletedAt: Date.now() });
         t.objectStore('cards').delete(key);
-      }),
+      }).then(() => tx(['state'], 'readwrite', (t) => t.objectStore('state').delete(`thumb:${key}`))),
     );
   }
 
@@ -187,6 +187,20 @@
     libraryGet: (k) => (lib.has(k) ? lib.get(k) : null),
     librarySet,
     libraryRemove,
+    /** [{ key, createdAt, updatedAt, thumb }] for the library gallery. */
+    async libraryList() {
+      await queue; // pending saves first
+      const [cards, thumbs] = await Promise.all([
+        tx(['cards'], 'readonly', (t) => reqP(t.objectStore('cards').getAll())).then((p) => p),
+        tx(['state'], 'readonly', (t) => reqP(t.objectStore('state').getAll(IDBKeyRange.bound('thumb:', 'thumb:\uffff')))).then((p) => p),
+      ]);
+      const pics = new Map(thumbs.map((t) => [t.key.slice(6), t.dataUrl]));
+      return cards.filter((c) => lib.has(c.key)).map((c) => ({ key: c.key, createdAt: c.createdAt || null, updatedAt: c.savedAt || null, thumb: pics.get(c.key) || null }));
+    },
+    librarySetThumb(key, dataUrl) {
+      if (!lib.has(key) || !/^data:image\/jpeg;base64,/.test(String(dataUrl))) return Promise.resolve(false);
+      return enqueue(() => tx(['state'], 'readwrite', (t) => t.objectStore('state').put({ key: `thumb:${key}`, dataUrl }))).then(() => true);
+    },
     // No promptSync: the browser's own prompt() works on phones.
     autosave(json) {
       statePut({ key: 'autosave', json, name: cardName(json), savedAt: Date.now() });

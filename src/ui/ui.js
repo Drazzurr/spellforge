@@ -95,6 +95,7 @@
   for (const [label, cmd, hint] of [
     ['Export PNG', 'export-png', 'Full size, lossless. Best for Tabletop Simulator.'],
     ['Export JPEG', 'export-jpeg', 'Smaller file.'],
+    ['Tabletop Simulator deck…', 'tts-deck', 'Deck sheets from your library, ready for Custom Deck.'],
     ['Save card file (.sfcard)…', 'save-file-as', 'Editable copy to share or back up.'],
     ['Open card file…', 'open-file', ''],
   ]) {
@@ -477,65 +478,162 @@
     { passive: false },
   );
 
-  // ------------------------------------------------------------------ library drawer
-  const drawer = el('div', { class: 'sf-drawer', hidden: '', role: 'dialog', 'aria-label': 'Library' });
+  // ------------------------------------------------------------------ library gallery
+  // Every saved card as a picture, newest first, with search, sorting, duplicate and delete.
+  // Pictures are made when a card is saved; cards saved before this get theirs from
+  // "Make previews", which opens each one in turn.
+  const drawer = el('div', { class: 'sf-drawer sf-gallery', hidden: '', role: 'dialog', 'aria-label': 'Library' });
   drawer.innerHTML = `<div class="sf-drawer-panel">
-    <div class="sf-drawer-head"><h2>Library</h2><button type="button" class="sf-icon-btn" data-close aria-label="Close">${icon('close')}</button></div>
-    <label class="sf-search">${icon('search')}<input type="search" placeholder="Search your cards" aria-label="Search your cards"></label>
-    <ul class="sf-lib-list"></ul>
+    <div class="sf-drawer-head"><h2>Library <span class="sf-lib-count"></span></h2><button type="button" class="sf-icon-btn" data-close aria-label="Close">${icon('close')}</button></div>
+    <div class="sf-lib-tools">
+      <label class="sf-search">${icon('search')}<input type="search" placeholder="Search your cards" aria-label="Search your cards"></label>
+      <select class="sf-lib-sort" aria-label="Sort cards"><option value="recent">Recent</option><option value="name">A to Z</option></select>
+    </div>
+    <div class="sf-lib-missing" hidden><span></span><button type="button" class="sf-btn sf-quiet" data-thumbs>Make previews</button></div>
+    <ul class="sf-lib-grid"></ul>
     <p class="sf-empty" hidden>No saved cards yet. Press <b>Save</b> to add the current card.</p>
     <div class="sf-drawer-foot"><button type="button" class="sf-btn sf-quiet" data-open>Open card file…</button></div>
   </div>`;
   document.body.appendChild(drawer);
-  const list = $('.sf-lib-list', drawer);
+  const list = $('.sf-lib-grid', drawer);
   const search = $('input', drawer);
+  const sortSel = $('.sf-lib-sort', drawer);
+  try {
+    sortSel.value = localStorage.getItem('sf-lib-sort') || 'recent';
+  } catch {}
+  let rows = [];
   drawer.addEventListener('click', (e) => {
     if (e.target === drawer || e.target.closest('[data-close]')) closeLibrary();
     if (e.target.closest('[data-open]')) {
       closeLibrary();
       command('open-file');
     }
+    if (e.target.closest('[data-thumbs]')) makePreviews();
+    if (!e.target.closest('.sf-lib-menu, .sf-lib-more')) closeTileMenus();
   });
   search.addEventListener('input', renderLibrary);
-  function cardKeys() {
+  sortSel.addEventListener('change', () => {
     try {
-      return JSON.parse(localStorage.getItem('cardKeys') || '[]');
-    } catch {
-      return [];
+      localStorage.setItem('sf-lib-sort', sortSel.value);
+    } catch {}
+    renderLibrary();
+  });
+  const ago = (iso) => {
+    const t = Date.parse(iso || '');
+    if (!t) return '';
+    const m = Math.round((Date.now() - t) / 60000);
+    if (m < 1) return 'just now';
+    if (m < 60) return `${m} min ago`;
+    const h = Math.round(m / 60);
+    if (h < 24) return `${h} h ago`;
+    const d = Math.round(h / 24);
+    return d < 30 ? `${d} day${d === 1 ? '' : 's'} ago` : new Date(t).toLocaleDateString();
+  };
+  const closeTileMenus = () => drawer.querySelectorAll('.sf-lib-menu').forEach((m) => m.remove());
+  async function loadRows() {
+    try {
+      rows = (await window.spellforge.libraryList()) || [];
+    } catch (err) {
+      console.warn('spellforge: library list', err);
+      rows = [];
     }
   }
   function renderLibrary() {
     const q = search.value.trim().toLowerCase();
-    const keys = cardKeys().filter((k) => !q || k.toLowerCase().includes(q));
+    const shown = rows.filter((r) => !q || r.key.toLowerCase().includes(q));
+    if (sortSel.value === 'name') shown.sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true, sensitivity: 'base' }));
+    else shown.sort((a, b) => (Date.parse(b.updatedAt || '') || 0) - (Date.parse(a.updatedAt || '') || 0));
     list.textContent = '';
-    $('.sf-empty', drawer).hidden = keys.length > 0 || !!q;
-    for (const key of keys) {
-      const li = el('li');
-      const open = el('button', { type: 'button', class: 'sf-lib-open' });
-      open.textContent = key;
+    $('.sf-lib-count', drawer).textContent = rows.length ? `(${rows.length})` : '';
+    $('.sf-empty', drawer).hidden = rows.length > 0;
+    const missing = rows.filter((r) => !r.thumb).length;
+    const bar = $('.sf-lib-missing', drawer);
+    bar.hidden = !missing || !window.spellforgeHost?.librarySetThumb;
+    bar.firstChild.textContent = `${missing} card${missing === 1 ? ' has' : 's have'} no preview yet.`;
+    const current = window.card?.sfKey;
+    for (const r of shown) {
+      const li = el('li', { class: `sf-lib-tile${r.key === current ? ' sf-current' : ''}` });
+      const open = el('button', { type: 'button', class: 'sf-lib-open', title: `Open ${r.key}` });
+      const pic = r.thumb ? el('img', { src: r.thumb, alt: '', loading: 'lazy', decoding: 'async' }) : el('div', { class: 'sf-lib-nopic' }, icon('library'));
+      const name = el('span', { class: 'sf-lib-name' });
+      name.textContent = r.key;
+      const meta = el('span', { class: 'sf-lib-meta' });
+      meta.textContent = r.key === current ? 'Open now' : ago(r.updatedAt);
+      open.append(pic, name, meta);
       open.addEventListener('click', async () => {
         closeLibrary();
-        await window.spellforge.openFromLibrary(key).catch((err) => window.spellforge.toast(`Couldn't open "${key}": ${err.message || err}`, true));
+        await window.spellforge.openFromLibrary(r.key).catch((err) => window.spellforge.toast(`Couldn't open "${r.key}": ${err.message || err}`, true));
       });
-      const del = el('button', { type: 'button', class: 'sf-icon-btn sf-danger', 'aria-label': `Delete ${key}` }, icon('trash'));
-      del.addEventListener('click', () => {
-        if (!confirm(`Delete "${key}"? It moves to the library's trash.`)) return;
-        localStorage.removeItem(key);
-        window.loadAvailableCards?.();
-        renderLibrary();
+      const more = el('button', { type: 'button', class: 'sf-icon-btn sf-lib-more', 'aria-label': `More for ${r.key}` }, icon('more'));
+      more.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const had = li.querySelector('.sf-lib-menu');
+        closeTileMenus();
+        if (had) return;
+        const menu = el('div', { class: 'sf-lib-menu', role: 'menu' });
+        const item = (label, fn, cls = '') => {
+          const b = el('button', { type: 'button', role: 'menuitem', class: cls });
+          b.textContent = label;
+          b.addEventListener('click', async (ev) => {
+            ev.stopPropagation();
+            closeTileMenus();
+            await fn();
+          });
+          menu.appendChild(b);
+        };
+        item('Duplicate', async () => {
+          try {
+            const copy = await window.spellforge.duplicateInLibrary(r.key);
+            window.spellforge.toast(`Made a copy: "${copy}"`);
+          } catch (err) {
+            window.spellforge.toast(`Couldn't copy "${r.key}": ${err.message || err}`, true);
+          }
+        });
+        item('Delete', async () => {
+          const pick = await window.spellforge.choose(`Delete "${r.key}"? It moves to the library's trash.`, [
+            { id: 'delete', label: 'Delete', primary: true },
+            { id: 'cancel', label: 'Cancel' },
+          ]);
+          if (pick !== 'delete') return;
+          localStorage.removeItem(r.key);
+          if (window.card?.sfKey === r.key) delete window.card.sfKey;
+          window.loadAvailableCards?.();
+          await refreshLibrary();
+        }, 'sf-danger');
+        li.appendChild(menu);
       });
-      li.append(open, del);
+      li.append(open, more);
       list.appendChild(li);
     }
   }
-  function openLibrary() {
-    search.value = '';
+  async function refreshLibrary() {
+    await loadRows();
     renderLibrary();
+  }
+  document.addEventListener('spellforge:library-changed', () => !drawer.hidden && refreshLibrary());
+  async function makePreviews() {
+    const keys = rows.filter((r) => !r.thumb).map((r) => r.key);
+    if (!keys.length) return;
+    const bar = $('.sf-lib-missing', drawer);
+    const btn = $('[data-thumbs]', drawer);
+    btn.disabled = true;
+    try {
+      await window.spellforge.makeMissingThumbs(keys, (i, n) => (bar.firstChild.textContent = `Making previews… ${i + 1} of ${n}`));
+    } finally {
+      btn.disabled = false;
+      await refreshLibrary();
+    }
+  }
+  async function openLibrary() {
+    search.value = '';
+    list.textContent = '';
     drawer.hidden = false;
-    setTimeout(() => search.focus({ preventScroll: true }), 50);
+    await refreshLibrary();
+    if (matchMedia('(pointer: fine)').matches) setTimeout(() => search.focus({ preventScroll: true }), 50);
   }
   function closeLibrary() {
     drawer.hidden = true;
+    closeTileMenus();
   }
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {

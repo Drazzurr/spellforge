@@ -11,7 +11,6 @@ Windows may show "Windows protected your PC" because the app isn't code-signed: 
 **Updates:** the installed app (Setup) checks for new versions on launch and updates itself. The portable exe doesn't.
 
 New in this build:
-- Battles and other landscape cards show the right shape in the editor (they were squashed), and the card preview is sharper on high-resolution screens.
-- Set symbols, watermarks and art picked from the app's own folders now survive moving a card between the phone and Windows apps.
-- Saving a card whose name matches a different saved card asks first (save as a copy, or replace) instead of overwriting it.
-- Collector line boxes have captions; new cards start with a printed-looking "001 U" line instead of the year and "P".
+- **Library with pictures.** Library (Ctrl+L) shows every saved card as a picture, newest first, with search, A to Z sorting, Duplicate and Delete. Cards saved before this get pictures from "Make previews".
+- **Tabletop Simulator deck** (Export menu, or Ctrl+T): tick library cards and how many copies, pick a card back, and Spellforge saves a zip of deck sheets plus the exact Width/Height/Number to type into Tabletop Simulator's Custom Deck.
+- Renaming a card and saving asks whether to rename the saved card or keep both, so the library no longer fills with old copies.

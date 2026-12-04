@@ -40,14 +40,15 @@ p { margin: 6px 0; }
 }
 .notice p { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
 
-.cards { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 12px 10px; }
 .cards:empty { display: none; }
-.cards li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); background: var(--panel); }
-.cards li:last-child { border-bottom: 0; }
-.cards a { flex: 1; min-width: 0; padding: 13px 14px; color: var(--fg); text-decoration: none; }
-.cards .name { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cards .meta { display: block; font-size: 13px; color: var(--muted); }
-.cards button { background: none; border: 0; color: var(--muted); font-size: 22px; padding: 10px 14px; cursor: pointer; }
+.cards li { position: relative; min-width: 0; }
+.cards a { display: flex; flex-direction: column; gap: 2px; color: var(--fg); text-decoration: none; }
+.cards img, .cards .nopic { width: 100%; aspect-ratio: 5 / 7; object-fit: contain; border-radius: 4.5% / 3.2%; background: #0b0c10; margin-bottom: 4px; }
+.cards .nopic { display: grid; place-items: center; font-size: 34px; font-weight: 700; color: #4a5064; border: 1px dashed var(--line); }
+.cards .name { display: block; font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cards .meta { display: block; font-size: 12px; color: var(--muted); }
+.cards button { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 50%; background: #000b; border: 0; color: #ddd; font-size: 20px; line-height: 1; padding: 0; cursor: pointer; }
 
 .packs { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 8px; }
 .packs li { display: flex; gap: 12px; align-items: center; justify-content: space-between; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
@@ -71,4 +72,4 @@ body.loading main { opacity: 0; }
 /* Touch: no double-tap zoom delay, no rubber-banding, pressed state on tap. */
 html, body { overscroll-behavior: none; }
 body { touch-action: manipulation; }
-.btn:active, .cards li:active { filter: brightness(1.15); }
+.btn:active, .cards a:active { filter: brightness(1.15); }

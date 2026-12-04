@@ -56,3 +56,18 @@ test('only the creator is served; card fonts are extracted from the site stylesh
 test('command line arguments', () => {
   assert.deepStrictEqual(parseArgs(['--render', 'a.json', '--out', 'o', '--frame', 'UB']), { render: 'a.json', out: 'o', frame: 'UB' });
 });
+
+test('library lists cards with dates and keeps preview pictures', () => {
+  const lib = new Library(tmp());
+  lib.set('A card', CARD);
+  assert.strictEqual(lib.list()[0].thumb, null);
+  const jpeg = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64');
+  assert.strictEqual(lib.setThumb('A card', jpeg), true);
+  assert.strictEqual(lib.setThumb('Missing', jpeg), false);
+  const [row] = new Library(lib.dir).list();
+  assert.strictEqual(row.key, 'A card');
+  assert.strictEqual(row.thumb, jpeg);
+  assert.ok(row.updatedAt);
+  lib.remove('A card');
+  assert.deepStrictEqual(fs.readdirSync(path.join(lib.dir, 'thumbs')), []);
+});
