@@ -818,6 +818,15 @@
     if (rec && rec.json) {
       try {
         await loadCardObject(rec.json);
+        // Collection changes made on the Home screen since this was auto-saved.
+        const key = window.card?.sfKey;
+        if (key && libraryHas(key)) {
+          try {
+            const saved = JSON.parse(window.localStorage.getItem(key));
+            if (saved.sfSet) window.card.sfSet = saved.sfSet;
+            else delete window.card.sfSet;
+          } catch {}
+        }
         lastSaved = packedCardJSON();
         takeSnapshot();
         toast(rec.afterCrash ? `Recovered your unsaved card${rec.name ? ` "${rec.name}"` : ''}.` : `Picked up where you left off${rec.name ? `: ${rec.name}` : ''}.`);
@@ -1266,6 +1275,15 @@
       await saveThumb(key);
     }
   }
+  /** Collection page > Number cards: set code, symbol and collector numbers for every card in the set. */
+  async function numberSetCards(id) {
+    const set = window.spellforgeSets?.get(id);
+    if (!set) return;
+    const keys = ((await window.spellforge.libraryList()) || []).filter((r) => r.set === set.id).map((r) => r.key);
+    if (!keys.length) return toast(`"${set.name}" has no cards yet.`);
+    const { failed } = await window.spellforgeSets.updateSetCards(set, keys, (i, n, key) => toast(`Numbering ${i + 1} of ${n}: ${key}`));
+    toast(`Numbered ${keys.length - failed} card${keys.length - failed === 1 ? '' : 's'} in "${set.name}"${failed ? ` (${failed} could not be opened)` : ''}.`);
+  }
   /** Starts a new card from a card type with its sample text and art cleared. */
   async function newBlankCard(presetId = 'creature') {
     const preset = (await presets()).find((p) => p.id === presetId);
@@ -1439,6 +1457,7 @@
     useTemplate,
     saveAsTemplate,
     logExport,
+    numberSetCards,
     thumbnail,
     makeMissingThumbs,
     duplicateInLibrary,
@@ -1565,11 +1584,16 @@
       markPristine();
     }
     const cmd = params.get('cmd');
-    for (const p of ['preset', 'new', 'open', 'thumb', 'template', 'blank', 'frame', 'set', 'cmd']) params.delete(p);
+    const deck = params.get('deck');
+    const numberSet = params.get('numberSet');
+    for (const p of ['preset', 'new', 'open', 'thumb', 'template', 'blank', 'frame', 'set', 'cmd', 'deck', 'numberSet']) params.delete(p);
     if (location.search && !automation) history.replaceState(null, '', location.pathname + (params.toString() ? `?${params}` : ''));
     document.dispatchEvent(new CustomEvent('spellforge:ready'));
     window.__spellforgeReady = true;
     // Home screen shortcuts that need the editor (export a card, import a deck list...).
+    if (cmd === 'library' && !automation) setTimeout(() => window.spellforgeUI?.openLibrary?.(deck ? `deck:${deck}` : undefined), 200);
+    // Home > collection > Number cards: code, symbol and collector numbers for every card in the set.
+    if (numberSet && !automation) setTimeout(() => numberSetCards(numberSet), 300);
     if (cmd && !automation && /^(export-png|export-jpeg|save-file-as|tts-deck|print-sheets|import-deck|open-file|new-from-preset|save-template)$/.test(cmd)) setTimeout(() => runCommand(cmd), 200);
   });
 })();

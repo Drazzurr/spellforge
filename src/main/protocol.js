@@ -46,6 +46,7 @@ function ownFiles(appRoot) {
     'studio-core.js': path.join(appRoot, 'src', 'ui', 'studio-core.js'),
     'studio-store.js': path.join(appRoot, 'src', 'ui', 'studio-store.js'),
     'dash.js': path.join(appRoot, 'src', 'ui', 'dash.js'),
+    'dash-screens.js': path.join(appRoot, 'src', 'ui', 'dash-screens.js'),
     'dash.css': path.join(appRoot, 'src', 'ui', 'dash.css'),
     'home-desktop.js': path.join(appRoot, 'src', 'ui', 'home-desktop.js'),
     'fonts/manrope.woff2': path.join(appRoot, 'src', 'ui', 'fonts', 'manrope.woff2'),

@@ -1,17 +1,17 @@
-/* Spellforge phone launcher: library list, offline downloads, install prompt. */
+/*
+ * Spellforge phone launcher: mounts the studio dashboard (src/ui/dash.js) with an adapter for
+ * the phone. Saved cards are in IndexedDB ('spellforge' database, shared with the editor page),
+ * Card Conjurer files are downloaded and cached by the service worker (sw.js).
+ */
 (() => {
   const $ = (s) => document.querySelector(s);
-  const fmtBytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+  const core = window.SpellforgeCore;
+  const fmtBytes = core.fmtBytes;
 
   // ---------------------------------------------------------------- service worker
   let swReady = null;
-  if ('serviceWorker' in navigator) {
-    swReady = navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready);
-    $('#engine-status').textContent = 'Card Conjurer is fetched the first time you open the creator, then kept on this phone.';
-  } else {
-    $('#engine-status').textContent = 'This browser cannot run Spellforge offline (no service worker support).';
-  }
-  /** The creator only works once the service worker controls this page. */
+  if ('serviceWorker' in navigator) swReady = navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready);
+  /** The editor only works once the service worker controls this page. */
   async function controlled() {
     if (!swReady) return false;
     await swReady;
@@ -22,14 +22,13 @@
     });
     return !!navigator.serviceWorker.controller;
   }
-  document.addEventListener('click', async (e) => {
-    const a = e.target.closest('a[href^="creator/"]');
-    if (!a || navigator.serviceWorker?.controller) return;
-    e.preventDefault();
-    $('#engine-status').textContent = 'Getting things ready…';
-    if (await controlled()) location.href = a.href;
+  async function goEditor(query = '') {
+    const url = `creator/${query}`;
+    if (navigator.serviceWorker?.controller) return void (location.href = url);
+    dash?.toast('Getting things ready…');
+    if (await controlled()) location.href = url;
     else location.reload();
-  });
+  }
 
   let msgId = 0;
   const listeners = new Map();
@@ -71,11 +70,10 @@
       target.postMessage({ ...msg, id });
     });
   }
-  /** ask() with a few retries, for answers the page cannot do without. */
   async function askRetry(msg, tries = 3) {
     for (let i = 1; ; i++) {
       try {
-        return await ask(msg, null, 5000 * 2 ** (i - 1)); // 5 s, then 10 s, then 20 s
+        return await ask(msg, null, 5000 * 2 ** (i - 1));
       } catch (err) {
         if (i >= tries) throw err;
         await new Promise((r) => setTimeout(r, 600 * i));
@@ -83,121 +81,135 @@
     }
   }
 
-  // ---------------------------------------------------------------- library
+  // ---------------------------------------------------------------- library (IndexedDB)
+  let dbp = null;
   function openDb() {
-    return new Promise((resolve, reject) => {
-      const r = indexedDB.open('spellforge', 1);
-      r.onupgradeneeded = () => {
-        const d = r.result;
-        for (const s of ['cards', 'history', 'trash', 'state'])
-          if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, s === 'history' || s === 'trash' ? { autoIncrement: true } : { keyPath: 'key' });
-      };
-      r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
-    });
+    if (!dbp) {
+      dbp = new Promise((resolve, reject) => {
+        const r = indexedDB.open('spellforge', 1);
+        r.onupgradeneeded = () => {
+          const d = r.result;
+          for (const s of ['cards', 'history', 'trash', 'state'])
+            if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, s === 'history' || s === 'trash' ? { autoIncrement: true } : { keyPath: 'key' });
+        };
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      });
+    }
+    return dbp;
   }
-  async function store(name, mode, fn) {
+  async function tx(stores, mode, fn) {
     const d = await openDb();
     return new Promise((resolve, reject) => {
-      const t = d.transaction(name, mode);
-      const r = fn(t.objectStore(name));
-      t.oncomplete = () => resolve(r && r.result);
+      const t = d.transaction(stores, mode);
+      const out = fn(t);
+      t.oncomplete = () => resolve(out && 'result' in out ? out.result : out);
       t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error);
     });
   }
+  const setOf = (json) => /"sfSet":\{"id":"([^"\\]{1,80})"/.exec(String(json))?.[1] || null;
 
-  async function renderCards() {
-    const cards = (await store('cards', 'readonly', (s) => s.getAll()).catch(() => [])) || [];
-    cards.sort((a, b) => b.savedAt - a.savedAt);
-    // Preview pictures saved by the creator (state store, "thumb:<card name>").
-    const thumbs = (await store('state', 'readonly', (s) => s.getAll(IDBKeyRange.bound('thumb:', 'thumb:\uffff'))).catch(() => [])) || [];
-    const pics = new Map(thumbs.map((t) => [t.key.slice(6), t.dataUrl]));
-    const ul = $('#cards');
-    ul.textContent = '';
-    $('#no-cards').hidden = cards.length > 0;
-    for (const c of cards) {
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.href = `creator/?open=${encodeURIComponent(c.key)}`;
-      const pic = pics.get(c.key);
-      if (pic) {
-        const img = document.createElement('img');
-        img.src = pic;
-        img.alt = '';
-        img.loading = 'lazy';
-        a.appendChild(img);
-      } else {
-        const ph = document.createElement('span');
-        ph.className = 'nopic';
-        ph.textContent = (c.key.trim()[0] || '?').toUpperCase();
-        a.appendChild(ph);
-      }
-      const name = document.createElement('span');
-      name.className = 'name';
-      name.textContent = c.key;
-      const meta = document.createElement('span');
-      meta.className = 'meta';
-      meta.textContent = new Date(c.savedAt).toLocaleDateString([], { dateStyle: 'medium' });
-      a.append(name, meta);
-      const del = document.createElement('button');
-      del.setAttribute('aria-label', `Delete ${c.key}`);
-      del.textContent = '×';
-      del.onclick = async () => {
-        if (!confirm(`Delete "${c.key}"? It moves to the trash inside the app.`)) return;
-        const d = await openDb();
-        await new Promise((resolve) => {
-          const t = d.transaction(['cards', 'trash', 'state'], 'readwrite');
-          t.objectStore('trash').add({ key: c.key, json: c.json, deletedAt: Date.now() });
-          t.objectStore('cards').delete(c.key);
-          t.objectStore('state').delete(`thumb:${c.key}`);
-          t.oncomplete = resolve;
-        });
-        renderCards();
+  async function list() {
+    const [cards, thumbs] = await Promise.all([
+      tx(['cards'], 'readonly', (t) => t.objectStore('cards').getAll()),
+      tx(['state'], 'readonly', (t) => t.objectStore('state').getAll(IDBKeyRange.bound('thumb:', 'thumb:\uffff'))),
+    ]);
+    const pics = new Map((thumbs || []).map((t) => [t.key.slice(6), t.dataUrl]));
+    // Card details are only read again (json kept) when the cached index is out of date.
+    const idx = window.SpellforgeStudio.metaIndex();
+    return (cards || []).map((c) => {
+      const fresh = idx[c.key] && idx[c.key].u === (c.savedAt || 0);
+      return { key: c.key, createdAt: c.createdAt || c.savedAt || 0, updatedAt: c.savedAt || 0, thumb: pics.get(c.key) || null, set: setOf(c.json), json: fresh ? undefined : c.json };
+    });
+  }
+  const getJson = (key) => tx(['cards'], 'readonly', (t) => t.objectStore('cards').get(key)).then((c) => (c ? c.json : null));
+  async function putJson(key, json, { touch = true, createdAt } = {}) {
+    await tx(['cards', 'history'], 'readwrite', (t) => {
+      const cards = t.objectStore('cards');
+      const r = cards.get(key);
+      r.onsuccess = () => {
+        const old = r.result;
+        const now = Date.now();
+        if (old && old.json !== json && touch) t.objectStore('history').add({ key, json: old.json, savedAt: old.savedAt });
+        cards.put({ key, json, savedAt: touch || !old ? now : old.savedAt, createdAt: old?.createdAt || createdAt || now });
       };
-      li.append(a, del);
-      ul.appendChild(li);
-    }
+    });
   }
-  async function showContinue() {
-    const rec = await store('state', 'readonly', (s) => s.get('autosave')).catch(() => null);
-    const btn = $('#continue-card');
-    btn.hidden = true;
-    if (!rec || !rec.json) return;
-    const saved = (await store('cards', 'readonly', (s) => s.getAll()).catch(() => [])) || [];
-    if (saved.some((c) => c.json === rec.json)) return;
-    btn.textContent = `Continue unsaved card${rec.name ? `: ${rec.name}` : ''}`;
-    btn.hidden = false;
+  async function remove(key, { rename = false } = {}) {
+    const json = await getJson(key);
+    await tx(['cards', 'trash', 'state'], 'readwrite', (t) => {
+      if (!rename && json != null) t.objectStore('trash').add({ key, json, deletedAt: Date.now() });
+      t.objectStore('cards').delete(key);
+      t.objectStore('state').delete(`thumb:${key}`);
+    });
   }
-  // The list and the Continue button come from on-phone storage a moment after the page
-  // opens; show the page once they are in place so nothing below them jumps down.
-  const settled = Promise.all([renderCards(), showContinue()]).catch(() => {});
-  Promise.race([settled, new Promise((r) => setTimeout(r, 400))]).then(() => document.body.classList.remove('loading'));
-  window.addEventListener('pageshow', (e) => e.persisted && (renderCards(), showContinue()));
-
-  $('#import-file').onclick = () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.sfcard,.json,application/json';
-    input.multiple = true;
-    input.onchange = async () => {
-      for (const f of input.files) {
-        try {
-          const doc = JSON.parse(await f.text());
-          const card = doc && doc.format === 'spellforge-card' ? doc.card : doc;
-          if (!card || !Array.isArray(card.frames)) throw new Error('not a card file');
-          let key = card.text?.title?.text || f.name.replace(/\.[^.]+$/, '');
-          const existing = await store('cards', 'readonly', (s) => s.get(key));
-          if (existing) key = `${key} (imported ${new Date().toLocaleDateString()})`;
-          const now = Date.now();
-          await store('cards', 'readwrite', (s) => s.put({ key, json: JSON.stringify(card), savedAt: now, createdAt: now }));
-        } catch (err) {
-          alert(`${f.name}: ${err.message}`);
-        }
+  const copyThumb = (from, to, dataUrl) => tx(['state'], 'readwrite', (t) => t.objectStore('state').put({ key: `thumb:${to}`, dataUrl }));
+  /** The editor's auto-saved card, if it isn't the same as a saved card. */
+  async function unsaved() {
+    const rec = await tx(['state'], 'readonly', (t) => t.objectStore('state').get('autosave')).catch(() => null);
+    if (!rec || !rec.json) return null;
+    // Same as its library entry apart from collection membership (changed from Home) = saved.
+    const strip = (json) => {
+      try {
+        const c = JSON.parse(json);
+        delete c.sfSet;
+        if (c.sfDFC?.other) delete c.sfDFC.other.sfSet;
+        return JSON.stringify(c);
+      } catch {
+        return json;
       }
-      renderCards();
     };
-    input.click();
-  };
+    let own = null;
+    try {
+      own = JSON.parse(rec.json).sfKey || null;
+    } catch {}
+    if (own) {
+      const c = await tx(['cards'], 'readonly', (t) => t.objectStore('cards').get(own)).catch(() => null);
+      if (c && (c.json === rec.json || strip(c.json) === strip(rec.json))) return null;
+    } else {
+      const saved = await tx(['cards'], 'readonly', (t) => t.objectStore('cards').getAll()).catch(() => []);
+      if ((saved || []).some((c) => c.json === rec.json)) return null;
+    }
+    return { name: rec.name || '' };
+  }
+
+  // ---------------------------------------------------------------- files
+  function pickFiles() {
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.sfcard,.json,application/json';
+      input.multiple = true;
+      input.onchange = async () => {
+        const out = [];
+        for (const f of input.files) {
+          try {
+            const doc = JSON.parse(await f.text());
+            const card = doc && doc.format === 'spellforge-card' ? doc.card : doc;
+            if (!core.isCardObject(card)) throw new Error('not a Spellforge or Card Conjurer card file');
+            out.push({ card, name: f.name.replace(/\.[^.]+$/, '') });
+          } catch (err) {
+            out.push({ error: `${f.name}: ${err.message}` });
+          }
+        }
+        resolve(out);
+      };
+      input.click();
+    });
+  }
+  const safeName = (s) => String(s || 'card').replace(/[<>:"/\\|?*\x00-\x1f{}]+/g, '').trim().slice(0, 100) || 'card';
+  function saveCardFile(name, card) {
+    const doc = { format: 'spellforge-card', version: 1, savedAt: new Date().toISOString(), engine: { name: 'cardconjurer' }, card };
+    const filename = `${safeName(name)}.sfcard`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' }));
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => (URL.revokeObjectURL(a.href), a.remove()), 4000);
+    return Promise.resolve({ path: filename });
+  }
 
   // ---------------------------------------------------------------- offline packs
   const CORE = ['creator/', 'css/', 'js/', 'fonts/', 'img/manaSymbols/', 'img/watermarks/', 'img/setSymbols/'];
@@ -205,15 +217,10 @@
   const PACKS = [
     { id: 'core', name: 'Essentials', note: 'App code, fonts, mana and set symbols', test: (p) => CORE.some((c) => p.startsWith(c)) || isRootImg(p) },
     { id: 'm15', name: 'Modern frames', note: 'The standard frames most cards use', test: (p) => p.startsWith('img/frames/m15/') },
-    { id: 'all', name: 'Everything', note: 'Every frame style', test: () => true },
+    { id: 'all', name: 'Everything', note: 'Every frame style (includes the two above)', test: () => true },
   ];
-  let index = null;
-  let cached = new Set();
-  let busy = false;
-  let cancelled = false;
-
-  // Files Card Conjurer itself no longer has (404). Remembered so a pack can still finish.
-  const MISSING_KEY = 'sf-cc-missing';
+  const off = { index: null, cached: new Set(), busy: false, cancelled: false, progress: null, error: null, subs: new Set() };
+  const MISSING_KEY = 'sf-cc-missing'; // files Card Conjurer itself no longer has (404)
   let missing = new Set();
   try {
     missing = new Set(JSON.parse(localStorage.getItem(MISSING_KEY) || '[]'));
@@ -223,123 +230,63 @@
       localStorage.setItem(MISSING_KEY, JSON.stringify([...missing]));
     } catch {}
   };
-
+  const notify = () => off.subs.forEach((fn) => fn());
   async function loadIndex() {
-    if (!index) {
+    if (!off.index) {
       const res = await fetch('cc-index.json');
       if (!res.ok) throw new Error(`file list: HTTP ${res.status}`);
-      index = (await res.json()).files;
+      off.index = (await res.json()).files;
     }
-    return index;
+    return off.index;
   }
-
-  function packsMessage(text, retry) {
-    const ul = $('#packs');
-    ul.textContent = '';
-    const li = document.createElement('li');
-    li.className = 'packs-msg';
-    const span = document.createElement('div');
-    span.className = 'meta';
-    span.textContent = text;
-    li.appendChild(span);
-    if (retry) {
-      const b = document.createElement('button');
-      b.className = 'btn small';
-      b.textContent = 'Try again';
-      b.onclick = () => refreshPacks();
-      li.appendChild(b);
-    }
-    ul.appendChild(li);
+  async function refreshCached() {
+    if (!swReady) throw new Error('Downloads need a browser with service worker support.');
+    await loadIndex();
+    off.cached = new Set((await askRetry({ type: 'cached' })).paths || []);
   }
-
-  let refreshing = null;
-  function refreshPacks() {
-    // One refresh at a time; a second request waits for it and then runs again.
-    refreshing = (refreshing || Promise.resolve()).then(doRefresh, doRefresh);
-    return refreshing;
-  }
-  async function doRefresh() {
-    if (!swReady) return packsMessage('Downloads need a browser with service worker support.');
-    if (!$('#packs').children.length) packsMessage('Checking what is on this phone…');
-    let files;
-    try {
-      files = await loadIndex();
-      cached = new Set((await askRetry({ type: 'cached' })).paths || []);
-    } catch (err) {
-      packsMessage('Could not check the downloads on this phone.', true);
-      showStorage();
-      return;
-    }
-    const ul = $('#packs');
-    ul.textContent = '';
-    for (const pack of PACKS) {
-      const list = files.filter(([p]) => pack.test(p));
-      const total = list.reduce((n, [, s]) => n + s, 0);
-      const ok = (p) => cached.has(p) || missing.has(p);
-      const have = list.filter(([p]) => ok(p));
-      const haveBytes = have.reduce((n, [, s]) => n + s, 0);
-      const gone = list.filter(([p]) => missing.has(p) && !cached.has(p)).length;
-      const complete = have.length === list.length;
-      const li = document.createElement('li');
-      const left = document.createElement('div');
-      left.innerHTML = `<div class="name"></div><div class="meta"></div>`;
-      left.querySelector('.name').textContent = pack.name;
-      let meta = `${pack.note} · ${fmtBytes(total)}`;
-      if (have.length && !complete) meta += ` · ${Math.min(99, Math.floor((haveBytes / total) * 100))}% downloaded`;
-      if (complete && gone) meta += ` · ${gone} file${gone === 1 ? '' : 's'} not available from Card Conjurer`;
-      left.querySelector('.meta').textContent = meta;
-      li.appendChild(left);
-      if (complete) {
-        const s = document.createElement('span');
-        s.className = 'done';
-        s.textContent = 'Downloaded';
-        li.appendChild(s);
-      } else {
-        const b = document.createElement('button');
-        b.className = 'btn small';
-        b.textContent = have.length ? 'Resume' : 'Download';
-        b.disabled = busy;
-        b.onclick = () => download(pack, list);
-        li.appendChild(b);
-      }
-      ul.appendChild(li);
-    }
-    showStorage();
-  }
-
-  const BATCH = 60;
-  async function download(pack, list) {
-    if (busy) return;
+  function packInfo(pack) {
+    const list = off.index.filter(([p]) => pack.test(p));
     const total = list.reduce((n, [, s]) => n + s, 0);
-    const todo = list.filter(([p]) => !cached.has(p) && !missing.has(p));
+    const ok = (p) => off.cached.has(p) || missing.has(p);
+    const have = list.filter(([p]) => ok(p));
+    const haveBytes = have.reduce((n, [, s]) => n + s, 0);
+    const gone = list.filter(([p]) => missing.has(p) && !off.cached.has(p)).length;
+    return { list, total, have: have.length, haveBytes, gone, complete: have.length === list.length };
+  }
+  const BATCH = 60;
+  async function download(pack, h) {
+    if (off.busy) return;
+    const { list, total } = packInfo(pack);
+    const todo = list.filter(([p]) => !off.cached.has(p) && !missing.has(p));
     const need = todo.reduce((n, [, s]) => n + s, 0);
     const est = await navigator.storage?.estimate?.().catch(() => null);
-    if (est && est.quota && est.quota - est.usage < need * 1.1 && !confirm(`${pack.name} needs about ${fmtBytes(need)} more, but the phone reports only ${fmtBytes(est.quota - est.usage)} free for this app. Try anyway?`)) return;
-    if (need > 300e6 && !confirm(`${pack.name} needs about ${fmtBytes(need)} more. Best on Wi-Fi. Download now?`)) return;
+    if (est && est.quota && est.quota - est.usage < need * 1.1) {
+      const go = await h.ask(`${pack.name} needs about ${fmtBytes(need)} more, but the phone reports only ${fmtBytes(est.quota - est.usage)} free for Spellforge.`, [{ id: 'y', label: 'Try anyway' }, { id: 'n', label: 'Cancel', primary: true }]);
+      if (go !== 'y') return;
+    } else if (need > 300e6) {
+      const go = await h.ask(`Download ${pack.name}?`, [{ id: 'y', label: `Download ${fmtBytes(need)}`, primary: true }, { id: 'n', label: 'Not now' }], 'Best on Wi-Fi. You can keep using the app while it downloads, and resume later if it stops.');
+      if (go !== 'y') return;
+    }
     navigator.storage?.persist?.().catch(() => {});
-    busy = true;
-    cancelled = false;
-    refreshPacks();
+    off.busy = true;
+    off.cancelled = false;
+    off.error = null;
     let got = total - need;
     const failed = [];
     const newlyMissing = [];
-    $('#progress').hidden = false;
-    const bar = $('#progress .bar span');
-    const text = $('#progress-text');
+    off.progress = { name: pack.name, got, total, failed: 0 };
+    notify();
     const show = (extra = 0) => {
-      bar.style.width = `${Math.min(100, ((got + extra) / total) * 100)}%`;
-      text.textContent = `${pack.name}: ${fmtBytes(got + extra)} of ${fmtBytes(total)}${failed.length ? ` · ${failed.length} failed` : ''}`;
+      off.progress = { name: pack.name, got: got + extra, total, failed: failed.length };
+      notify();
     };
-    show();
     const run = async (files) => {
-      for (let i = 0; i < files.length && !cancelled; i += BATCH) {
+      for (let i = 0; i < files.length && !off.cancelled; i += BATCH) {
         const batch = files.slice(i, i + BATCH);
         let r;
         try {
           r = await ask({ type: 'prefetch', files: batch }, (m) => m.type === 'progress' && show(m.bytes), 60000);
         } catch {
-          // The worker went quiet (stopped by the phone, or replaced by an update): count
-          // the batch as failed for now; the retry pass below picks it up.
           failed.push(...batch);
           show();
           continue;
@@ -352,67 +299,209 @@
       }
     };
     await run(todo);
-    // One more pass over anything that failed, now that the network has had a moment.
-    if (failed.length && !cancelled) {
+    if (failed.length && !off.cancelled) {
       const retry = failed.splice(0);
       await new Promise((r) => setTimeout(r, 1500));
       await run(retry);
     }
     for (const p of newlyMissing) missing.add(p);
     if (newlyMissing.length) saveMissing();
-    busy = false;
-    $('#progress').hidden = true;
-    await refreshPacks();
-    if (failed.length && !cancelled) {
+    off.busy = false;
+    off.progress = null;
+    await refreshCached().catch(() => {});
+    if (failed.length && !off.cancelled) {
       const est2 = await navigator.storage?.estimate?.().catch(() => null);
       const full = est2 && est2.quota && est2.quota - est2.usage < 50e6;
-      alert(
-        full
-          ? `The phone ran out of space for Spellforge: ${failed.length} files were not saved. Free up some space, then tap Resume.`
-          : `${failed.length} files could not be downloaded (connection trouble). Tap Resume to try them again.`,
-      );
+      off.error = full ? `The phone ran out of space for Spellforge: ${failed.length} files were not saved. Free up some space, then tap Resume.` : `${failed.length} files could not be downloaded (connection trouble). Tap Resume to try them again.`;
     }
+    notify();
   }
-  $('#cancel').onclick = () => {
-    cancelled = true;
-    $('#progress-text').textContent = 'Stopping…';
-  };
 
-  async function showStorage() {
-    const est = await navigator.storage?.estimate?.().catch(() => null);
-    if (est) $('#storage').textContent = `Using ${fmtBytes(est.usage || 0)} on this phone (${fmtBytes(est.quota || 0)} available to the app).`;
-  }
-  $('#clear-cache').onclick = async () => {
-    if (!confirm('Remove all downloaded Card Conjurer files? Your saved cards are kept. Files download again when needed.')) return;
-    await ask({ type: 'clear-cc' }).catch(() => {});
-    missing = new Set();
-    saveMissing();
-    refreshPacks();
-  };
-  if (swReady) swReady.then(refreshPacks, () => packsMessage('Could not start offline support in this browser.', true));
-  else refreshPacks();
-  // An app update swaps the service worker; ask the new one.
-  navigator.serviceWorker?.addEventListener('controllerchange', () => !busy && refreshPacks());
-  window.addEventListener('pageshow', (e) => e.persisted && !busy && refreshPacks());
-
-  // ---------------------------------------------------------------- install prompt
-  const standalone = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone;
-  if (!standalone) {
-    $('#install').hidden = false;
-    $('#install-manual').hidden = false;
-    let deferred = null;
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault();
-      deferred = e;
-      $('#install-btn').hidden = false;
-      $('#install-manual').hidden = true;
-    });
-    $('#install-btn').onclick = async () => {
-      if (!deferred) return;
-      deferred.prompt();
-      await deferred.userChoice;
-      deferred = null;
+  /** Draws the Offline assets screen and keeps it up to date while it is shown. */
+  function renderOffline(body, h) {
+    const { svg } = h;
+    const el = (tag, attrs, ...kids) => {
+      const e = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs || {})) {
+        if (k === 'class') e.className = v;
+        else if (k === 'text') e.textContent = v;
+        else if (k === 'html') e.innerHTML = v;
+        else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+        else e.setAttribute(k, v);
+      }
+      e.append(...kids.filter(Boolean));
+      return e;
     };
-    window.addEventListener('appinstalled', () => ($('#install').hidden = true));
+    const packsBox = el('div', { class: 'sf-d-offline' });
+    const progBox = el('div');
+    const storageBox = el('div', { class: 'sf-d-group' });
+    const intro = el('p', { class: 'sf-d-muted sf-d-pad', text: 'Card Conjurer files download the first time something needs them and stay on this phone. Download a pack ahead of time so frames are ready without a connection. Packs overlap: Everything includes the other two.' });
+    const clearBtn = el('button', { type: 'button', class: 'sf-d-btn sf-d-danger-btn', html: `${svg('trash')}<span>Remove downloaded Card Conjurer files</span>` });
+    body.append(intro, progBox, packsBox, storageBox, clearBtn);
+    clearBtn.onclick = async () => {
+      const pick = await h.ask('Remove all downloaded Card Conjurer files?', [{ id: 'y', label: 'Remove files', danger: true, primary: true }, { id: 'n', label: 'Cancel' }], 'Your saved cards, templates, collections, imported art and My frames are kept (they are stored separately). Frames download again when you use them; until then, cards using them need a connection.');
+      if (pick !== 'y') return;
+      try {
+        await ask({ type: 'clear-cc' });
+        missing = new Set();
+        saveMissing();
+        await refreshCached();
+        h.toast('Downloaded Card Conjurer files removed. Your cards are untouched.');
+      } catch {
+        h.toast('Could not remove the files. Try again.', true);
+      }
+      draw();
+    };
+    const draw = async () => {
+      if (!body.isConnected) return void off.subs.delete(draw);
+      progBox.textContent = '';
+      if (off.progress) {
+        const p = off.progress;
+        const pct = Math.min(100, (p.got / p.total) * 100);
+        const bar = el('div', { class: 'sf-d-bar' }, el('span'));
+        bar.firstChild.style.width = `${pct}%`;
+        const stop = el('button', { type: 'button', class: 'sf-d-btn sf-d-btn-sm', text: off.cancelled ? 'Stopping…' : 'Pause' });
+        stop.disabled = off.cancelled;
+        stop.onclick = () => ((off.cancelled = true), draw());
+        progBox.append(el('div', { class: 'sf-d-progress', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round(pct)), 'aria-label': `${p.name} download` }, bar, el('div', { class: 'sf-d-progress-row' }, el('span', { text: `${p.name}: ${fmtBytes(p.got)} of ${fmtBytes(p.total)} (${Math.floor(pct)}%)${p.failed ? ` · ${p.failed} failed, retrying` : ''}` }), stop)));
+      }
+      if (off.error) progBox.append(el('div', { class: 'sf-d-note', role: 'alert', html: `${svg('warn')}` }, el('span', { text: off.error })));
+      packsBox.textContent = '';
+      if (!off.index) packsBox.append(el('p', { class: 'sf-d-muted', text: 'Checking what is on this phone…' }));
+      else {
+        for (const pack of PACKS) {
+          const i = packInfo(pack);
+          let meta = `${pack.note} · ${fmtBytes(i.total)}`;
+          if (i.have && !i.complete) meta += ` · ${Math.min(99, Math.floor((i.haveBytes / i.total) * 100))}% downloaded`;
+          if (i.complete && i.gone) meta += ` · ${i.gone} file${i.gone === 1 ? '' : 's'} no longer offered by Card Conjurer`;
+          const right = i.complete
+            ? el('span', { class: 'sf-d-pack-done', html: `${svg('check')}Downloaded` })
+            : el('button', { type: 'button', class: 'sf-d-btn sf-d-btn-sm sf-d-btn-primary', text: i.have ? 'Resume' : 'Download', onclick: () => download(pack, h) });
+          if (!i.complete && off.busy) right.disabled = true;
+          packsBox.append(el('div', { class: 'sf-d-pack' }, el('div', { class: 'sf-d-pack-t' }, el('b', { text: pack.name }), el('small', { text: meta })), right));
+        }
+      }
+      const est = await navigator.storage?.estimate?.().catch(() => null);
+      const persisted = await navigator.storage?.persisted?.().catch(() => null);
+      storageBox.textContent = '';
+      if (est) {
+        const meter = el('div', { class: 'sf-d-meter' }, el('span'));
+        meter.firstChild.style.width = `${Math.min(100, ((est.usage || 0) / (est.quota || 1)) * 100)}%`;
+        storageBox.append(el('h2', { class: 'sf-d-group-h', text: 'Storage' }), el('div', { class: 'sf-d-group-b sf-d-about' }, el('p', { text: `Spellforge uses ${fmtBytes(est.usage || 0)} on this phone, with up to ${fmtBytes(Math.max(0, (est.quota || 0) - (est.usage || 0)))} more available to it.` }), meter, el('p', { class: 'sf-d-muted', text: persisted ? 'Storage is marked as persistent, so the browser keeps it when space runs low.' : 'Installing Spellforge to your home screen helps the phone keep these files.' })));
+      }
+    };
+    off.subs.add(draw);
+    draw();
+    if (!off.busy)
+      refreshCached().then(draw, (err) => {
+        packsBox.textContent = '';
+        const retry = el('button', { type: 'button', class: 'sf-d-btn sf-d-btn-sm', text: 'Try again', onclick: () => refreshCached().then(draw, () => {}) });
+        packsBox.append(el('div', { class: 'sf-d-note' }, el('span', { text: `Could not check the downloads on this phone. ${err.message === 'no answer' ? '' : err.message}` }), retry));
+      });
   }
+  /** Which built-in frames are already on the phone (for the Frame library badges). */
+  async function framesStatus() {
+    await refreshCached();
+    const presets = await getPresets();
+    const out = {};
+    for (const p of presets) {
+      const srcs = (p.card?.frames || []).map((f) => String(f.src || '').replace(/^\//, '')).filter(Boolean);
+      out[p.id] = srcs.length && srcs.every((s) => off.cached.has(s)) ? 'ready' : 'remote';
+    }
+    return { presets: out, note: navigator.onLine ? '' : "You're offline: frames marked \"Downloads when used\" need a connection the first time." };
+  }
+
+  let presetsP = null;
+  const getPresets = () => (presetsP ||= fetch('__spellforge/presets.json').then((r) => r.json()).then((d) => d.presets));
+
+  // ---------------------------------------------------------------- install
+  const standalone = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone;
+  let deferredInstall = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+  });
+  function installNotice() {
+    if (standalone || localStorage.getItem('sf-install-dismissed')) return null;
+    const n = document.createElement('div');
+    n.className = 'sf-d-notice';
+    n.innerHTML = `${window.SpellforgeDash.icon('phone')}<span><b>Install Spellforge</b> for full screen and offline use</span>`;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'sf-d-btn sf-d-btn-sm';
+    b.textContent = deferredInstall ? 'Install' : 'How';
+    b.onclick = async () => {
+      if (deferredInstall) {
+        deferredInstall.prompt();
+        await deferredInstall.userChoice;
+        deferredInstall = null;
+        n.remove();
+      } else dash.ask('Add to home screen', [{ id: 'ok', label: 'OK', primary: true }], 'In Chrome, tap ⋮ then "Add to Home screen" (or "Install app").');
+    };
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'sf-d-icon';
+    x.setAttribute('aria-label', 'Dismiss');
+    x.innerHTML = window.SpellforgeDash.icon('close');
+    x.onclick = () => (localStorage.setItem('sf-install-dismissed', '1'), n.remove());
+    n.append(b, x);
+    return n;
+  }
+
+  // ---------------------------------------------------------------- adapter
+  const qs = (o) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(o)) if (v === true) p.set(k, '');
+    else if (v) p.set(k, v);
+    const s = p.toString().replace(/=(&|$)/g, '$1');
+    return s ? `?${s}` : '';
+  };
+  const adapter = {
+    platform: 'web',
+    history: true,
+    list,
+    getJson,
+    putJson,
+    remove,
+    copyThumb,
+    unsaved,
+    resume: () => goEditor(''),
+    open: (key, { cmd, needsThumb } = {}) => goEditor(qs({ open: key, thumb: !!needsThumb, cmd })),
+    start: ({ kind, id, set }) => goEditor(qs({ blank: kind === 'blank', preset: kind === 'preset' && id, template: kind === 'template' && id, frame: kind === 'frame' && id, set })),
+    editor: (cmd) => goEditor(qs({ cmd })),
+    numberSet: (id) => goEditor(qs({ numberSet: id })),
+    decks: () => {
+      try {
+        const d = JSON.parse(localStorage.getItem('sf-decks') || '[]');
+        return Array.isArray(d) ? d : [];
+      } catch {
+        return [];
+      }
+    },
+    openDeck: (id) => goEditor(qs({ cmd: 'library', deck: id })),
+    importFiles: pickFiles,
+    saveCardFile,
+    presets: getPresets,
+    asset: (src) => String(src).replace(/^\//, ''),
+    offline: { render: renderOffline, framesStatus },
+    installNotice,
+    async about() {
+      const pong = await ask({ type: 'ping' }, null, 3000).catch(() => null);
+      return { version: pong?.version ? `(phone app, build ${pong.version})` : '(phone app)' };
+    },
+    settingsRows() {
+      const rows = [];
+      if (!standalone) rows.push({ icon: 'phone', label: 'Install on this phone', sub: 'Opens full screen, without the address bar', action: () => (deferredInstall ? deferredInstall.prompt() : dash.ask('Add to home screen', [{ id: 'ok', label: 'OK', primary: true }], 'In Chrome, tap ⋮ then "Add to Home screen" (or "Install app").')) });
+      rows.push({ icon: 'storage', label: 'Your cards stay on this phone', sub: 'Saved cards, templates and collections are kept in this browser\'s storage. Export .sfcard files to back them up.' });
+      return rows;
+    },
+  };
+
+  const dash = window.SpellforgeDash.mount($('#app'), adapter);
+  document.body.classList.remove('loading');
+  // Coming back from the editor (Back button, or the page restored from memory): fresh data.
+  window.addEventListener('pageshow', (e) => e.persisted && dash.refresh());
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && dash.refresh());
+  navigator.serviceWorker?.addEventListener('controllerchange', () => !off.busy && off.index && refreshCached().then(notify, () => {}));
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 })();
