@@ -10,7 +10,19 @@
 
   // ---------------------------------------------------------------- service worker
   let swReady = null;
-  if ('serviceWorker' in navigator) swReady = navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready);
+  if ('serviceWorker' in navigator) {
+    swReady = navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready);
+    // Look for an app update whenever Spellforge comes back to the screen, not only when the
+    // phone happens to reload it (a resumed app could otherwise keep showing an old version).
+    let lastCheck = 0;
+    const checkUpdate = () => {
+      if (Date.now() - lastCheck < 60000) return;
+      lastCheck = Date.now();
+      navigator.serviceWorker.getRegistration().then((r) => r?.update()).catch(() => {});
+    };
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkUpdate());
+    swReady.then(checkUpdate, () => {});
+  }
   /** The editor only works once the service worker controls this page. */
   async function controlled() {
     if (!swReady) return false;
