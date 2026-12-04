@@ -16,6 +16,7 @@ const path = require('node:path');
 const { protocol, net } = require('electron');
 const { pathToFileURL } = require('node:url');
 const { injectIntoHtml, wrapFragment, isCreatorPath, fontFaceCss } = require('./protocol-html');
+const extras = require('../assets/extras');
 
 const SCHEME = 'cc';
 const ORIGIN = `${SCHEME}://app`;
@@ -47,11 +48,13 @@ function ownFiles(appRoot) {
  * Installs the handler. getCcDir() is read on every request so the user can
  * switch Card Conjurer folders without restarting.
  */
-function handle(getCcDir, appRoot) {
+function handle(getCcDir, appRoot, getExtrasDir) {
   const own = ownFiles(appRoot);
   protocol.handle(SCHEME, async (request) => {
     const url = new URL(request.url);
     let rel = decodeURIComponent(url.pathname);
+
+    if (rel.startsWith('/sfx/')) return extraFile(rel.slice(1), getExtrasDir && getExtrasDir());
 
     if (rel === '/__spellforge/cc-fonts.css') {
       const root = getCcDir();
@@ -94,6 +97,80 @@ function handle(getCcDir, appRoot) {
   });
 }
 
+// ------------------------------------------------------------------ extra assets (src/assets/extras.js)
+const EXTRA_MIME = { svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', json: 'application/json' };
+const extraInflight = new Map();
+
+/** Sniffs the real picture type (the card back may come from the JPEG fallback). */
+function sniffType(buf, rel) {
+  if (buf[0] === 0x89 && buf[1] === 0x50) return 'image/png';
+  if (buf[0] === 0xff && buf[1] === 0xd8) return 'image/jpeg';
+  return EXTRA_MIME[rel.split('.').pop().toLowerCase()] || 'application/octet-stream';
+}
+
+/** True if the bytes are the kind of file asked for (not an HTML error page from a mirror). */
+function looksRight(buf, rel) {
+  if (/\.svg$/i.test(rel)) return /<svg[\s>]/i.test(buf.subarray(0, 4096).toString('utf8'));
+  return (buf[0] === 0x89 && buf[1] === 0x50) || (buf[0] === 0xff && buf[1] === 0xd8);
+}
+
+/**
+ * Serves sfx/<source>/<path>: from <userData>/extras if downloaded before, else from the
+ * first upstream mirror that answers, saved for next time (and for offline use).
+ */
+async function extraFile(rel, dir, fetchImpl = (u) => net.fetch(u)) {
+  if (rel === 'sfx/catalog.json') return new Response(JSON.stringify(extras.catalog()), { headers: { 'content-type': 'application/json' } });
+  const urls = extras.urlsFor(rel);
+  if (!urls.length) return new Response('Not found', { status: 404 });
+  const file = dir ? path.join(dir, ...rel.slice(4).split('/')) : null;
+  if (file && !path.resolve(file).startsWith(path.resolve(dir))) return new Response('Forbidden', { status: 403 });
+  const send = (buf) => new Response(buf, { headers: { 'content-type': sniffType(buf, rel), 'access-control-allow-origin': '*' } });
+  if (file) {
+    try {
+      return send(fs.readFileSync(file));
+    } catch {}
+  }
+  if (!extraInflight.has(rel)) {
+    extraInflight.set(
+      rel,
+      (async () => {
+        let last = 'no mirror answered';
+        for (const u of urls) {
+          try {
+            const res = await fetchImpl(u);
+            if (!res.ok) {
+              last = `HTTP ${res.status}`;
+              if (res.status === 404 && u === urls[urls.length - 1]) return null;
+              continue;
+            }
+            const buf = Buffer.from(await res.arrayBuffer());
+            if (!looksRight(buf, rel)) {
+              last = 'unexpected content';
+              continue;
+            }
+            if (file) {
+              try {
+                fs.mkdirSync(path.dirname(file), { recursive: true });
+                fs.writeFileSync(file, buf);
+              } catch {}
+            }
+            return buf;
+          } catch (err) {
+            last = err.message;
+          }
+        }
+        throw new Error(last);
+      })().finally(() => extraInflight.delete(rel)),
+    );
+  }
+  try {
+    const buf = await extraInflight.get(rel);
+    return buf ? send(buf) : new Response('Not found', { status: 404 });
+  } catch (err) {
+    return new Response(`Offline and not downloaded yet: ${rel} (${err.message})`, { status: 504 });
+  }
+}
+
 let fontsCache = null;
 function ccFontsCss(root) {
   if (fontsCache?.root === root) return fontsCache.css;
@@ -114,8 +191,11 @@ const OFFLINE_REDIRECTS = [
 function installOfflineRedirects(session) {
   session.webRequest.onBeforeRequest({ urls: ['https://*/*'] }, (details, cb) => {
     const hit = OFFLINE_REDIRECTS.find((r) => r.match.test(details.url));
-    cb(hit ? { redirectURL: hit.to } : {});
+    if (hit) return cb({ redirectURL: hit.to });
+    // Set-code watermarks: Card Conjurer asks an unpinned CDN every time; use the cached copy.
+    const kr = extras.KEYRUNE_CDN.exec(details.url);
+    cb(kr ? { redirectURL: `${ORIGIN}/sfx/keyrune/${kr[1]}` } : {});
   });
 }
 
-module.exports = { SCHEME, ORIGIN, registerPrivileges, handle, injectIntoHtml, wrapFragment, installOfflineRedirects };
+module.exports = { SCHEME, ORIGIN, registerPrivileges, handle, injectIntoHtml, wrapFragment, installOfflineRedirects, extraFile };
