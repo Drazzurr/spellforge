@@ -361,7 +361,7 @@
       });
       const r = routeFromHash();
       history.replaceState({ sfDash: true, route: { name: 'home', arg: null }, depth: 0 }, '', '#');
-      if (r.name !== 'home') go(r.name, r.arg);
+      if (r.name !== 'home') queueMicrotask(() => go(r.name, r.arg));
     }
 
     // ---------------------------------------------------------------- shared pieces
