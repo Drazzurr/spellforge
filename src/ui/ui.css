@@ -171,9 +171,10 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .sf-app .input:disabled { opacity: .45; cursor: not-allowed; }
 .sf-app input[type=color].input { padding: 3px; height: 36px; cursor: pointer; }
 .sf-app input[type=range].input { padding: 0; min-height: 28px; border: 0; background: none; accent-color: var(--accent); }
-.sf-app input[type=file].input { padding: 6px; font-size: 13px; color: var(--muted); }
+/* Only the button: the "No file chosen" caption was cut to "N...n" in the narrow boxes. */
+.sf-app input[type=file].input { padding: 6px; font-size: 0; color: transparent; }
 .sf-app input[type=file].input::file-selector-button {
-  margin-right: 10px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line-2);
+  margin-right: 0; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line-2);
   background: var(--card-2); color: var(--fg); font: 500 13px var(--font); cursor: pointer;
 }
 .sf-app select option[disabled] { color: var(--accent); font-weight: 600; }

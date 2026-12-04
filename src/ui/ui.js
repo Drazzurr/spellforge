@@ -334,6 +334,23 @@
       b.addEventListener('click', () => insert(code));
       palette.appendChild(b);
     }
+    // Keyword reminder text (an idea from Magic Set Editor): one button adds the standard
+    // italic reminder after lines that are only keywords ("Flying, vigilance"), or takes
+    // it off again if every keyword line already has it.
+    const reminderBtn = el('button', { type: 'button', class: 'sf-sym sf-sym-text sf-sym-reminder', title: 'Add or remove keyword reminder text (Flying, Ward {2}, Kicker…)', 'aria-label': 'Keyword reminder text' });
+    reminderBtn.textContent = '(reminder)';
+    reminderBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    reminderBtn.addEventListener('click', () => {
+      const r = window.spellforgeReminders.toggle(editor.value);
+      if (!r.count) {
+        window.spellforge?.toast('No keyword lines found. Put keywords on their own line, like "Flying, lifelink" or "Ward {2}".');
+        return;
+      }
+      editor.value = r.text;
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+      window.spellforge?.toast(`${r.added ? 'Added' : 'Removed'} reminder text on ${r.count} line${r.count === 1 ? '' : 's'}.`);
+    });
+    palette.appendChild(reminderBtn);
     editor.after(palette);
   }
 
