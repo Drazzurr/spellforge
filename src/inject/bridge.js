@@ -652,7 +652,7 @@
     const close = document.createElement('button');
     close.className = 'sf-picker-close';
     close.setAttribute('aria-label', 'Close');
-    close.textContent = '×';
+    close.type = 'button';
     close.onclick = () => el.remove();
     head.appendChild(close);
     panel.appendChild(head);

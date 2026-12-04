@@ -7,7 +7,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, BrowserWindow, Menu, ipcMain, dialog, shell, session } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell, session, nativeTheme } = require('electron');
 const protocolMod = require('./protocol');
 const cc = require('./cc-manager');
 const { Library, writeAtomic } = require('./library');
@@ -54,10 +54,12 @@ function libraryDir() {
   return args.libraryDir ? path.resolve(args.libraryDir) : readConfig().libraryDir || path.join(app.getPath('documents'), 'Spellforge', 'Library');
 }
 
-/** Window-button strip colours; match --bg-2 / --fg in src/ui/ui.css and the setup page. */
+/** Window-button strip colours; match --sf-bg / --sf-text in src/ui/theme.css, the editor's
+ * top bar height (--top-h in src/ui/ui.css) and the setup page. */
+const THEME_BG = '#141419';
 const TITLE_BAR = {
-  editor: { color: '#151821', symbolColor: '#eceef4', height: 56 },
-  setup: { color: '#1b1e27', symbolColor: '#eceef4', height: 40 },
+  editor: { color: THEME_BG, symbolColor: '#f5f5f7', height: 60 },
+  setup: { color: THEME_BG, symbolColor: '#f5f5f7', height: 40 },
 };
 
 function createMainWindow() {
@@ -67,7 +69,7 @@ function createMainWindow() {
     minWidth: 900,
     minHeight: 600,
     title: 'Spellforge',
-    backgroundColor: '#0f1117',
+    backgroundColor: THEME_BG,
     // Our own top bar is the title bar: the window buttons sit on it in the same colours,
     // and the File/Edit/View menu opens from the app menu button instead of a menu strip.
     titleBarStyle: 'hidden',
@@ -316,6 +318,7 @@ function registerIpc() {
       minimizable: false,
       maximizable: false,
       title: 'Spellforge',
+      backgroundColor: '#24242c',
       webPreferences: { preload: path.join(__dirname, '..', 'preload', 'preload.js'), contextIsolation: true },
     });
     win.setMenu(null);
@@ -461,6 +464,9 @@ if (!cliMode && !app.requestSingleInstanceLock()) {
 }
 
 app.whenReady().then(async () => {
+  // Dark menus, context menus and system dialogs, to match the app (Windows follows this).
+  // (Windows only: on Linux under a bare X server it can stall start-up.)
+  if (process.platform === 'win32') nativeTheme.themeSource = 'dark';
   if (!cliMode && !app.hasSingleInstanceLock()) return;
   protocolMod.handle(ccDir, APP_ROOT, () => path.join(app.getPath('userData'), 'extras'));
   protocolMod.installOfflineRedirects(session.defaultSession);
