@@ -1325,6 +1325,30 @@
       if (box && !box.checked && window.localStorage.getItem(key) === 'true') box.checked = true;
     } catch {}
   }
+  // Extra watermarks (basic lands, color pie, events, crossovers...) from openly licensed
+  // community sets, listed under Card Conjurer's own ones. Files download on first use.
+  (async () => {
+    const select = document.querySelector('#creator-menu-watermark select[aria-label="Select lore-based watermarks"]');
+    if (!select || select.dataset.sfExtras) return;
+    select.dataset.sfExtras = '1';
+    try {
+      const res = await fetch('/sfx/catalog.json');
+      if (!res.ok) return;
+      const { watermarks } = await res.json();
+      for (const { group, items } of watermarks) {
+        const head = document.createElement('option');
+        head.disabled = true;
+        head.textContent = `${group} (Spellforge extras)`;
+        select.appendChild(head);
+        for (const [name, src] of items) {
+          const o = document.createElement('option');
+          o.value = src;
+          o.textContent = name;
+          select.appendChild(o);
+        }
+      }
+    } catch {}
+  })();
   const warmFonts = () =>
     document.fonts
       ? Promise.race([Promise.all(['belerenb', 'belerenbsc', 'mplantin', 'mplantini', 'matrix', 'matrixb', 'gothammedium', 'plantinsemibold'].map((f) => document.fonts.load(`32px ${f}`).catch(() => {}))), sleep(8000)])

@@ -24,7 +24,8 @@
     standard: { w: 409, h: 571, label: 'Standard', note: 'About 4,000 px sheets. Quick to upload, fine for play.' },
     sharp: { w: 744, h: 1039, label: 'Sharp', note: 'About 7,400 px sheets. Crisp when you zoom in on a card.' },
   };
-  const DEFAULT_BACK = '/img/frames/cardbacks/cardback.png';
+  const DEFAULT_BACK = '/img/frames/cardbacks/cardback.png'; // Card Conjurer's blank frame back
+  const MAGIC_BACK = '/sfx/back/magic.png'; // the real Magic back, downloaded on first use (src/assets/extras.js)
 
   const loadImage = (src) =>
     new Promise((resolve, reject) => {
@@ -67,7 +68,7 @@
     let cutMarks = true;
     const rows = ((await sf().libraryList().catch(() => [])) || []).sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true, sensitivity: 'base' }));
     const counts = new Map(); // key -> copies (0 = not in the deck)
-    let backSrc = DEFAULT_BACK;
+    let backSrc = MAGIC_BACK;
     const coarse = matchMedia('(pointer: coarse)').matches;
     let quality = coarse ? 'standard' : 'sharp';
 
@@ -97,8 +98,9 @@
           <label class="sf-tts-q"><input type="checkbox" name="sf-cut" checked><span><b>Cut marks</b> Short lines in the margins at every card edge.</span></label></div>
       </div>` : `<div class="sf-tts-opts">
         <div><h3>Card back</h3>
-          <div class="sf-tts-back"><img alt="Card back" src="${DEFAULT_BACK}"><div>
-            <button type="button" class="sf-tts-link" data-back-default>Default back</button>
+          <div class="sf-tts-back"><img alt="Card back" src="${MAGIC_BACK}"><div>
+            <button type="button" class="sf-tts-link" data-back-magic>Magic back</button>
+            <button type="button" class="sf-tts-link" data-back-default>Blank frame back</button>
             <button type="button" class="sf-tts-link" data-back-upload>Upload my own…</button>
           </div></div></div>
         <div><h3>Picture quality</h3>
@@ -164,6 +166,18 @@
       backSrc = DEFAULT_BACK;
       $('.sf-tts-back img').src = backSrc;
     };
+    if (!print) {
+      $('[data-back-magic]').onclick = () => {
+        backSrc = MAGIC_BACK;
+        $('.sf-tts-back img').src = backSrc;
+      };
+      // Offline before the Magic back was ever downloaded: fall back to the blank frame back.
+      $('.sf-tts-back img').addEventListener('error', (e) => {
+        if (backSrc !== MAGIC_BACK) return;
+        backSrc = DEFAULT_BACK;
+        e.target.src = DEFAULT_BACK;
+      });
+    }
     if (!print) $('[data-back-upload]').onclick = () => {
       const input = document.createElement('input');
       input.type = 'file';
