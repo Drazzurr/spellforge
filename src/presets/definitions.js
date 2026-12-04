@@ -74,7 +74,7 @@ module.exports = [
   {
     id: 'class', name: 'Class', category: 'Special layouts',
     pack: { group: 'Standard-3', pack: 'Class', frames: ['Blue Frame'] },
-    text: { title: 'Scholar Class', mana: '{U}', type: 'Enchantment — Class', level1c: 'When this Class becomes level 2, draw two cards.', level2c: 'You have no maximum hand size.', level3c: 'At the beginning of your upkeep, scry 2.' },
+    text: { title: 'Scholar Class', mana: '{U}', type: 'Enchantment — Class', level0c: '{i}(Gain the next level as a sorcery to add its ability.){/i}{lns}{bar}{lns}Whenever you draw your second card each turn, scry 1.', level1c: 'When this Class becomes level 2, draw two cards.', level2c: 'You have no maximum hand size.' },
   },
   {
     id: 'case', name: 'Case', category: 'Special layouts',

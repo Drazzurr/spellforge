@@ -45,3 +45,11 @@
 .sf-picker-item:active { background: #262c3c; }
 .sf-picker-name { font-weight: 600; }
 .sf-picker-type { font-size: 12px; color: #9aa1b2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+
+/* Small question dialogs (save over another card...) */
+.sf-choose { align-items: center; padding: 16px; }
+.sf-choose-panel { width: min(420px, 100%); border-radius: 14px; padding: 18px 16px 16px; display: flex; flex-direction: column; gap: 8px; max-height: none; }
+.sf-choose-panel p { margin: 0 0 8px; font-size: 15px; line-height: 1.4; }
+.sf-choose-btn { min-height: 44px; padding: 10px 14px; border-radius: 10px; border: 1px solid #2f3546; background: #1f2330; color: #eef0f5; font: inherit; cursor: pointer; text-align: center; }
+.sf-choose-btn:hover, .sf-choose-btn:focus-visible { border-color: #d9a441; outline: none; }
+.sf-choose-primary { background: #d9a441; border-color: #d9a441; color: #1a1406; font-weight: 600; }
