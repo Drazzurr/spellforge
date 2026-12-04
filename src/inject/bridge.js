@@ -114,8 +114,8 @@
     } finally {
       inFlush = false;
       render.lastDrawAt = performance.now();
+      document.dispatchEvent(new CustomEvent('spellforge:drawn'));
     }
-    document.dispatchEvent(new CustomEvent('spellforge:drawn'));
     return true;
   }
   function scheduleDraw() {
@@ -875,6 +875,17 @@
     // A card saved as "Name (2)" keeps saving there while its name stays "Name".
     const own = window.card.sfKey;
     if (own && own !== key && own.startsWith(`${key} (`) && /\(\d+\)$/.test(own) && libraryHas(own)) key = own;
+    // The card's name changed since it was saved: rename it, or keep both.
+    let renameFrom = null;
+    if (own && own !== key && libraryHas(own) && !libraryHas(key)) {
+      const pick = await choose(`This card was saved as "${own}". Its name is now "${key}".`, [
+        { id: 'rename', label: `Rename it to "${key}"`, primary: true },
+        { id: 'new', label: `Keep "${own}" and save a new card` },
+        { id: 'cancel', label: 'Cancel' },
+      ]);
+      if (pick === 'cancel' || !pick) return null;
+      if (pick === 'rename') renameFrom = own;
+    }
     if (libraryHas(key) && own !== key) {
       const copy = freeName(key);
       const pick = await choose(`A different card called "${key}" is already in your library.`, [
@@ -888,12 +899,164 @@
     takeSnapshot();
     window.card.sfKey = key;
     window.localStorage.setItem(key, cardJSON());
+    if (renameFrom) window.localStorage.removeItem(renameFrom);
     window.loadAvailableCards?.();
     lastSnapshot = packedCardJSON(); // the key change is not an undo step
-    toast(`Saved "${key}" to your library`);
+    autosaveNow(); // the "continue unsaved card" record now matches what was saved
+    await saveThumb(key);
+    toast(renameFrom ? `Renamed "${renameFrom}" to "${key}" and saved` : `Saved "${key}" to your library`);
     document.dispatchEvent(new CustomEvent('spellforge:saved', { detail: { key } }));
     return key;
   }
+  /** A small JPEG of the card as drawn now, for the library gallery. */
+  async function thumbnail(width = 300) {
+    await whenIdle({ timeoutMs: 5000 });
+    flushDraw();
+    const src = window.cardCanvas;
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = Math.round((width * src.height) / src.width);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#111';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.82);
+  }
+  async function saveThumb(key) {
+    if (!host.librarySetThumb) return;
+    try {
+      await host.librarySetThumb(key, await thumbnail());
+      document.dispatchEvent(new CustomEvent('spellforge:library-changed'));
+    } catch (err) {
+      console.warn('spellforge: preview picture', err);
+    }
+  }
+  /**
+   * Draws preview pictures for library cards that have none (saved before the gallery
+   * existed). Opens each card like the library does, then reopens the card you had.
+   */
+  async function makeMissingThumbs(keys, onProgress) {
+    if (!keys.length || !host.librarySetThumb) return 0;
+    flushDraw();
+    const current = cardJSON();
+    const currentKey = window.card.sfKey;
+    const wasAutosaving = autosaveEnabled;
+    autosaveEnabled = false;
+    let done = 0;
+    try {
+      for (const key of keys) {
+        onProgress?.(done, keys.length, key);
+        try {
+          const json = window.localStorage.getItem(key);
+          if (!json) continue;
+          await loadCardObject(json);
+          if (window.spellforgeFaces?.isTwoSided() && window.spellforgeFaces.side() !== 'front') await window.spellforgeFaces.showSide('front');
+          await host.librarySetThumb(key, await thumbnail());
+          done++;
+        } catch (err) {
+          console.warn(`spellforge: preview for "${key}"`, err);
+        }
+      }
+    } finally {
+      await loadCardObject(current).catch(() => {});
+      if (currentKey) window.card.sfKey = currentKey;
+      lastSnapshot = packedCardJSON();
+      autosaveEnabled = wasAutosaving;
+      document.dispatchEvent(new CustomEvent('spellforge:library-changed'));
+    }
+    return done;
+  }
+  /**
+   * Opens each library card in turn (both faces of a two-sided card) and calls
+   * fn({ key, name, side, canvas }) with the finished full-size card, then reopens the card
+   * you had. Auto-save is paused meanwhile.
+   */
+  async function forEachLibraryCard(keys, fn, { onProgress } = {}) {
+    flushDraw();
+    const current = cardJSON();
+    const currentKey = window.card.sfKey;
+    const wasAutosaving = autosaveEnabled;
+    autosaveEnabled = false;
+    let failed = 0;
+    try {
+      for (const [i, key] of keys.entries()) {
+        onProgress?.(i, keys.length, key);
+        try {
+          const json = window.localStorage.getItem(key);
+          if (!json) throw new Error('not found');
+          await loadCardObject(json);
+          const faces = window.spellforgeFaces;
+          if (faces?.isTwoSided()) {
+            for (const side of ['front', 'back']) {
+              await faces.showSide(side);
+              await whenIdle();
+              flushDraw();
+              await fn({ key, name: `${window.getCardName() || key} (${side})`, side, canvas: window.cardCanvas });
+            }
+          } else {
+            await whenIdle();
+            flushDraw();
+            await fn({ key, name: window.getCardName() || key, side: null, canvas: window.cardCanvas });
+          }
+        } catch (err) {
+          failed++;
+          console.error(`Spellforge: could not draw "${key}"`, err);
+        }
+      }
+    } finally {
+      await loadCardObject(current).catch(() => {});
+      if (currentKey) window.card.sfKey = currentKey;
+      lastSnapshot = packedCardJSON();
+      autosaveEnabled = wasAutosaving;
+    }
+    return { failed };
+  }
+  /**
+   * Asks where to save a file (call it straight from a click), then returns a function that
+   * writes the blob there. Falls back to a normal download where there is no save picker
+   * (phones). Returns null if the person cancels.
+   */
+  async function pickSaveTarget(suggestedName, description, mime, ext) {
+    if (window.showSaveFilePicker) {
+      try {
+        const handle = await window.showSaveFilePicker({ suggestedName, types: [{ description, accept: { [mime]: [ext] } }] });
+        return async (blob) => {
+          const w = await handle.createWritable();
+          await w.write(blob);
+          await w.close();
+        };
+      } catch (err) {
+        if (err?.name === 'AbortError') return null;
+      }
+    }
+    return async (blob) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = suggestedName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    };
+  }
+  /** Copies a library card under a free name ("Name (2)"). Returns the new name. */
+  async function duplicateInLibrary(key) {
+    const json = window.localStorage.getItem(key);
+    if (!json) throw new Error(`"${key}" is not in your library`);
+    const copy = freeName(key.replace(/ \(\d+\)$/, ''));
+    const card = JSON.parse(json);
+    card.sfKey = copy;
+    window.localStorage.setItem(copy, JSON.stringify(card));
+    try {
+      const thumb = (await host.libraryList?.())?.find((r) => r.key === key)?.thumb;
+      if (thumb) await host.librarySetThumb(copy, thumb);
+    } catch {}
+    window.loadAvailableCards?.();
+    document.dispatchEvent(new CustomEvent('spellforge:library-changed'));
+    return copy;
+  }
+
   /** Opens a library card and remembers it as the card's library entry. */
   async function openFromLibrary(key) {
     const json = window.localStorage.getItem(key);
@@ -978,6 +1141,8 @@
         if (window.spellforgeFaces?.isTwoSided()) return void (await window.spellforgeFaces.exportBoth(exportCanvas, jpeg));
         const res = await exportCanvas(window.getCardName(), jpeg);
         if (res?.path) toast(`Exported ${res.path}`);
+      } else if (name === 'tts-deck') {
+        if (window.spellforgeTTS) await window.spellforgeTTS.open();
       } else if (name === 'new-from-preset') {
         await openPresetPicker();
       } else if (name === 'undo') undo();
@@ -990,6 +1155,7 @@
 
   // ---------------------------------------------------------------- tiny UI helpers
   function toast(text, isError) {
+    document.querySelectorAll('.sf-toast').forEach((t) => t.remove()); // one at a time, never stacked
     const el = document.createElement('div');
     el.className = 'sf-toast' + (isError ? ' sf-error' : '');
     el.textContent = text;
@@ -1020,6 +1186,12 @@
     loadCard: loadCardObject,
     openFromLibrary,
     saveToLibrary,
+    thumbnail,
+    makeMissingThumbs,
+    duplicateInLibrary,
+    forEachLibraryCard,
+    pickSaveTarget,
+    libraryList: async () => (host.libraryList ? host.libraryList() : (JSON.parse(window.localStorage.getItem('cardKeys') || '[]') || []).map((key) => ({ key, thumb: null }))),
     choose,
     importSpec,
     whenIdle,

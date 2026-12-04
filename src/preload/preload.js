@@ -13,6 +13,9 @@ contextBridge.exposeInMainWorld('spellforgeHost', {
   libraryGet: (key) => ipcRenderer.sendSync('library:get', key),
   librarySet: (key, value) => ipcRenderer.sendSync('library:set', key, value),
   libraryRemove: (key) => ipcRenderer.sendSync('library:remove', key),
+  /** [{ key, createdAt, updatedAt, thumb }] for the library gallery. */
+  libraryList: () => ipcRenderer.invoke('library:list'),
+  librarySetThumb: (key, dataUrl) => ipcRenderer.invoke('library:set-thumb', key, dataUrl),
   /** Electron has no window.prompt(); this shows a real dialog and blocks like prompt() does. */
   promptSync: (message, defaultValue) => ipcRenderer.sendSync('dialog:prompt', message, defaultValue),
 

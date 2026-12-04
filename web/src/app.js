@@ -109,6 +109,9 @@
   async function renderCards() {
     const cards = (await store('cards', 'readonly', (s) => s.getAll()).catch(() => [])) || [];
     cards.sort((a, b) => b.savedAt - a.savedAt);
+    // Preview pictures saved by the creator (state store, "thumb:<card name>").
+    const thumbs = (await store('state', 'readonly', (s) => s.getAll(IDBKeyRange.bound('thumb:', 'thumb:\uffff'))).catch(() => [])) || [];
+    const pics = new Map(thumbs.map((t) => [t.key.slice(6), t.dataUrl]));
     const ul = $('#cards');
     ul.textContent = '';
     $('#no-cards').hidden = cards.length > 0;
@@ -116,12 +119,25 @@
       const li = document.createElement('li');
       const a = document.createElement('a');
       a.href = `creator/?open=${encodeURIComponent(c.key)}`;
+      const pic = pics.get(c.key);
+      if (pic) {
+        const img = document.createElement('img');
+        img.src = pic;
+        img.alt = '';
+        img.loading = 'lazy';
+        a.appendChild(img);
+      } else {
+        const ph = document.createElement('span');
+        ph.className = 'nopic';
+        ph.textContent = (c.key.trim()[0] || '?').toUpperCase();
+        a.appendChild(ph);
+      }
       const name = document.createElement('span');
       name.className = 'name';
       name.textContent = c.key;
       const meta = document.createElement('span');
       meta.className = 'meta';
-      meta.textContent = `Saved ${new Date(c.savedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`;
+      meta.textContent = new Date(c.savedAt).toLocaleDateString([], { dateStyle: 'medium' });
       a.append(name, meta);
       const del = document.createElement('button');
       del.setAttribute('aria-label', `Delete ${c.key}`);
@@ -130,9 +146,10 @@
         if (!confirm(`Delete "${c.key}"? It moves to the trash inside the app.`)) return;
         const d = await openDb();
         await new Promise((resolve) => {
-          const t = d.transaction(['cards', 'trash'], 'readwrite');
+          const t = d.transaction(['cards', 'trash', 'state'], 'readwrite');
           t.objectStore('trash').add({ key: c.key, json: c.json, deletedAt: Date.now() });
           t.objectStore('cards').delete(c.key);
+          t.objectStore('state').delete(`thumb:${c.key}`);
           t.oncomplete = resolve;
         });
         renderCards();

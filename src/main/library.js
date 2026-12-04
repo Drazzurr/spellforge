@@ -80,8 +80,38 @@ class Library {
     fs.mkdirSync(trash, { recursive: true });
     const src = path.join(this.dir, 'cards', entry.file);
     if (fs.existsSync(src)) fs.renameSync(src, path.join(trash, `${Date.now()}-${entry.file}`));
+    if (entry.thumb) fs.rmSync(path.join(this.dir, 'thumbs', entry.thumb), { force: true });
     delete this.index.cards[key];
     this.#writeIndex();
+  }
+
+  /** Every card with its dates and preview picture (a small JPEG data URL, or null). */
+  list() {
+    return this.keys().map((key) => {
+      const e = this.index.cards[key];
+      let thumb = null;
+      if (e.thumb) {
+        try {
+          thumb = `data:image/jpeg;base64,${fs.readFileSync(path.join(this.dir, 'thumbs', e.thumb)).toString('base64')}`;
+        } catch {}
+      }
+      return { key, createdAt: e.createdAt || null, updatedAt: e.updatedAt || e.createdAt || null, thumb };
+    });
+  }
+
+  /** Stores a card's preview picture (data:image/jpeg;base64,...). */
+  setThumb(key, dataUrl) {
+    const e = this.index.cards[key];
+    const m = /^data:image\/jpeg;base64,(.+)$/.exec(String(dataUrl || ''));
+    if (!e || !m) return false;
+    fs.mkdirSync(path.join(this.dir, 'thumbs'), { recursive: true });
+    const file = e.file.replace(/\.json$/, '.jpg');
+    writeAtomic(path.join(this.dir, 'thumbs', file), Buffer.from(m[1], 'base64'));
+    if (e.thumb !== file) {
+      e.thumb = file;
+      this.#writeIndex();
+    }
+    return true;
   }
 
   history(key) {

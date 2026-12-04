@@ -144,6 +144,15 @@ async function runSelfTest({ ccDir, origin, preload, libraryDir }) {
   const png = await js('spellforge.exportPNG()');
   check('export PNG', typeof png === 'string' && png.startsWith('data:image/png') && png.length > 100000, `${Math.round(png.length / 1024)} KB`);
 
+  // Library pictures (gallery) and the Tabletop Simulator exporter.
+  await js(`spellforge.thumbnail().then((t) => spellforgeHost.librarySetThumb('Selftest Golem', t))`);
+  check('library picture saved', fs.existsSync(path.join(libraryDir, 'thumbs', 'Selftest-Golem.jpg')));
+  check('library list has the picture', (await js(`spellforge.libraryList().then((r) => r.some((x) => x.key === 'Selftest Golem' && String(x.thumb).startsWith('data:image/jpeg')))`)) === true);
+  check('Tabletop Simulator exporter loaded', (await js(`typeof spellforgeTTS === 'object' && JSON.stringify(spellforgeTTS.grid(69))`)) === '{"cols":10,"rows":7}');
+  await js(`spellforge.applyPreset('battle')`);
+  check('battle preview is landscape', (await js('previewCanvas.width > previewCanvas.height && cardCanvas.width > cardCanvas.height')) === true);
+  await js(`spellforge.loadCard(localStorage.getItem('Selftest Golem'))`);
+
   // A second save of the same key (what File > Save does; CC's own button would ask to confirm first).
   await js(`localStorage.setItem('Selftest Golem', JSON.stringify(spellforge.getCard()))`);
   check('re-save keeps a history copy', fs.readdirSync(path.join(libraryDir, 'history', 'Selftest-Golem')).length >= 1);
