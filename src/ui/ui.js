@@ -293,6 +293,49 @@
   } catch {}
   show(sections.has(start) ? start : 'frame');
 
+  // Text section: one-tap symbols. Card Conjurer needs codes like {W} or {untap} typed
+  // by hand (and an em dash is hard to type on a phone); these buttons put them in at the
+  // cursor, or around the selection for flavor/italic.
+  const editor = $('#text-editor');
+  if (editor) {
+    const BASE_IMG = '/img/manaSymbols/';
+    const SYMBOLS = [
+      ['{W}', 'w', 'White'], ['{U}', 'u', 'Blue'], ['{B}', 'b', 'Black'], ['{R}', 'r', 'Red'], ['{G}', 'g', 'Green'], ['{C}', 'c', 'Colorless'],
+      ['{X}', 'x', 'X'], ['{1}', '1', '1'], ['{2}', '2', '2'], ['{3}', '3', '3'], ['{4}', '4', '4'],
+      ['{T}', 't', 'Tap'], ['{untap}', 'untap', 'Untap'], ['{E}', 'e', 'Energy'], ['{S}', 's', 'Snow'], ['{P}', 'p', 'Phyrexian'],
+    ];
+    const TEXT = [
+      ['—', 'Em dash (type lines, "Kicker—")'],
+      ['•', 'Bullet (modal spells)'],
+      ['{flavor}', 'Flavor text starts here (bar + italics)'],
+      ['{divider}', 'Flavor bar without italics'],
+      ['{lns}', 'New line without the paragraph gap'],
+    ];
+    const palette = el('div', { class: 'sf-symbols', role: 'toolbar', 'aria-label': 'Insert symbol' });
+    const insert = (code) => {
+      const start = editor.selectionStart ?? editor.value.length;
+      const end = editor.selectionEnd ?? start;
+      editor.focus({ preventScroll: true });
+      editor.setRangeText(code === '•' ? '• ' : code, start, end, 'end');
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    for (const [code, file, label] of SYMBOLS) {
+      const b = el('button', { type: 'button', class: 'sf-sym', title: `${label}  ${code}`, 'aria-label': label });
+      b.appendChild(el('img', { src: `${BASE_IMG}${file}.svg`, alt: '', draggable: 'false' }));
+      b.addEventListener('mousedown', (e) => e.preventDefault()); // keep the cursor in the text box
+      b.addEventListener('click', () => insert(code));
+      palette.appendChild(b);
+    }
+    for (const [code, label] of TEXT) {
+      const b = el('button', { type: 'button', class: 'sf-sym sf-sym-text', title: label, 'aria-label': label });
+      b.textContent = code.startsWith('{') ? code.slice(1, -1) : code;
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', () => insert(code));
+      palette.appendChild(b);
+    }
+    editor.after(palette);
+  }
+
   // Text section: tapping a text field focuses the editor.
   $('#text-options')?.addEventListener('click', () => setTimeout(() => $('#text-editor')?.focus({ preventScroll: true }), 0));
 
