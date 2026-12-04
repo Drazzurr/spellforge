@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('spellforgeHost', {
   saveCardFile: (payload) => ipcRenderer.invoke('file:save-card', payload),
   openCardFile: () => ipcRenderer.invoke('file:open-card'),
   savePng: (payload) => ipcRenderer.invoke('file:save-png', payload),
+  ttsSaveObject: (payload) => ipcRenderer.invoke('tts:save-object', payload),
+  showItemInFolder: (p) => ipcRenderer.invoke('shell:show-item', p),
   info: () => ipcRenderer.invoke('app:info'),
   /** Opens the File/Edit/View menu at a point in the window (our top bar's menu button). */
   showAppMenu: (x, y) => ipcRenderer.send('app:menu', x, y),

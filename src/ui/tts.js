@@ -73,6 +73,9 @@
     let backSrc = MAGIC_BACK;
     const coarse = matchMedia('(pointer: coarse)').matches;
     let quality = coarse ? 'standard' : 'sharp';
+    const host = window.spellforgeHost || {};
+    const canObject = !print && typeof host.ttsSaveObject === 'function';
+    let output = canObject ? 'object' : 'zip';
 
     dialog = document.createElement('div');
     dialog.className = 'sf-picker sf-tts';
@@ -105,6 +108,10 @@
             <button type="button" class="sf-tts-link" data-back-default>Blank frame back</button>
             <button type="button" class="sf-tts-link" data-back-upload>Upload my own…</button>
           </div></div></div>
+        ${canObject ? `<div><h3>Send to</h3>
+          <label class="sf-tts-q"><input type="radio" name="sf-tts-out" value="object" checked><span><b>Tabletop Simulator</b> Straight into Objects &gt; Saved Objects &gt; Spellforge, with every card named.</span></label>
+          <label class="sf-tts-q"><input type="radio" name="sf-tts-out" value="zip"><span><b>Zip file</b> Deck sheets to import by hand or send to a friend.</span></label>
+          <label class="sf-tts-name"><span>Deck name</span><input type="text" maxlength="60" data-deck-name></label></div>` : ''}
         <div><h3>Picture quality</h3>
           ${Object.entries(QUALITY)
             .map(([k, q]) => `<label class="sf-tts-q"><input type="radio" name="sf-tts-q" value="${k}"${k === quality ? ' checked' : ''}><span><b>${q.label}</b> ${q.note}</span></label>`)
@@ -116,6 +123,7 @@
     </div>`;
     document.body.appendChild(dialog);
     const $ = (s) => dialog.querySelector(s);
+    if (canObject) $('[data-deck-name]').value = preset?.name || 'Spellforge deck';
     const list = $('.sf-tts-list');
     $('.sf-tts-empty').hidden = rows.length > 0;
 
@@ -198,6 +206,7 @@
     };
     dialog.addEventListener('change', (e) => {
       if (e.target.name === 'sf-tts-q') quality = e.target.value;
+      if (e.target.name === 'sf-tts-out') output = e.target.value;
       if (e.target.name === 'sf-paper') paper = e.target.value;
       if (e.target.name === 'sf-cut') cutMarks = e.target.checked;
     });
@@ -229,6 +238,15 @@
             sf().toast(`PDF saved: ${res.cards} cards on ${res.pages} page${res.pages === 1 ? '' : 's'}. Print at 100% (actual size), not "fit to page".`);
           }
         } else {
+          if (output === 'object') {
+            const name = $('[data-deck-name]').value.trim() || 'Spellforge deck';
+            const res = await makeSavedObject(picked, { quality, backSrc, name, onProgress: say });
+            busy = false;
+            close();
+            sf().toast(`"${name}" is in Tabletop Simulator: Objects > Saved Objects > Spellforge (${res.cards} cards).${res.ttsFound ? '' : " Tabletop Simulator's folder wasn't found, so it was made for it."} Playing with friends: after placing it, use Modding > Cloud Manager > Upload All so they see the cards.`);
+            if (res.jsonPath && host.showItemInFolder && !res.ttsFound) host.showItemInFolder(res.jsonPath);
+            return;
+          }
           const res = await makeDeck(picked, { quality, backSrc, onProgress: say });
           if (res) {
             busy = false;
@@ -304,6 +322,94 @@
     onProgress?.('Saving the zip…', 0.97);
     await save(await zip.generateAsync({ type: 'blob' }));
     return { cards: faces.length, sheets: sheets.length };
+  }
+
+  /**
+   * Windows app: the deck as a Tabletop Simulator saved object. Each card face is drawn once
+   * (copies share it), every card keeps its name, and two-sided cards become one card with a
+   * second state (flip with the number keys or the state menu in TTS).
+   */
+  async function makeSavedObject(picked, { quality = 'sharp', backSrc = DEFAULT_BACK, name, onProgress } = {}) {
+    const { w, h } = QUALITY[quality] || QUALITY.sharp;
+    const back = await loadImage(backSrc).catch(() => loadImage(DEFAULT_BACK));
+    const byKey = new Map(); // key -> [{ name, side, canvas }]
+    const keys = picked.map((p) => p.key);
+    await sf().forEachLibraryCard(keys, async ({ key, name: faceName, side, canvas }) => {
+      const cell = document.createElement('canvas');
+      cell.width = w;
+      cell.height = h;
+      const ctx = cell.getContext('2d');
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, w, h);
+      drawCell(ctx, canvas, 0, 0, w, h);
+      if (!byKey.has(key)) byKey.set(key, []);
+      byKey.get(key).push({ name: side ? faceName.replace(/ \((front|back)\)$/, '') : faceName, side, canvas: cell });
+    }, { onProgress: (i, n, key) => onProgress?.(`Drawing ${key} (${i + 1} of ${n})`, (i / n) * 0.8) });
+    if (!byKey.size) throw new Error('none of the cards could be drawn');
+    // Every face once, in order; ids are sheet * 100 + cell (TTS's numbering, sheets from 1).
+    const cells = [];
+    const idOf = (face) => {
+      const i = cells.push(face) - 1;
+      return (Math.floor(i / PER_SHEET) + 1) * 100 + (i % PER_SHEET);
+    };
+    const cards = [];
+    for (const p of picked) {
+      const faces = byKey.get(p.key);
+      if (!faces) continue;
+      const front = faces.find((f) => f.side !== 'back') || faces[0];
+      const backFace = faces.find((f) => f.side === 'back');
+      const card = { name: front.name, id: idOf(front) };
+      if (backFace) {
+        const backName = (() => {
+          // The back face's own title, when the library has it.
+          try {
+            const c = JSON.parse(window.localStorage.getItem(p.key));
+            return c?.sfDFC?.other?.text?.title?.text?.replace(/\{[^}]*\}/g, '').trim() || null;
+          } catch {
+            return null;
+          }
+        })();
+        card.back = { name: backName || `${front.name} (back)`, id: idOf(backFace) };
+      }
+      for (let i = 0; i < p.copies; i++) cards.push(card);
+    }
+    const sheets = [];
+    for (let s = 0; s * PER_SHEET < cells.length; s++) {
+      const part = cells.slice(s * PER_SHEET, (s + 1) * PER_SHEET);
+      const { cols, rows } = grid(part.length);
+      onProgress?.(`Building sheet ${s + 1}…`, 0.8 + (0.15 * s) / Math.ceil(cells.length / PER_SHEET));
+      const sheet = document.createElement('canvas');
+      sheet.width = cols * w;
+      sheet.height = rows * h;
+      const ctx = sheet.getContext('2d');
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, sheet.width, sheet.height);
+      part.forEach((f, i) => ctx.drawImage(f.canvas, (i % cols) * w, Math.floor(i / cols) * h));
+      const last = cols * rows - 1;
+      drawCell(ctx, back, (last % cols) * w, Math.floor(last / cols) * h, w, h);
+      sheets.push({ bytes: new Uint8Array(await (await canvasBlob(sheet)).arrayBuffer()), cols, rows });
+      sheet.width = sheet.height = 0;
+    }
+    const backCanvas = document.createElement('canvas');
+    backCanvas.width = w;
+    backCanvas.height = h;
+    drawCell(backCanvas.getContext('2d'), back, 0, 0, w, h);
+    const thumb = document.createElement('canvas');
+    thumb.width = 256;
+    thumb.height = 256;
+    const tctx = thumb.getContext('2d');
+    tctx.fillStyle = '#1b1d24';
+    tctx.fillRect(0, 0, 256, 256);
+    drawCell(tctx, cells[0].canvas, 36, 0, 184, 256);
+    onProgress?.('Saving into Tabletop Simulator…', 0.97);
+    const res = await window.spellforgeHost.ttsSaveObject({
+      name,
+      sheets,
+      back: new Uint8Array(await (await canvasBlob(backCanvas)).arrayBuffer()),
+      thumb: new Uint8Array(await (await canvasBlob(thumb, 'image/png')).arrayBuffer()),
+      cards,
+    });
+    return { ...res, cards: cards.length };
   }
 
   function instructions(sheets) {

@@ -582,3 +582,5 @@ body.sf-titlebar .sf-top .sf-menu { -webkit-app-region: no-drag; app-region: no-
 .sf-deck-dialog.sf-busy input, .sf-deck-dialog.sf-busy textarea, .sf-deck-dialog.sf-busy select { opacity: .55; pointer-events: none; }
 .sf-deck-open { width: 100%; }
 .sf-lib-deckbar b::before { content: "Deck · "; color: var(--muted); font-weight: 500; }
+.sf-tts-name { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.sf-tts-name input { height: 34px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px; background: #0f1117; color: #eef0f5; font: 14px var(--font); }
