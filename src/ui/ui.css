@@ -360,6 +360,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   body.sf-kb .sf-shell { grid-template: "top" calc(var(--top-h) + env(safe-area-inset-top)) "stage" minmax(110px, 34%) "panel" 1fr / 100%; }
   body.sf-kb .sf-rail { display: none; }
   body.sf-kb .sf-toast { display: none; }
+  body:has(.sf-picker) .sf-toast { top: auto !important; bottom: calc(10px + env(safe-area-inset-bottom)) !important; } /* don't cover a dialog's fields */
 }
 
 /* Touch screens have no hover: a tapped button must not stay lit after the finger lifts.
@@ -570,3 +571,14 @@ body.sf-titlebar .sf-top .sf-menu { -webkit-app-region: no-drag; app-region: no-
 .sf-set-del { color: var(--danger) !important; }
 .sf-set-row { display: flex; gap: 8px; align-items: center; }
 .sf-set-row select { flex: 1; }
+
+/* Deck list import */
+.sf-deck-dialog .sf-choose-panel { width: min(560px, 100%); }
+.sf-deck-note { margin: 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.sf-deck-dialog textarea { min-height: 170px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: #0f1117; color: #eef0f5; font: 13px/1.45 ui-monospace, Consolas, monospace; resize: vertical; }
+.sf-deck-dialog select { height: 38px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 8px; background: #0f1117; color: #eef0f5; font: 14px var(--font); }
+.sf-deck-status { margin: 0; min-height: 18px; font-size: 13px; color: var(--fg); }
+.sf-deck-status.sf-bad { color: #f0b46a; }
+.sf-deck-dialog.sf-busy input, .sf-deck-dialog.sf-busy textarea, .sf-deck-dialog.sf-busy select { opacity: .55; pointer-events: none; }
+.sf-deck-open { width: 100%; }
+.sf-lib-deckbar b::before { content: "Deck · "; color: var(--muted); font-weight: 500; }

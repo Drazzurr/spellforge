@@ -555,6 +555,11 @@
       <button type="button" class="sf-btn sf-quiet" data-set-edit>Edit set</button>
       <button type="button" class="sf-btn sf-primary" data-set-update title="Give every card in this set its code, symbol and collector number">Update cards</button>
     </div></div>
+    <div class="sf-lib-setbar sf-lib-deckbar" hidden><div><b></b><span></span></div><div>
+      <button type="button" class="sf-btn sf-quiet" data-deck-del>Delete deck</button>
+      <button type="button" class="sf-btn sf-quiet" data-deck-print>Print…</button>
+      <button type="button" class="sf-btn sf-primary" data-deck-tts>TTS deck…</button>
+    </div></div>
     <div class="sf-lib-missing" hidden><span></span><button type="button" class="sf-btn sf-quiet" data-thumbs>Make previews</button></div>
     <ul class="sf-lib-grid"></ul>
     <p class="sf-empty" hidden>No saved cards yet. Press <b>Save</b> to add the current card.</p>
@@ -586,13 +591,14 @@
     bar.textContent = '';
     const sets = Sets()?.list() || [];
     if (!Sets()) return;
-    if (setFilter !== 'all' && setFilter !== 'none' && !sets.some((x) => x.id === setFilter)) setFilter = 'all';
+    if (setFilter !== 'all' && setFilter !== 'none' && !setFilter.startsWith('deck:') && !sets.some((x) => x.id === setFilter)) setFilter = 'all';
     const chip = (id, label, count) => {
       const b = el('button', { type: 'button', role: 'tab', class: `sf-chip${setFilter === id ? ' active' : ''}`, 'aria-selected': String(setFilter === id) });
       b.textContent = count == null ? label : `${label} · ${count}`;
       b.onclick = () => {
         setFilter = id;
-        if (id !== 'all' && id !== 'none') sortSel.value = 'set';
+        if (id.startsWith('deck:')) sortSel.value = 'name';
+        else if (id !== 'all' && id !== 'none') sortSel.value = 'set';
         renderLibrary();
       };
       bar.appendChild(b);
@@ -600,6 +606,10 @@
     chip('all', 'All cards', rows.length);
     for (const x of sets) chip(x.id, x.name, rows.filter((r) => r.set === x.id).length);
     if (sets.length) chip('none', 'Not in a set', rows.filter((r) => !r.set || !sets.some((x) => x.id === r.set)).length);
+    for (const d of Decks()?.list() || []) {
+      const n = d.cards.filter((c) => rows.some((r) => r.key === c.key)).length;
+      chip(`deck:${d.id}`, `Deck: ${d.name}`, n);
+    }
     const add = el('button', { type: 'button', class: 'sf-chip sf-chip-add' }, '+ New set');
     add.onclick = async () => {
       const made = await Sets().editDialog();
@@ -610,7 +620,47 @@
       }
     };
     bar.appendChild(add);
+    if (Decks()) {
+      const imp = el('button', { type: 'button', class: 'sf-chip sf-chip-add' }, '+ Import deck list');
+      imp.onclick = async () => {
+        const deck = await Decks().importDialog();
+        if (deck) {
+          setFilter = `deck:${deck.id}`;
+          sortSel.value = 'name';
+        }
+        await refreshLibrary();
+      };
+      bar.appendChild(imp);
+    }
   }
+  const Decks = () => window.spellforgeDecks;
+  const activeDeck = () => (setFilter.startsWith('deck:') ? Decks()?.get(setFilter.slice(5)) : null);
+  const deckCounts = (d) => d.cards.filter((c) => rows.some((r) => r.key === c.key)).map((c) => ({ key: c.key, count: c.count }));
+  $('[data-deck-print]', drawer).addEventListener('click', () => {
+    const d = activeDeck();
+    if (!d) return;
+    closeLibrary();
+    window.spellforgeTTS?.open('print', { counts: deckCounts(d) });
+  });
+  $('[data-deck-tts]', drawer).addEventListener('click', () => {
+    const d = activeDeck();
+    if (!d) return;
+    closeLibrary();
+    window.spellforgeTTS?.open('tts', { counts: deckCounts(d), name: d.name });
+  });
+  $('[data-deck-del]', drawer).addEventListener('click', async () => {
+    const d = activeDeck();
+    if (!d) return;
+    const pick = await window.spellforge.choose(`Delete the deck "${d.name}"? Its cards stay in your library.`, [
+      { id: 'delete', label: 'Delete deck', primary: true },
+      { id: 'cancel', label: 'Cancel' },
+    ]);
+    if (pick !== 'delete') return;
+    Decks().remove(d.id);
+    setFilter = 'all';
+    renderLibrary();
+  });
+  document.addEventListener('spellforge:decks-changed', () => !drawer.hidden && renderLibrary());
   $('[data-set-edit]', drawer).addEventListener('click', async () => {
     const set = Sets().get(setFilter);
     if (!set) return;
@@ -669,14 +719,27 @@
     renderSetChips();
     const known = new Set((Sets()?.list() || []).map((x) => x.id));
     let shown = rows.filter((r) => !q || r.key.toLowerCase().includes(q));
-    if (setFilter === 'none') shown = shown.filter((r) => !r.set || !known.has(r.set));
+    const deck = activeDeck();
+    if (setFilter.startsWith('deck:') && !deck) setFilter = 'all';
+    if (deck) {
+      const inDeck = new Map(deck.cards.map((c) => [c.key, c.count]));
+      shown = shown.filter((r) => inDeck.has(r.key));
+    } else if (setFilter === 'none') shown = shown.filter((r) => !r.set || !known.has(r.set));
     else if (setFilter !== 'all') shown = shown.filter((r) => r.set === setFilter);
     if (sortSel.value === 'name') shown.sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true, sensitivity: 'base' }));
     else if (sortSel.value === 'set' && Sets()) {
       const order = Sets().orderKeys(shown.map((r) => r.key));
       shown.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
     } else shown.sort((a, b) => (Date.parse(b.updatedAt || '') || 0) - (Date.parse(a.updatedAt || '') || 0));
-    const setBar = $('.sf-lib-setbar', drawer);
+    const deckBar = $('.sf-lib-deckbar', drawer);
+    deckBar.hidden = !deck;
+    if (deck) {
+      const have = deckCounts(deck);
+      const copies = have.reduce((a, c) => a + c.count, 0);
+      deckBar.querySelector('b').textContent = deck.name;
+      deckBar.querySelector('span').textContent = ` · ${have.length} card${have.length === 1 ? '' : 's'}, ${copies} cop${copies === 1 ? 'y' : 'ies'} · tap ⋯ on a card to replace its art`;
+    }
+    const setBar = $('.sf-lib-setbar:not(.sf-lib-deckbar)', drawer);
     const activeSet = setFilter !== 'all' && setFilter !== 'none' ? Sets()?.get(setFilter) : null;
     setBar.hidden = !activeSet;
     if (activeSet) {
@@ -700,7 +763,8 @@
       const name = el('span', { class: 'sf-lib-name' });
       name.textContent = r.key;
       const meta = el('span', { class: 'sf-lib-meta' });
-      meta.textContent = r.key === current ? 'Open now' : ago(r.updatedAt);
+      const inDeck = deck?.cards.find((c) => c.key === r.key);
+      meta.textContent = [inDeck ? `${inDeck.count}x` : '', r.key === current ? 'Open now' : ago(r.updatedAt)].filter(Boolean).join(' · ');
       open.append(pic, name, meta);
       open.addEventListener('click', async () => {
         closeLibrary();
@@ -723,6 +787,10 @@
           });
           menu.appendChild(b);
         };
+        if (Decks()) item('Replace art…', async () => {
+          await Decks().replaceArt(r.key);
+          await refreshLibrary();
+        });
         item('Duplicate', async () => {
           try {
             const copy = await window.spellforge.duplicateInLibrary(r.key);

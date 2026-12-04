@@ -61,13 +61,15 @@
 
   // ------------------------------------------------------------------ dialog
   let dialog = null;
-  async function open(mode = 'tts') {
+  /** mode 'tts' or 'print'; preset { counts: [{ key, count }], name } fills in the copies (a deck). */
+  async function open(mode = 'tts', preset = null) {
     if (dialog) return;
     const print = mode === 'print';
     let paper = /^en-(US|CA)|^es-(MX|US)/.test(navigator.language || '') ? 'letter' : 'a4';
     let cutMarks = true;
     const rows = ((await sf().libraryList().catch(() => [])) || []).sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true, sensitivity: 'base' }));
     const counts = new Map(); // key -> copies (0 = not in the deck)
+    for (const c of preset?.counts || []) if (c.count > 0 && rows.some((r) => r.key === c.key)) counts.set(c.key, Math.min(99, c.count));
     let backSrc = MAGIC_BACK;
     const coarse = matchMedia('(pointer: coarse)').matches;
     let quality = coarse ? 'standard' : 'sharp';

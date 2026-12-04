@@ -1106,6 +1106,78 @@
     return { failed };
   }
   /**
+   * Runs fn with the editor free to build other cards (auto-save off), then puts back the
+   * card you had open, saved or not. Cards fn stores with storeCurrent() land in the library.
+   */
+  async function inBatch(fn) {
+    flushDraw();
+    const currentKey = window.card.sfKey;
+    const current = cardJSON();
+    const wasAutosaving = autosaveEnabled;
+    autosaveEnabled = false;
+    try {
+      return await fn();
+    } finally {
+      await loadCardObject(current).catch(() => {});
+      if (currentKey) window.card.sfKey = currentKey;
+      else delete window.card.sfKey;
+      lastSnapshot = packedCardJSON();
+      autosaveEnabled = wasAutosaving;
+      window.loadAvailableCards?.();
+      document.dispatchEvent(new CustomEvent('spellforge:library-changed'));
+    }
+  }
+  /** Saves the card in the editor to the library as key (no questions), with its preview. */
+  async function storeCurrent(key) {
+    const faces = window.spellforgeFaces;
+    if (faces?.isTwoSided() && faces.side() !== 'front') await faces.showSide('front');
+    await whenIdle();
+    window.card.sfKey = key;
+    window.localStorage.setItem(key, cardJSON());
+    if (host.librarySetThumb) await host.librarySetThumb(key, await thumbnail());
+    return key;
+  }
+  /** Waits until the card's art picture is src (or it fails, or 15 s pass), then for the draw. */
+  async function artLoaded(src) {
+    const img = window.art;
+    await new Promise((resolve) => {
+      if (!img || (img.src === src && img.complete)) return resolve();
+      const done = () => resolve();
+      img.addEventListener('load', done, { once: true });
+      img.addEventListener('error', done, { once: true });
+      setTimeout(done, 15000);
+    });
+    await whenIdle();
+  }
+  /**
+   * Builds a real card in the editor from Scryfall card data (faces as Card Conjurer's own
+   * import makes them), on a preset's frame. Normal cards use auto-frame in the given style,
+   * so the frame matches the card's colours and type.
+   */
+  async function importScryfall(faces, { preset = 'creature', frame = 'M15Regular-1' } = {}) {
+    const p = await applyPreset(preset);
+    const sel = document.querySelector('#autoFrame');
+    if (p.autoFrame && p.autoFrame !== 'false' && frame && sel && [...sel.options].some((o) => o.value === frame)) {
+      showAutoFrame(frame);
+      window.setAutoFrame?.();
+      window.card.sfAutoFrame = frame;
+      await whenIdle();
+    }
+    restoring = true;
+    try {
+      window.importCard(faces);
+      await whenIdle();
+      // Card Conjurer's auto-frame can finish after the import and reset the art; apply it last.
+      const art = faces[0]?.image_uris?.art_crop;
+      if (art && window.card.artSource !== art) window.uploadArt(art, 'autoFit');
+      if (art) await artLoaded(art);
+      if (faces[0]?.artist) window.artistEdited?.(faces[0].artist);
+      await whenIdle();
+    } finally {
+      restoring = false;
+    }
+  }
+  /**
    * Asks where to save a file (call it straight from a click), then returns a function that
    * writes the blob there. Falls back to a normal download where there is no save picker
    * (phones). Returns null if the person cancels.
@@ -1236,6 +1308,8 @@
         if (res?.path) toast(`Exported ${res.path}`);
       } else if (name === 'tts-deck') {
         if (window.spellforgeTTS) await window.spellforgeTTS.open();
+      } else if (name === 'import-deck') {
+        if (window.spellforgeDecks) await window.spellforgeDecks.importDialog();
       } else if (name === 'print-sheets') {
         if (window.spellforgeTTS) await window.spellforgeTTS.open('print');
       } else if (name === 'new-from-preset') {
@@ -1286,6 +1360,11 @@
     duplicateInLibrary,
     forEachLibraryCard,
     editLibraryCards,
+    inBatch,
+    storeCurrent,
+    importScryfall,
+    artLoaded,
+    libraryHas: (key) => libraryHas(key),
     pickSaveTarget,
     libraryList: async () => (host.libraryList ? host.libraryList() : (JSON.parse(window.localStorage.getItem('cardKeys') || '[]') || []).map((key) => ({ key, thumb: null }))),
     choose,
