@@ -747,6 +747,100 @@
     autosaveEnabled = true;
   }
 
+  // ---------------------------------------------------------------- "Download All Images"
+  // Card Conjurer's bulk export opens each saved card with its bare loadCard() and grabs the
+  // canvas after a fixed 50 ms, so cards could come out drawn half-way (art or frames still
+  // placed for the card before, parts cut off). Here every card is opened exactly the way
+  // the library opens it, and saved exactly the way Export PNG saves it, so each picture in
+  // the zip matches what you see when you open that card. Two-sided cards give both faces.
+  async function bulkDownloadZip() {
+    const notify = (msg, s) => (typeof window.notify === 'function' ? window.notify(msg, s) : toast(msg));
+    const JSZip = window.JSZip;
+    if (typeof JSZip === 'undefined') return notify('The zip maker is still loading. Wait a moment and try again.', 5);
+    let keys = [];
+    try {
+      keys = JSON.parse(window.localStorage.getItem('cardKeys')) || [];
+    } catch {}
+    keys = keys.filter((k) => k !== TEMP_KEY);
+    if (!keys.length) return notify('No saved cards found to download.', 3);
+
+    // Ask where to save first, while the click still counts as a user gesture.
+    let fileHandle = null;
+    if (window.showSaveFilePicker) {
+      try {
+        fileHandle = await window.showSaveFilePicker({ suggestedName: 'Spellforge cards.zip', types: [{ description: 'ZIP file', accept: { 'application/zip': ['.zip'] } }] });
+      } catch (err) {
+        if (err?.name === 'AbortError') return notify('Download cancelled.', 3);
+      }
+    }
+
+    flushDraw();
+    const current = cardJSON();
+    const wasAutosaving = autosaveEnabled;
+    autosaveEnabled = false;
+    const zip = new JSZip();
+    const used = new Set();
+    const fileName = (name) => {
+      const base = String(name || 'unnamed').replace(/[\\/:*?"<>|]+/g, '').trim() || 'unnamed';
+      let n = `${base}.png`;
+      for (let i = 2; used.has(n.toLowerCase()); i++) n = `${base} (${i}).png`;
+      used.add(n.toLowerCase());
+      return n;
+    };
+    const capture = async (name) => {
+      await whenIdle();
+      const blob = await new Promise((r) => window.cardCanvas.toBlob(r, 'image/png'));
+      if (blob) zip.file(fileName(name), blob);
+      return { path: name };
+    };
+    let failed = 0;
+    try {
+      for (const [i, key] of keys.entries()) {
+        notify(`Drawing card ${i + 1} of ${keys.length}: ${key}`, 2);
+        try {
+          const json = window.localStorage.getItem(key);
+          if (!json) throw new Error('not found');
+          await loadCardObject(json);
+          const faces = window.spellforgeFaces;
+          if (faces?.isTwoSided()) {
+            const front = faces.side() === 'front' ? window.card : window.card.sfDFC.other;
+            const title = String(front?.text?.title?.text || key).replace(/\{[^}]*\}/g, '').trim() || key;
+            for (const side of ['front', 'back']) {
+              await faces.showSide(side);
+              await capture(`${title} (${side})`);
+            }
+          } else await capture(window.getCardName() || key);
+        } catch (err) {
+          failed++;
+          console.error(`Spellforge: could not draw "${key}"`, err);
+        }
+      }
+      notify('Saving the zip…', 10);
+      if (fileHandle) {
+        const writable = await fileHandle.createWritable();
+        await writable.write(await zip.generateAsync({ type: 'blob' }));
+        await writable.close();
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(await zip.generateAsync({ type: 'blob' }));
+        a.download = 'Spellforge cards.zip';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      }
+      notify(`Saved ${keys.length - failed} card${keys.length - failed === 1 ? '' : 's'}${failed ? ` (${failed} could not be drawn)` : ''}.`, 5);
+    } catch (err) {
+      console.error('Spellforge: bulk download failed', err);
+      notify(`Couldn't save the zip: ${err.message || err}`, 5);
+    } finally {
+      await loadCardObject(current).catch(() => {});
+      lastSnapshot = packedCardJSON();
+      autosaveEnabled = wasAutosaving;
+    }
+  }
+  if (typeof window.bulkDownloadZip === 'function') window.bulkDownloadZip = bulkDownloadZip;
+
   // ---------------------------------------------------------------- menu commands
   let currentFile = null;
   /** Saves the card as it is drawn now, through the host's save dialog or share sheet. */
