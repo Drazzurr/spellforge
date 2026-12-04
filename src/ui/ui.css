@@ -434,3 +434,36 @@ body.sf-titlebar .sf-top .sf-menu { -webkit-app-region: no-drag; app-region: no-
 }
 .sf-myframes-del:hover { color: var(--danger); border-color: var(--danger); }
 .sf-panel .sf-myframes-import span { display: inline; }
+
+/* ------------------------------------------------------------------ Two-sided cards */
+.sf-faces-head h5.input-description { margin-bottom: 4px; }
+.sf-faces-make { margin-top: 8px; height: 36px; padding: 0 14px; }
+.sf-panel .sf-faces-make, .sf-panel .sf-faces-off { display: inline-flex; }
+.sf-faces-off { margin-top: 4px; height: 32px; padding: 0 10px; }
+.sf-faces-row { display: grid; grid-template-columns: 104px 1fr; align-items: center; gap: 8px; margin: 8px 0; }
+.sf-faces-label { color: var(--muted); font-size: 12.5px; }
+.sf-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sf-chips select.input { margin: 0; min-height: 34px; }
+.sf-chip {
+  min-width: 34px; height: 32px; padding: 0 10px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line-2); background: var(--card-2); color: var(--fg); font: 600 12.5px var(--font);
+}
+.sf-chip:hover { border-color: #4a5268; }
+.sf-chip.on { border-color: var(--accent); background: #e0a94426; color: var(--accent-2); }
+.sf-chip.sf-mana { width: 32px; min-width: 32px; padding: 0; font-weight: 700; }
+.sf-chip.sf-mana-w { color: #f3ecd0; } .sf-chip.sf-mana-u { color: #8cc4f0; } .sf-chip.sf-mana-b { color: #c4b2c8; }
+.sf-chip.sf-mana-r { color: #f39a80; } .sf-chip.sf-mana-g { color: #8fd19e; }
+.sf-chip.sf-mana.on { background: #e0a94426; box-shadow: 0 0 0 1px var(--accent) inset; }
+.sf-face-switch {
+  position: absolute; left: 14px; top: 14px; z-index: 3;
+  display: flex; gap: 2px; padding: 3px; border-radius: 999px;
+  background: #1e222dcc; border: 1px solid var(--line); backdrop-filter: blur(8px);
+}
+.sf-face-switch[hidden] { display: none; }
+.sf-face-switch button { height: 30px; min-width: 64px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--muted); font: 600 12.5px var(--font); cursor: pointer; }
+.sf-face-switch button.on { background: var(--accent); color: var(--accent-ink); }
+@media (max-width: 820px) {
+  .sf-face-switch { left: auto; right: 8px; top: 8px; flex-direction: column; }
+  .sf-face-switch button { min-width: 56px; padding: 0 8px; }
+  .sf-faces-row { grid-template-columns: 1fr; gap: 4px; }
+}

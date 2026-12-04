@@ -21,7 +21,7 @@ fs.mkdirSync(path.join(own, 'vendor'), { recursive: true });
 for (const f of ['bridge-early.js', 'bridge.js', 'bridge.css']) fs.copyFileSync(path.join(root, 'src', 'inject', f), path.join(own, f));
 for (const f of ['host.js', 'host.css']) fs.copyFileSync(path.join(src, 'inject', f), path.join(own, f));
 fs.copyFileSync(path.join(root, 'src', 'presets', 'presets.json'), path.join(own, 'presets.json'));
-for (const f of ['ui.css', 'ui.js', 'myframes.js', 'shell-head.html', 'shell-tail.html']) fs.copyFileSync(path.join(root, 'src', 'ui', f), path.join(own, f));
+for (const f of ['ui.css', 'ui.js', 'myframes.js', 'faces.js', 'shell-head.html', 'shell-tail.html']) fs.copyFileSync(path.join(root, 'src', 'ui', f), path.join(own, f));
 fs.copyFileSync(require.resolve('jszip/dist/jszip.min.js'), path.join(own, 'vendor', 'jszip.min.js'));
 fs.writeFileSync(path.join(dist, '.nojekyll'), '');
 
