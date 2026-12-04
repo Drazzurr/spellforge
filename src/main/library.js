@@ -69,6 +69,9 @@ class Library {
     }
     writeAtomic(path.join(this.dir, 'cards', entry.file), json);
     entry.updatedAt = new Date().toISOString();
+    const set = setIdOf(json);
+    if (set) entry.set = set;
+    else delete entry.set;
     this.#writeIndex();
   }
 
@@ -95,7 +98,7 @@ class Library {
           thumb = `data:image/jpeg;base64,${fs.readFileSync(path.join(this.dir, 'thumbs', e.thumb)).toString('base64')}`;
         } catch {}
       }
-      return { key, createdAt: e.createdAt || null, updatedAt: e.updatedAt || e.createdAt || null, thumb };
+      return { key, createdAt: e.createdAt || null, updatedAt: e.updatedAt || e.createdAt || null, thumb, set: e.set || null };
     });
   }
 
@@ -124,6 +127,12 @@ class Library {
       return [];
     }
   }
+}
+
+/** The id of the Spellforge set a saved card belongs to (card.sfSet.id), without parsing the whole card. */
+function setIdOf(json) {
+  const m = /"sfSet":\{"id":"([^"\\]{1,80})"/.exec(String(json));
+  return m ? m[1] : null;
 }
 
 function uniqueFileName(dir, key) {
@@ -156,4 +165,4 @@ function looksLikeCard(value) {
   }
 }
 
-module.exports = { Library, looksLikeCard, writeAtomic };
+module.exports = { Library, looksLikeCard, writeAtomic, setIdOf };

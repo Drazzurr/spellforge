@@ -181,6 +181,7 @@ function buildMenu() {
         { label: 'Export PNG…', accelerator: 'CmdOrCtrl+E', click: () => send('export-png') },
         { label: 'Export JPEG…', accelerator: 'CmdOrCtrl+Shift+E', click: () => send('export-jpeg') },
         { label: 'Tabletop Simulator Deck…', accelerator: 'CmdOrCtrl+T', click: () => send('tts-deck') },
+        { label: 'Print Sheets (PDF)…', accelerator: 'CmdOrCtrl+P', click: () => send('print-sheets') },
         { label: 'Library…', accelerator: 'CmdOrCtrl+L', click: () => mainWindow?.webContents.executeJavaScript('window.spellforgeUI && spellforgeUI.openLibrary()').catch(() => {}) },
         { type: 'separator' },
         { label: 'Open Library Folder', click: () => shell.openPath(libraryDir()) },

@@ -1060,6 +1060,52 @@
     return { failed };
   }
   /**
+   * Opens each library card, lets fn({ key, index }) change it with the normal editor
+   * tools, then saves it back (front face showing) with a new preview picture. If the card
+   * you have open is one of them, it is saved first and reopened afterwards with the changes.
+   */
+  async function editLibraryCards(keys, fn, { onProgress } = {}) {
+    flushDraw();
+    const currentKey = window.card.sfKey;
+    const touchesCurrent = !!currentKey && keys.includes(currentKey) && libraryHas(currentKey);
+    if (touchesCurrent) window.localStorage.setItem(currentKey, cardJSON());
+    const current = cardJSON();
+    const wasAutosaving = autosaveEnabled;
+    autosaveEnabled = false;
+    let failed = 0;
+    try {
+      for (const [index, key] of keys.entries()) {
+        onProgress?.(index, keys.length, key);
+        try {
+          const json = window.localStorage.getItem(key);
+          if (!json) throw new Error('not found');
+          await loadCardObject(json);
+          window.card.sfKey = key;
+          await fn({ key, index });
+          const faces = window.spellforgeFaces;
+          if (faces?.isTwoSided() && faces.side() !== 'front') await faces.showSide('front');
+          await whenIdle();
+          window.localStorage.setItem(key, cardJSON());
+          if (host.librarySetThumb) await host.librarySetThumb(key, await thumbnail());
+        } catch (err) {
+          failed++;
+          console.error(`Spellforge: could not update "${key}"`, err);
+        }
+      }
+    } finally {
+      if (touchesCurrent) await openFromLibrary(currentKey).catch(() => {});
+      else {
+        await loadCardObject(current).catch(() => {});
+        if (currentKey) window.card.sfKey = currentKey;
+        lastSnapshot = packedCardJSON();
+      }
+      autosaveEnabled = wasAutosaving;
+      window.loadAvailableCards?.();
+      document.dispatchEvent(new CustomEvent('spellforge:library-changed'));
+    }
+    return { failed };
+  }
+  /**
    * Asks where to save a file (call it straight from a click), then returns a function that
    * writes the blob there. Falls back to a normal download where there is no save picker
    * (phones). Returns null if the person cancels.
@@ -1190,6 +1236,8 @@
         if (res?.path) toast(`Exported ${res.path}`);
       } else if (name === 'tts-deck') {
         if (window.spellforgeTTS) await window.spellforgeTTS.open();
+      } else if (name === 'print-sheets') {
+        if (window.spellforgeTTS) await window.spellforgeTTS.open('print');
       } else if (name === 'new-from-preset') {
         await openPresetPicker();
       } else if (name === 'undo') undo();
@@ -1237,6 +1285,7 @@
     makeMissingThumbs,
     duplicateInLibrary,
     forEachLibraryCard,
+    editLibraryCards,
     pickSaveTarget,
     libraryList: async () => (host.libraryList ? host.libraryList() : (JSON.parse(window.localStorage.getItem('cardKeys') || '[]') || []).map((key) => ({ key, thumb: null }))),
     choose,
