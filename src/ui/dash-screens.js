@@ -5,10 +5,28 @@
  * navigation, shared components and card actions through ctx.
  */
 (() => {
+  const CSS = `
+.sf-dash .sf-x-selecting li[data-key] { position: relative; cursor: pointer; }
+.sf-dash .sf-x-selecting .sf-d-more, .sf-dash .sf-x-selecting .sf-d-resume { visibility: hidden; }
+.sf-dash .sf-x-check { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  border: 2px solid var(--sf-text-2); background: rgba(20,20,25,.7); color: transparent; pointer-events: none; }
+.sf-dash .sf-d-cardlist .sf-x-check { top: 50%; right: 14px; transform: translateY(-50%); }
+.sf-dash .sf-x-check .sf-i { width: 16px; height: 16px; stroke-width: 2.8; }
+.sf-dash .sf-x-sel .sf-x-check { background: var(--sf-accent); border-color: var(--sf-accent); color: var(--sf-on-accent); }
+.sf-dash .sf-x-sel .sf-d-thumbbox, .sf-dash .sf-x-sel .sf-d-rowthumb { outline: 3px solid var(--sf-accent); outline-offset: 2px; border-radius: var(--sf-r); }
+.sf-dash .sf-x-selbar { position: sticky; z-index: 5; bottom: calc(var(--sf-nav-h) + env(safe-area-inset-bottom) + 10px); margin: 16px auto 0; max-width: 520px; display: grid; grid-template-columns: repeat(4, 1fr);
+  gap: 4px; padding: 6px; border-radius: 16px; background: var(--sf-raised); border: 1px solid var(--sf-border); box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.sf-dash .sf-x-selact { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 52px; border: 0; border-radius: 12px;
+  background: none; color: var(--sf-text); font: inherit; font-size: .75rem; font-weight: 600; }
+.sf-dash .sf-x-selact:hover:not(:disabled), .sf-dash .sf-x-selact:active:not(:disabled) { background: var(--sf-surface); }
+.sf-dash .sf-x-selact:disabled { opacity: .4; }
+.sf-dash .sf-x-selact.sf-d-danger { color: var(--sf-danger); }
+@media (min-width: 900px) { .sf-dash .sf-x-selbar { bottom: 16px; } }
+`;
   window.SpellforgeDash.screens((ctx) => {
     const { h, svg, esc, plural, core, studio, A, state, screens } = ctx;
     const { header, iconBtn, sectionHead, linkBtn, empty, thumbEl, cardTile, cardRow, lazyList, collectionTile, coverFor, newCollTile } = ctx;
-    const { go, goBack, render, refresh, toast, ask, promptText, actionSheet, start, importCards, pickCardToDuplicate, newCollection, collectionMenu, addCardsTo, presetsList, resetLibFilters, setOf } = ctx;
+    const { go, goBack, render, refresh, load, toast, ask, promptText, actionSheet, start, importCards, pickCardToDuplicate, newCollection, collectionMenu, addCardsTo, presetsList, resetLibFilters, setOf } = ctx;
 
     screens.library = () => {
       const L = state.lib;
@@ -18,39 +36,71 @@
         studio.setPref('libView', L.view);
         render();
       });
-      page.append(header('Library', { sub: state.loaded ? plural(state.rows.length, 'card') : '', actions: [iconBtn('import', 'Import .sfcard', importCards), viewBtn] }));
+      if (L.selecting) {
+        page.append(header(sel.size ? `${sel.size} selected` : 'Select cards', { sub: 'Tap cards to select them', actions: [iconBtn('check', 'Select all shown', () => (lastShown.forEach((r) => sel.add(r.key)), render())), iconBtn('close', 'Done selecting', () => exitSelect())] }));
+      } else {
+        const selBtn = state.rows.length ? iconBtn('check', 'Select cards', () => enterSelect(), 'sf-x-selbtn') : null;
+        page.append(header('Library', { sub: state.loaded ? plural(state.rows.length, 'card') : '', actions: [selBtn, iconBtn('import', 'Import .sfcard', importCards), viewBtn].filter(Boolean) }));
+      }
       const q = h('input', { type: 'search', class: 'sf-d-search', placeholder: 'Search cards, types, collections', 'aria-label': 'Search your cards', value: L.q, autocomplete: 'off' });
       page.append(h('label', { class: 'sf-d-searchbox sf-d-searchbox-sm' }, h('span', { class: 'sf-d-search-ic', html: svg('search') }), q));
       // Filters: native selects styled as chips (accessible, light).
       const chips = h('div', { class: 'sf-d-chips', role: 'group', 'aria-label': 'Sort and filter' });
-      const sel = (label, value, options, onchange) => {
+      const pick = (label, value, options, onchange) => {
         const s = h('select', { class: `sf-d-chip${value ? ' sf-d-on' : ''}`, 'aria-label': label });
         for (const [v, t] of options) s.append(h('option', { value: v, text: t }));
         s.value = value;
         s.onchange = () => onchange(s.value);
         return s;
       };
-      chips.append(sel('Sort', L.sort, [['recent', 'Last edited'], ['name', 'Name'], ['created', 'Date created']], (v) => ((L.sort = v), studio.setPref('libSort', v), drawList())));
+      chips.append(pick('Sort', L.sort, [['recent', 'Last edited'], ['name', 'Name'], ['created', 'Date created']], (v) => ((L.sort = v), studio.setPref('libSort', v), drawList())));
       chips.lastChild.classList.add('sf-d-on');
       const favChip = h('button', { type: 'button', class: `sf-d-chip${L.favOnly ? ' sf-d-on' : ''}`, 'aria-pressed': String(L.favOnly), html: `${svg('star')}<span>Favorites</span>`, onclick: () => ((L.favOnly = !L.favOnly), render()) });
       chips.append(favChip);
-      if (state.sets.length) chips.append(sel('Collection', L.set === 'all' ? '' : L.set, [['', 'All collections'], ['none', 'Not in a collection'], ...state.sets.map((s) => [s.id, s.name])], (v) => ((L.set = v || 'all'), render())));
+      if (state.sets.length) chips.append(pick('Collection', L.set === 'all' ? '' : L.set, [['', 'All collections'], ['none', 'Not in a collection'], ...state.sets.map((s) => [s.id, s.name])], (v) => ((L.set = v || 'all'), render())));
       // Colour, type and rarity filters only offer values the saved cards really have.
       const have = (fn) => [...new Set(state.rows.map(fn).filter(Boolean))];
       const colors = have((r) => core.colorGroup(r.meta)).sort((a, b) => 'WUBRGMC'.indexOf(a) - 'WUBRGMC'.indexOf(b));
-      if (colors.length > 1) chips.append(sel('Color', L.color, [['', 'Any color'], ...colors.map((c) => [c, core.COLOR_NAMES[c]])], (v) => ((L.color = v), render())));
+      if (colors.length > 1) chips.append(pick('Color', L.color, [['', 'Any color'], ...colors.map((c) => [c, core.COLOR_NAMES[c]])], (v) => ((L.color = v), render())));
       const types = have((r) => core.mainType(r.meta));
-      if (types.length > 1) chips.append(sel('Card type', L.type, [['', 'Any type'], ...core.TYPES.filter((t) => types.includes(t)).map((t) => [t, t])], (v) => ((L.type = v), render())));
+      if (types.length > 1) chips.append(pick('Card type', L.type, [['', 'Any type'], ...core.TYPES.filter((t) => types.includes(t)).map((t) => [t, t])], (v) => ((L.type = v), render())));
       const rarities = have((r) => r.meta?.rarity);
-      if (rarities.length > 1) chips.append(sel('Rarity', L.rarity, [['', 'Any rarity'], ...['C', 'U', 'R', 'M'].filter((x) => rarities.includes(x)).map((x) => [x, core.RARITY_NAMES[x]])], (v) => ((L.rarity = v), render())));
+      if (rarities.length > 1) chips.append(pick('Rarity', L.rarity, [['', 'Any rarity'], ...['C', 'U', 'R', 'M'].filter((x) => rarities.includes(x)).map((x) => [x, core.RARITY_NAMES[x]])], (v) => ((L.rarity = v), render())));
       page.append(chips);
-      const listWrap = h('div', { class: 'sf-d-libwrap' });
+      const listWrap = h('div', { class: `sf-d-libwrap${L.selecting ? ' sf-x-selecting' : ''}` });
       page.append(listWrap);
+      // Selecting: a tap toggles the card instead of opening it; long-press starts selecting.
+      listWrap.addEventListener('click', (e) => {
+        if (!L.selecting) return;
+        const li = e.target.closest('li[data-key]');
+        if (!li) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const k = li.dataset.key;
+        if (sel.has(k)) sel.delete(k);
+        else sel.add(k);
+        li.classList.toggle('sf-x-sel', sel.has(k));
+        li.setAttribute('aria-selected', String(sel.has(k)));
+        updateBar();
+      }, true);
+      listWrap.addEventListener('contextmenu', (e) => {
+        const li = e.target.closest('li[data-key]');
+        if (!li || L.selecting) return;
+        e.preventDefault();
+        enterSelect(li.dataset.key);
+      });
+      const bar = L.selecting ? selectionBar() : null;
+      const updateBar = () => {
+        if (!L.selecting) return;
+        const t = page.querySelector('.sf-d-pagehead h1');
+        if (t) t.textContent = sel.size ? `${sel.size} selected` : 'Select cards';
+        bar?.update();
+      };
       const drawList = () => {
         listWrap.textContent = '';
         if (!state.loaded) return void listWrap.append(h('ul', { class: 'sf-d-cardgrid sf-d-skeleton', 'aria-hidden': 'true', html: '<li></li><li></li><li></li><li></li>' }));
         if (!state.rows.length) return void listWrap.append(empty('No saved cards yet', 'Press Save in the editor and your cards appear here.', h('button', { type: 'button', class: 'sf-d-btn sf-d-btn-primary', text: 'New card', onclick: () => start('blank') })));
-        const shown = core.sortRows(core.filterRows(state.rows, { ...L, favorites: state.favs, knownSets: new Set(state.sets.map((s) => s.id)), setNames: new Map(state.sets.map((s) => [s.id, s.name])) }), L.sort);
+        const shown = (lastShown = core.sortRows(core.filterRows(state.rows, { ...L, favorites: state.favs, knownSets: new Set(state.sets.map((s) => s.id)), setNames: new Map(state.sets.map((s) => [s.id, s.name])) }), L.sort));
         if (!shown.length) {
           return void listWrap.append(empty('No cards match', 'Try another search or clear the filters.', h('button', { type: 'button', class: 'sf-d-btn', text: 'Clear filters', onclick: () => (resetLibFilters(), render()) })));
         }
@@ -66,7 +116,18 @@
           bar.append(b);
           listWrap.append(bar);
         }
-        listWrap.append(lazyList(h('ul', { class: L.view === 'grid' ? 'sf-d-cardgrid' : 'sf-d-cardlist' }), shown, (r) => (L.view === 'grid' ? cardTile(r) : cardRow(r))));
+        const make = (r) => {
+          const li = L.view === 'grid' ? cardTile(r) : cardRow(r);
+          li.dataset.key = r.key;
+          if (L.selecting) {
+            li.classList.toggle('sf-x-sel', sel.has(r.key));
+            li.setAttribute('aria-selected', String(sel.has(r.key)));
+            li.append(h('span', { class: 'sf-x-check', 'aria-hidden': 'true', html: svg('check') }));
+          }
+          return li;
+        };
+        listWrap.append(lazyList(h('ul', { class: L.view === 'grid' ? 'sf-d-cardgrid' : 'sf-d-cardlist', 'aria-multiselectable': L.selecting ? 'true' : null }), shown, make));
+        updateBar();
       };
       let t = 0;
       q.addEventListener('input', () => {
@@ -75,8 +136,154 @@
         t = setTimeout(drawList, 80);
       });
       drawList();
+      if (bar) page.append(bar);
       return page;
     };
+
+    // ---- library: selecting many cards
+    const sel = new Set();
+    let lastShown = [];
+    // Phone Back leaves selecting first: entering it adds one history step (a copy of the
+    // Library's own entry, marked sfSelect), and stepping back off it ends selecting.
+    function enterSelect(key) {
+      state.lib.selecting = true;
+      if (key) sel.add(key);
+      if (A.history && !history.state?.sfSelect) history.pushState({ ...(history.state || {}), sfSelect: true }, '');
+      render();
+    }
+    function endSelect() {
+      state.lib.selecting = false;
+      sel.clear();
+      if (A.history && history.state?.sfSelect) history.back(); // popstate below redraws
+      else render();
+    }
+    const exitSelect = endSelect;
+    if (A.history) {
+      window.addEventListener('popstate', () => {
+        if (history.state?.sfSelect) return; // a dialog closed; still selecting
+        if (!state.lib.selecting && !sel.size) return;
+        state.lib.selecting = false;
+        sel.clear();
+        if (state.route.name === 'library') render();
+      });
+    }
+    const selectedRows = () => state.rows.filter((r) => sel.has(r.key));
+    function selectionBar() {
+      const bar = h('div', { class: 'sf-x-selbar', role: 'toolbar', 'aria-label': 'Selected cards' });
+      const act = (ic, label, fn, cls = '') => h('button', { type: 'button', class: `sf-x-selact ${cls}`, html: `${svg(ic)}<span>${esc(label)}</span>`, onclick: fn });
+      const fav = act('star', 'Favorite', async () => {
+        const rows = selectedRows();
+        const allFav = rows.every((r) => state.favs.has(r.key));
+        for (const r of rows) studio.setFavorite(r.key, !allFav);
+        toast(allFav ? `Removed ${plural(rows.length, 'card')} from favorites.` : `Added ${plural(rows.length, 'card')} to favorites.`);
+      });
+      const coll = act('sets', 'Collection', () => moveSelected());
+      const exp = act('exports', 'Export', () => exportZip(selectedRows().map((r) => r.key), `Spellforge cards (${sel.size})`));
+      const del = act('trash', 'Delete', () => deleteSelected(), 'sf-d-danger');
+      bar.append(fav, coll, exp, del);
+      bar.update = () => {
+        const n = sel.size;
+        for (const b of [fav, coll, exp, del]) b.disabled = !n;
+        const allFav = n && selectedRows().every((r) => state.favs.has(r.key));
+        fav.querySelector('span').textContent = allFav ? 'Unfavorite' : 'Favorite';
+      };
+      return bar;
+    }
+    async function moveSelected() {
+      const rows = selectedRows();
+      const acts = state.sets.map((s) => ({ label: s.name, icon: 'sets', hint: plural(core.inSet(state.rows, s.id).length, 'card'), run: () => setMany(rows, s) }));
+      acts.push({ label: 'New collection…', icon: 'folderPlus', run: async () => { const s = await newCollection({ silent: true }); if (s) await setMany(rows, s); } });
+      if (rows.some((r) => r.set && setOf(r.set))) acts.push({ label: 'Remove from their collections', icon: 'close', hint: 'The cards stay in your library', run: () => setMany(rows, null) });
+      actionSheet(`Put ${plural(rows.length, 'card')} in which collection?`, acts);
+    }
+    async function setMany(rows, set) {
+      let n = 0;
+      for (const r of rows) {
+        try {
+          const json = await A.getJson(r.key);
+          if (!json) continue;
+          await A.putJson(r.key, JSON.stringify(core.withSet(JSON.parse(json), set)), { touch: false });
+          n++;
+        } catch {}
+      }
+      toast(set ? `Put ${plural(n, 'card')} in ${set.name}.` : `Removed ${plural(n, 'card')} from their collections. They're still in your library.`);
+      await load();
+      endSelect();
+    }
+    async function deleteSelected() {
+      const rows = selectedRows();
+      const pick = await ask(`Delete ${plural(rows.length, 'card')}?`, [
+        { id: 'del', label: `Delete ${plural(rows.length, 'card')}`, danger: true, primary: true },
+        { id: 'cancel', label: 'Cancel' },
+      ], A.platform === 'web' ? 'They move to the trash inside the app.' : "They move to the library's trash folder.");
+      if (pick !== 'del') return;
+      let n = 0;
+      for (const r of rows) {
+        try {
+          await A.remove(r.key);
+          studio.setFavorite(r.key, false);
+          n++;
+        } catch {}
+      }
+      toast(n === rows.length ? `Deleted ${plural(n, 'card')}.` : `Deleted ${n} of ${rows.length} cards.`, n !== rows.length);
+      await load();
+      endSelect();
+    }
+
+    // ---- export many cards as one zip of .sfcard files
+    const safeName = (s) => String(s || 'card').replace(/[<>:"/\\|?*\x00-\x1f{}]+/g, '').trim().slice(0, 100) || 'card';
+    let zipLib = null;
+    function loadZip() {
+      if (window.JSZip) return Promise.resolve(window.JSZip);
+      zipLib ||= new Promise((resolve, reject) => {
+        const sc = document.createElement('script');
+        sc.src = `${A.platform === 'web' ? '' : '/'}__spellforge/vendor/jszip.min.js`;
+        sc.onload = () => (window.JSZip ? resolve(window.JSZip) : reject(new Error('zip maker missing')));
+        sc.onerror = () => ((zipLib = null), reject(new Error('could not load the zip maker')));
+        document.head.append(sc);
+      });
+      return zipLib;
+    }
+    async function exportZip(keys, name) {
+      if (!keys.length) return toast('No cards to export.');
+      const filename = `${safeName(name)}.zip`;
+      // Desktop: ask where to save first (needs the click that started this).
+      const target = A.platform !== 'web' && window.spellforge?.pickSaveTarget ? await window.spellforge.pickSaveTarget(filename, 'Card files (.zip)', 'application/zip', '.zip') : null;
+      if (A.platform !== 'web' && window.spellforge?.pickSaveTarget && !target) return;
+      toast(`Packing ${plural(keys.length, 'card')}…`);
+      try {
+        const JSZip = await loadZip();
+        const zip = new JSZip();
+        const used = new Set();
+        let n = 0;
+        for (const key of keys) {
+          const json = await A.getJson(key).catch(() => null);
+          if (!json) continue;
+          let file = safeName(key);
+          for (let i = 2; used.has(file.toLowerCase()); i++) file = `${safeName(key)} (${i})`;
+          used.add(file.toLowerCase());
+          const doc = { format: 'spellforge-card', version: 1, savedAt: new Date().toISOString(), engine: { name: 'cardconjurer' }, card: JSON.parse(json) };
+          zip.file(`${file}.sfcard`, JSON.stringify(doc));
+          n++;
+        }
+        const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+        if (target) await target(blob); // logs the export itself
+        else {
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = filename;
+          document.body.append(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+          studio.logExport({ name: filename, format: 'Card files (.zip)', count: n, bytes: blob.size, where: A.platform === 'web' ? 'phone' : 'download', path: filename });
+        }
+        toast(`Exported ${plural(n, 'card')} to ${filename}.`);
+      } catch (err) {
+        toast(`Couldn't export: ${err.message || err}`, true);
+      }
+    }
+
 
     // ---- create
     screens.create = () => {
@@ -279,7 +486,9 @@
       }
       const cards = core.sortRows(core.inSet(state.rows, s.id), 'name');
       page.append(header(s.name, { back: true, sub: [s.code ? `Set code ${s.code}` : '', plural(cards.length, 'card')].filter(Boolean).join(' · '), actions: [iconBtn('more', 'Collection actions', () => collectionMenu(s))] }));
-      const cover = coverFor(s, cards);
+      // Only a chosen cover or a description earns a header; an automatic cover is just the
+      // first card, which is already in the grid below.
+      const cover = s.cover ? coverFor(s, cards) : null;
       if (cover || s.description) {
         const hero = h('div', { class: 'sf-d-sethero' });
         if (cover) hero.append(h('img', { src: cover, alt: '' }));
@@ -291,6 +500,7 @@
           h('button', { type: 'button', class: 'sf-d-btn sf-d-btn-primary', html: `${svg('plus')}<span>New card here</span>`, onclick: () => start('blank', null, s.id) }),
           h('button', { type: 'button', class: 'sf-d-btn', html: `${svg('cards')}<span>Add cards</span>`, onclick: () => addCardsTo(s) }),
           cards.length && A.numberSet ? h('button', { type: 'button', class: 'sf-d-btn', html: `${svg('hash')}<span>Number cards</span>`, title: 'Give every card the set code, symbol and collector number, in set order', onclick: () => A.numberSet(s.id) }) : null,
+          cards.length ? h('button', { type: 'button', class: 'sf-d-btn', html: `${svg('exports')}<span>Export</span>`, title: 'Save every card in this collection as one zip of .sfcard files', onclick: () => exportZip(cards.map((r) => r.key), s.name) }) : null,
         ),
       );
       if (!cards.length) page.append(empty('No cards here yet', 'Add saved cards, or start a new card in this collection.', null));
@@ -342,11 +552,6 @@
       };
       const chev = () => h('span', { html: svg('chevron', 'sf-d-chev') });
       page.append(group('Offline and storage', row('offline', 'Offline assets', A.platform === 'web' ? 'Download frames ahead of time, see storage used' : 'Card Conjurer files on this PC', chev(), () => go('offline'))));
-      const lab = (txt) => {
-        const l = h('label', { class: 'sf-d-setrow' });
-        return l;
-      };
-      void lab;
       const tRow = (ic, label, sub, key) => {
         const sw = toggle(key, label);
         const l = h('label', { class: 'sf-d-setrow' });
@@ -388,6 +593,23 @@
       return page;
     };
 
+    // Leaving the Library ends selecting, so coming back shows the normal Library.
+    for (const k of Object.keys(screens)) {
+      if (k === 'library') continue;
+      const make = screens[k];
+      screens[k] = (...a) => {
+        if (state.lib.selecting) (state.lib.selecting = false), sel.clear();
+        return make(...a);
+      };
+    }
+
+    // Styles for these screens' own pieces (kept here so no extra file is needed).
+    if (!document.getElementById('sf-x-css')) {
+      const st = document.createElement('style');
+      st.id = 'sf-x-css';
+      st.textContent = CSS;
+      document.head.append(st);
+    }
     return screens;
   });
 })();
