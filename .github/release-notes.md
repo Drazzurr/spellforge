@@ -10,4 +10,8 @@ Windows may show "Windows protected your PC" because the app isn't code-signed: 
 
 **Updates:** the installed app (Setup) checks for new versions on launch and updates itself. The portable exe doesn't.
 
-New in this build: File › New Card from Type (Ctrl+N) gives 31 ready-made card types to start from.
+New in this build:
+- Battles and other landscape cards show the right shape in the editor (they were squashed), and the card preview is sharper on high-resolution screens.
+- Set symbols, watermarks and art picked from the app's own folders now survive moving a card between the phone and Windows apps.
+- Saving a card whose name matches a different saved card asks first (save as a copy, or replace) instead of overwriting it.
+- Collector line boxes have captions; new cards start with a printed-looking "001 U" line instead of the year and "P".

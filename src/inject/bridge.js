@@ -17,7 +17,17 @@
   // ---------------------------------------------------------------- serialisation
   // Same result as Card Conjurer's own saveCard() (decoded <img> objects dropped), in one pass.
   const dropImages = (k, v) => (k === 'image' && v && typeof v === 'object' ? undefined : v);
-  const cardJSON = () => JSON.stringify(window.card, dropImages);
+  // Card Conjurer stores a set symbol, watermark or art picked from its own folders as the
+  // full address the image loaded from (cc://app/img/..., https://drazzurr.github.io/img/...,
+  // cardconjurer.app/img/...). That address only works in the app that saved it, so a card
+  // shared between the desktop and phone apps lost its set symbol. Cards are saved, and
+  // opened, with those addresses written as /img/..., which every Spellforge app serves.
+  const OWN_ASSET = new RegExp(
+    `"(?:https?|cc)://(?:app|${location.host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|drazzurr\\.github\\.io|(?:www\\.)?cardconjurer\\.(?:app|com)|localhost(?::\\d+)?|127\\.0\\.0\\.1(?::\\d+)?)(?:/spellforge-phone)?/(img/[^"]+)"`,
+    'gi',
+  );
+  const portableAssets = (json) => (typeof json === 'string' && json.includes('/img/') ? json.replace(OWN_ASSET, '"/$1"') : json);
+  const cardJSON = () => portableAssets(JSON.stringify(window.card, dropImages));
   const serializeCard = () => JSON.parse(cardJSON());
 
   // Undo snapshots and auto-save comparisons share big strings (uploaded art is a multi-MB
@@ -73,7 +83,10 @@
   let tempEntry = null;
   const shim = window.localStorage;
   const origGet = shim.getItem.bind(shim);
-  shim.getItem = (k) => (String(k) === TEMP_KEY && tempEntry != null ? tempEntry : origGet(k));
+  shim.getItem = (k) => {
+    const v = String(k) === TEMP_KEY && tempEntry != null ? tempEntry : origGet(k);
+    return typeof v === 'string' && v[0] === '{' ? portableAssets(v) : v;
+  };
 
   // ---------------------------------------------------------------- smoother rendering
   // Card Conjurer redraws every frame layer at full size (2010x2814) each time any frame or
@@ -102,6 +115,7 @@
       inFlush = false;
       render.lastDrawAt = performance.now();
     }
+    document.dispatchEvent(new CustomEvent('spellforge:drawn'));
     return true;
   }
   function scheduleDraw() {
@@ -841,6 +855,97 @@
   }
   if (typeof window.bulkDownloadZip === 'function') window.bulkDownloadZip = bulkDownloadZip;
 
+  // ---------------------------------------------------------------- library saves
+  // A card is saved under its name. Saving used to replace whatever library card had that
+  // name without a word, so two different cards that shared a name (two new cards from the
+  // same card type, say) silently overwrote each other. Each card now remembers which
+  // library entry it came from (card.sfKey); saving over a *different* card asks first.
+  const libraryHas = (key) => {
+    try {
+      return (JSON.parse(window.localStorage.getItem('cardKeys')) || []).includes(key);
+    } catch {
+      return false;
+    }
+  };
+  function freeName(base) {
+    for (let i = 2; ; i++) if (!libraryHas(`${base} (${i})`)) return `${base} (${i})`;
+  }
+  async function saveToLibrary() {
+    let key = window.getCardName();
+    // A card saved as "Name (2)" keeps saving there while its name stays "Name".
+    const own = window.card.sfKey;
+    if (own && own !== key && own.startsWith(`${key} (`) && /\(\d+\)$/.test(own) && libraryHas(own)) key = own;
+    if (libraryHas(key) && own !== key) {
+      const copy = freeName(key);
+      const pick = await choose(`A different card called "${key}" is already in your library.`, [
+        { id: 'copy', label: `Save as "${copy}"`, primary: true },
+        { id: 'replace', label: `Replace the saved "${key}"` },
+        { id: 'cancel', label: 'Cancel' },
+      ]);
+      if (pick === 'cancel' || !pick) return null;
+      if (pick === 'copy') key = copy;
+    }
+    takeSnapshot();
+    window.card.sfKey = key;
+    window.localStorage.setItem(key, cardJSON());
+    window.loadAvailableCards?.();
+    lastSnapshot = packedCardJSON(); // the key change is not an undo step
+    toast(`Saved "${key}" to your library`);
+    document.dispatchEvent(new CustomEvent('spellforge:saved', { detail: { key } }));
+    return key;
+  }
+  /** Opens a library card and remembers it as the card's library entry. */
+  async function openFromLibrary(key) {
+    const json = window.localStorage.getItem(key);
+    if (!json) throw new Error(`"${key}" is not in your library`);
+    await loadCardObject(json);
+    window.card.sfKey = key;
+    lastSaved = packedCardJSON();
+    takeSnapshot();
+  }
+  // Card Conjurer's own "Load a saved card" list opens cards with loadCard(key).
+  if (typeof window.loadCard === 'function') {
+    const rawLoadCard = window.loadCard;
+    window.loadCard = async function loadCard(key, ...rest) {
+      const out = await rawLoadCard.call(this, key, ...rest);
+      if (key !== TEMP_KEY && window.card && libraryHas(key)) window.card.sfKey = key;
+      return out;
+    };
+  }
+
+  /** A small question with buttons. Resolves with the chosen id, or null if dismissed. */
+  function choose(text, options) {
+    return new Promise((resolve) => {
+      const el = document.createElement('div');
+      el.className = 'sf-picker sf-choose';
+      el.setAttribute('role', 'dialog');
+      const panel = document.createElement('div');
+      panel.className = 'sf-picker-panel sf-choose-panel';
+      const p = document.createElement('p');
+      p.textContent = text;
+      panel.appendChild(p);
+      const done = (v) => {
+        el.remove();
+        document.removeEventListener('keydown', onKey, true);
+        resolve(v);
+      };
+      const onKey = (e) => e.key === 'Escape' && (e.stopPropagation(), done(null));
+      for (const o of options) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `sf-choose-btn${o.primary ? ' sf-choose-primary' : ''}`;
+        b.textContent = o.label;
+        b.onclick = () => done(o.id);
+        panel.appendChild(b);
+      }
+      el.appendChild(panel);
+      el.addEventListener('click', (e) => e.target === el && done(null));
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(el);
+      panel.querySelector('.sf-choose-primary')?.focus();
+    });
+  }
+
   // ---------------------------------------------------------------- menu commands
   let currentFile = null;
   /** Saves the card as it is drawn now, through the host's save dialog or share sheet. */
@@ -853,10 +958,7 @@
   async function runCommand(name) {
     try {
       if (name === 'save') {
-        const key = window.getCardName();
-        window.localStorage.setItem(key, cardJSON());
-        window.loadAvailableCards();
-        toast(`Saved "${key}" to your library`);
+        await saveToLibrary();
       } else if (name === 'save-file' || name === 'save-file-as') {
         const res = await host.saveCardFile({ name: window.getCardName(), card: serializeCard(), path: name === 'save-file' ? currentFile : null });
         if (res?.path) {
@@ -916,6 +1018,9 @@
     version: 1,
     getCard: serializeCard,
     loadCard: loadCardObject,
+    openFromLibrary,
+    saveToLibrary,
+    choose,
     importSpec,
     whenIdle,
     exportPNG,
@@ -970,9 +1075,7 @@
     if (automation) {
       autosaveEnabled = false;
     } else if (openKey && host.libraryHas?.(openKey)) {
-      await loadCardObject(host.libraryGet(openKey)).catch(fail);
-      lastSaved = packedCardJSON();
-      takeSnapshot();
+      await openFromLibrary(openKey).catch(fail);
       autosaveEnabled = true;
     } else if (startPreset) {
       await applyPreset(startPreset).catch(fail);

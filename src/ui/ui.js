@@ -226,6 +226,27 @@
       wrap.firstChild.textContent = text;
     }
   }
+  // The collector line's boxes only had placeholders, which vanish once they hold a value
+  // (a bare "2026" and "P" said nothing about what they were). Give them captions.
+  const CAPTIONS = {
+    'info-number': 'Collector number',
+    'info-rarity': 'Rarity (C, U, R, M)',
+    'info-note': 'Note',
+    'info-set': 'Set code',
+    'info-language': 'Language',
+    'info-artist': 'Artist',
+    'info-year': 'Year',
+    'set-symbol-code': 'Set code',
+    'set-symbol-rarity': 'Rarity (c, u, r, m)',
+  };
+  for (const [id, text] of Object.entries(CAPTIONS)) {
+    const input = document.getElementById(id);
+    if (!input || input.closest('.sf-field')) continue;
+    const wrap = el('label', { class: 'sf-field' });
+    input.replaceWith(wrap);
+    wrap.append(el('span'), input);
+    wrap.firstChild.textContent = text;
+  }
   // Card Conjurer explains its localStorage limit; Spellforge's library has none.
   for (const h of panelBody.querySelectorAll('.collapsible')) if (/How are my cards saved/i.test(h.textContent)) h.parentElement.remove();
   const ccSave = [...panelBody.querySelectorAll('#creator-menu-import > .readable-background')].find((d) => d.querySelector('#load-card-options'));
@@ -291,20 +312,57 @@
   document.addEventListener('spellforge:ready', refreshTitle);
 
   // ------------------------------------------------------------------ zoom (view only)
+  // Sizes are worked out from the full card (cardCanvas), not the preview canvas: Card
+  // Conjurer's preview is a fixed portrait 1005x1407, so landscape cards (battles) came out
+  // squashed and the card was soft on high-DPI screens. The preview now always has the card's
+  // own shape and about as many pixels as the screen shows (never more than the card has).
+  // 100% zoom = half the card's full size, as before.
   let zoom = 'fit';
+  const full = () => window.cardCanvas || canvas;
+  const logical = () => ({ w: full().width / 2, h: full().height / 2 });
   function fitScale() {
     const r = stageInner.getBoundingClientRect();
-    return Math.max(0.1, Math.min((r.width - 32) / canvas.width, (r.height - 32) / canvas.height));
+    const { w, h } = logical();
+    return Math.max(0.1, Math.min((r.width - 32) / w, (r.height - 32) / h));
+  }
+  function sizePreview(cssWidth) {
+    const c = full();
+    if (!c.width || !c.height || c === canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.round(Math.min(c.width, Math.max(400, Math.ceil((cssWidth * dpr) / 50) * 50)));
+    const h = Math.round((w * c.height) / c.width);
+    if (canvas.width === w && canvas.height === h) return;
+    canvas.width = w;
+    canvas.height = h;
+    try {
+      const ctx = window.previewContext || canvas.getContext('2d');
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(c, 0, 0, w, h);
+    } catch {}
   }
   function setZoom(z) {
     zoom = z === 'fit' ? 'fit' : Math.min(4, Math.max(0.15, z));
     const s = zoom === 'fit' ? fitScale() : zoom;
-    cardWrap.style.width = `${Math.round(canvas.width * s)}px`;
+    const cssWidth = Math.round(logical().w * s);
+    cardWrap.style.width = `${cssWidth}px`;
+    sizePreview(cssWidth);
     zoomBar.querySelector('.sf-zoom-label').textContent = zoom === 'fit' ? 'Fit' : `${Math.round(s * 100)}%`;
     stageInner.classList.toggle('sf-zoomed', zoom !== 'fit');
     if (zoom !== 'fit') zoom = s;
   }
   new ResizeObserver(() => zoom === 'fit' && setZoom('fit')).observe(stageInner);
+  // A frame version can change the card's size or shape (battles are landscape, some packs
+  // add bleed margins): refit when it does.
+  let cardShape = '';
+  document.addEventListener('spellforge:drawn', () => {
+    const c = full();
+    const shape = `${c.width}x${c.height}`;
+    if (shape !== cardShape) {
+      cardShape = shape;
+      setZoom(zoom);
+    }
+  });
+  matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`).addEventListener?.('change', () => setZoom(zoom));
   setZoom('fit');
 
   // ------------------------------------------------------------------ art: touch drag, wheel and pinch zoom
@@ -457,11 +515,7 @@
       open.textContent = key;
       open.addEventListener('click', async () => {
         closeLibrary();
-        const json = localStorage.getItem(key);
-        if (json) {
-          await window.spellforge.loadCard(json);
-          document.dispatchEvent(new CustomEvent('spellforge:card-loaded'));
-        }
+        await window.spellforge.openFromLibrary(key).catch((err) => window.spellforge.toast(`Couldn't open "${key}": ${err.message || err}`, true));
       });
       const del = el('button', { type: 'button', class: 'sf-icon-btn sf-danger', 'aria-label': `Delete ${key}` }, icon('trash'));
       del.addEventListener('click', () => {

@@ -148,7 +148,7 @@
         <img alt="">
         <div class="sf-sheet-actions">
           <button data-a="share" class="sf-primary">Share…</button>
-          <button data-a="save">Save to phone</button>
+          <button data-a="save">${matchMedia('(pointer: coarse)').matches ? 'Save to phone' : 'Download'}</button>
           <button data-a="close">Close</button>
         </div></div>`;
       el.querySelector('img').src = url;
