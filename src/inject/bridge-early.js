@@ -53,11 +53,17 @@
       if (isCard(k)) {
         host.libraryRemove(k);
         cardKeySet.delete(k);
+        // On the phone, other apps on the same site share this storage. A card's name could
+        // match one of their keys, so only clear a leftover copy here if it really is a card.
+        if (looksLikeCard(real.getItem(k))) real.removeItem(k);
+        return;
       }
       real.removeItem(k);
     },
     clear() {
-      real.clear();
+      // Never wipe the whole site's storage: on the phone it is shared with other apps.
+      // Only Spellforge's library cards are cleared (into the library's trash).
+      for (const k of host.libraryKeys()) this.removeItem(k);
     },
     key(i) {
       return real.key(i);
