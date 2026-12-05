@@ -220,6 +220,8 @@ function buildMenu() {
     {
       label: 'Help',
       submenu: [
+        { label: 'Help and Tutorials', accelerator: 'F1', click: () => mainWindow?.webContents.executeJavaScript('window.SpellforgeHelp && SpellforgeHelp.openGuide()').catch(() => {}) },
+        { type: 'separator' },
         { label: 'Check for Spellforge Updates…', click: () => updater.checkNow(() => mainWindow) },
         { label: 'Open Log Folder', click: () => shell.openPath(path.join(app.getPath('userData'), 'logs')) },
         { label: `Version ${app.getVersion()}`, enabled: false },

@@ -49,6 +49,7 @@ function ownFiles(appRoot) {
     'dash-screens.js': path.join(appRoot, 'src', 'ui', 'dash-screens.js'),
     'dash.css': path.join(appRoot, 'src', 'ui', 'dash.css'),
     'home-desktop.js': path.join(appRoot, 'src', 'ui', 'home-desktop.js'),
+    'help.js': path.join(appRoot, 'src', 'ui', 'help.js'),
     'fonts/manrope.woff2': path.join(appRoot, 'src', 'ui', 'fonts', 'manrope.woff2'),
     'vendor/jszip.min.js': require.resolve('jszip/dist/jszip.min.js'),
   };
