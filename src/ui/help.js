@@ -20,14 +20,14 @@
   // Checkbox rows use label:has(...) so the whole row (text and box) shows the hint.
   const RULES = [
     // ---- editor: top bar
-    ['.sf-top .sf-home', 'Back to Home: your library, collections, templates and settings. The card you are working on stays open.', 'start'],
+    ['.sf-top .sf-home', 'Back to Home: your library, collections, templates and settings. The card you are working on is saved to your library automatically, just as it is.', 'start'],
     ['.sf-app-menu', 'App menu: File, Edit, View and Help, with keyboard shortcuts. Pressing Alt on its own opens it too.', 'shortcuts'],
     ['.sf-card-title', 'The card you are editing. Its name comes from the card\'s title text.'],
     ['.sf-top [aria-label="Undo"]', 'Undo your last change to the card (Ctrl+Z).', 'shortcuts'],
     ['.sf-top [aria-label="Redo"]', 'Redo a change you undid (Ctrl+Y).', 'shortcuts'],
-    ['.sf-top [aria-label="New"]', 'Start a new card from a card type: regular, saga, planeswalker, battle, token and more. Save the current card first if you want to keep it.', 'first-card'],
+    ['.sf-top [aria-label="New"]', 'Start a new card from a card type: regular, saga, planeswalker, battle, token and more. The card you were working on is saved to your library automatically first.', 'first-card'],
     ['.sf-top [aria-label="Library"]', 'Open the cards you have saved: search, open, rename, delete, sets and decks (Ctrl+L).', 'library'],
-    ['.sf-top [aria-label="Save"]', 'Save this card to your library (Ctrl+S). Saving again updates it. If you renamed it, Spellforge asks whether to keep both.', 'library'],
+    ['.sf-top [aria-label="Save"]', 'Save this card to your library now (Ctrl+S). Spellforge also saves it for you whenever you go Home, open or start another card, or close the app.', 'library'],
     ['.sf-top [aria-label="Export"]', 'Pictures (PNG, JPEG), Tabletop Simulator decks, print sheets, card files, templates and this help.', 'tts'],
     ['.sf-help-menu-item', 'How every part of Spellforge works, step by step.'],
     // ---- editor: sections

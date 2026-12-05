@@ -48,3 +48,23 @@ test('card edits never touch the source object', () => {
   assert.strictEqual(core.fromTemplate({ ...src }).sfKey, undefined);
   assert.strictEqual(core.addExport([], { name: 'a' }).length, 1);
 });
+
+test('autoSaveTarget never asks and never overwrites another card', () => {
+  const lib = ['Beru', 'Ashborn', 'Ashborn (2)', 'Igris'];
+  const has = (k) => lib.includes(k);
+  // New cards: their name, or the next free "Name (n)".
+  assert.deepStrictEqual(core.autoSaveTarget(null, 'Tusk', has), { key: 'Tusk' });
+  assert.deepStrictEqual(core.autoSaveTarget(null, 'Beru', has), { key: 'Beru (2)' });
+  assert.deepStrictEqual(core.autoSaveTarget(null, '', has), { key: 'Untitled card' });
+  assert.deepStrictEqual(core.autoSaveTarget(null, 'unnamed', has), { key: 'Untitled card' });
+  assert.deepStrictEqual(core.autoSaveTarget(null, '{i}Tusk{/i}', has), { key: 'Tusk' });
+  // A card whose library entry is gone saves as new.
+  assert.deepStrictEqual(core.autoSaveTarget('Gone', 'Gone', has), { key: 'Gone' });
+  // Saved cards update their own entry.
+  assert.deepStrictEqual(core.autoSaveTarget('Beru', 'Beru', has), { key: 'Beru' });
+  assert.deepStrictEqual(core.autoSaveTarget('Ashborn (2)', 'Ashborn', has), { key: 'Ashborn (2)' });
+  // Renamed: follow the name when it's free, otherwise keep the old entry.
+  assert.deepStrictEqual(core.autoSaveTarget('Beru', 'Beru, Apex Horror', has), { key: 'Beru, Apex Horror', renameFrom: 'Beru' });
+  assert.deepStrictEqual(core.autoSaveTarget('Beru', 'Igris', has), { key: 'Beru' });
+  assert.deepStrictEqual(core.autoSaveTarget('Beru', 'Beru, Apex Horror', has, { rename: false }), { key: 'Beru' });
+});

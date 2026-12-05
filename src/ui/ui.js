@@ -114,6 +114,19 @@
   }
   actions.appendChild(exportMenu);
   top.append(brand, title, actions);
+  // Phone: Home is a link to the launcher page. The card in the editor is saved to the
+  // library first (and its writes allowed to land) so it is there when Home opens.
+  const homeLink = isWeb && brand.querySelector('a.sf-home');
+  if (homeLink) {
+    homeLink.addEventListener('click', async (e) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+      e.preventDefault();
+      try {
+        await Promise.race([window.spellforge?.autoSaveToLibrary?.(), new Promise((r) => setTimeout(r, 4000))]);
+      } catch {}
+      location.href = homeLink.href;
+    });
+  }
   // Desktop: Home opens the dashboard layer over the editor (src/ui/home-desktop.js), when it is there.
   const homeBtn = !isWeb && brand.querySelector('button.sf-home');
   if (homeBtn) {
@@ -785,6 +798,7 @@
       open.append(pic, name, meta);
       open.addEventListener('click', async () => {
         closeLibrary();
+        if (r.key !== window.card?.sfKey) await window.spellforge.autoSaveToLibrary?.();
         await window.spellforge.openFromLibrary(r.key).catch((err) => window.spellforge.toast(`Couldn't open "${r.key}": ${err.message || err}`, true));
       });
       const more = el('button', { type: 'button', class: 'sf-icon-btn sf-lib-more', 'aria-label': `More for ${r.key}` }, icon('more'));

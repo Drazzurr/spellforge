@@ -52,6 +52,11 @@
   function show(route) {
     wanted = true;
     if (!dash) return;
+    // Leaving the editor saves the card in it to the library, so Home shows it as it is now.
+    if (window.__spellforgeReady && layer.hidden) {
+      const saving = sf()?.autoSaveToLibrary?.();
+      if (saving?.then) saving.then((key) => key && !layer.hidden && dash.refresh()).catch(() => {});
+    }
     layer.hidden = false;
     document.body.classList.add('sf-home-open');
     dash.refresh();
@@ -95,6 +100,10 @@
       return { name: n && n !== 'unnamed' ? n : 'Untitled card' };
     },
     saveCurrent: async () => !!(await sf().saveToLibrary()),
+    async autoSave() {
+      await editorReady();
+      return sf().autoSaveToLibrary();
+    },
     resume: hide,
     open(key, { cmd, needsThumb } = {}) {
       hide();
