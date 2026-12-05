@@ -82,6 +82,7 @@
     ['#text-editor-font-size', 'Make this text box\'s font bigger or smaller (in pixels, 0 is normal). Long rules text shrinks to fit on its own.', 'text'],
     ['label:has(>#hide-reminder-text)', 'Hide all reminder text (anything in brackets) without deleting it.', 'text'],
     ['label:has(>#italicize-reminder-text)', 'Put text in brackets in italics automatically, like real reminder text.', 'text'],
+    ['label:has(>#sf-engrave)', 'Makes the words look carved into the frame, with a shadow at the top of each letter and a light edge under it. Looks best on stone or metal frames. Mana symbols stay as they are.', 'text'],
     ['button[onclick*="addTextbox"]', 'Add an extra text box of this kind to the card.', 'text'],
     // ---- Card Conjurer: art tab
     ['input[oninput*="uploadArt"]', 'Choose a picture from this device for the card\'s art.', 'art'],
@@ -348,6 +349,7 @@
 <li>Codes: <code>{w}</code> <code>{u}</code> <code>{b}</code> <code>{r}</code> <code>{g}</code> colours, <code>{2}</code> generic, <code>{t}</code> tap, <code>{x}</code>, hybrid like <code>{wu}</code>, Phyrexian like <code>{pw}</code>.</li>
 <li><code>{i}</code>...<code>{/i}</code> italic, <code>{bold}</code>...<code>{/bold}</code> bold, <code>{flavor}</code> starts flavor text with the bar above it, <code>{-}</code> an em dash, <code>~</code> or <code>{cardname}</code> the card's name.</li>
 <li>The <b>(reminder)</b> button adds or removes reminder text for keywords (Flying, Ward, Kicker and about 50 more).</li>
+<li><b>Chiseled text</b> makes the name, type line, rules and P/T look carved into the frame, which suits stone frames.</li>
 <li>Long rules text shrinks to fit. To change it yourself, use <b>Adjust font size</b>.</li>
 <li>Open <b>Text Code / Mana Symbol Code Reference</b> at the bottom of the Text tab for every code.</li></ul>`,
     },
