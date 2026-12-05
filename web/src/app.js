@@ -433,7 +433,80 @@
     e.preventDefault();
     deferredInstall = e;
   });
+  // ---------------------------------------------------------------- new address (see move.js)
+  const Move = window.SpellforgeMove || {};
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const summary = (r) => [r.cards && plural(r.cards, 'card'), r.templates && plural(r.templates, 'template'), r.frames && plural(r.frames, 'frame')].filter(Boolean).join(', ') || 'nothing new';
+  if (Move.on) {
+    Move.on((e) => {
+      if (e.step === 'sending' || e.step === 'receiving') dash.toast('Copying your cards…');
+      else if (e.step === 'error') dash.toast(`Couldn't copy: ${e.error}. Your cards are untouched. Try the backup file instead.`, true);
+      else if (e.step === 'done') {
+        const r = e.result || {};
+        const extra = r.updated ? ` (${plural(r.updated, 'card')} updated to a newer version)` : '';
+        if (Move.isOld) dash.ask(`Copied to the new address: ${summary(r)}${extra}.`, [{ id: 'ok', label: 'OK', primary: true }], 'Your cards also stay here at this address. Use the new address from now on, and add it to your home screen.');
+        else {
+          localStorage.setItem('sf-move-dismissed', '1');
+          dash.refresh();
+          dash.ask(`Your cards are here: ${summary(r)}${extra}.`, [{ id: 'ok', label: 'OK', primary: true }], 'The old address still has its own copy. Nothing was deleted.');
+        }
+      }
+    });
+  }
+  async function backupNow() {
+    try {
+      const c = await Move.saveBackup();
+      if (c) dash.toast(`Backup saved: ${plural(c.cards, 'card')}.`);
+    } catch (err) {
+      dash.toast(`Couldn't save the backup: ${err.message || err}`, true);
+    }
+  }
+  async function restoreNow() {
+    try {
+      const r = await Move.restoreBackup();
+      if (!r) return;
+      dash.refresh();
+      dash.ask(`Restored: ${summary(r)}.`, [{ id: 'ok', label: 'OK', primary: true }], 'Cards you already had here were kept.');
+    } catch (err) {
+      dash.toast(`Couldn't restore: ${err.message || err}`, true);
+    }
+  }
+  function moveOut() {
+    if (!Move.moveToNew()) dash.ask('Your browser blocked the new tab', [{ id: 'ok', label: 'OK', primary: true }], 'Use Settings > Save a backup file here, then open the new address and use Settings > Restore a backup file.');
+  }
+  function bringIn() {
+    if (!Move.bringFromOld()) dash.ask('Your browser blocked the new tab', [{ id: 'ok', label: 'OK', primary: true }], 'Open the old address, use Settings > Save a backup file, then come back here and use Settings > Restore a backup file.');
+  }
+  function notice(html, label, action, dismissKey) {
+    const n = document.createElement('div');
+    n.className = 'sf-d-notice';
+    n.innerHTML = html;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'sf-d-btn sf-d-btn-sm';
+    b.textContent = label;
+    b.onclick = action;
+    n.append(b);
+    if (dismissKey) {
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'sf-d-icon';
+      x.setAttribute('aria-label', 'Dismiss');
+      x.innerHTML = window.SpellforgeDash.icon('close');
+      x.onclick = () => (localStorage.setItem(dismissKey, '1'), n.remove());
+      n.append(x);
+    }
+    return n;
+  }
+  function moveNotice() {
+    if (Move.isOld) return notice(`${window.SpellforgeDash.icon('phone')}<span><b>Spellforge has a new address.</b> Your cards here are safe. Tap Move to copy them there.</span>`, 'Move', moveOut, null);
+    if (Move.isNew && !localStorage.getItem('sf-move-dismissed')) return notice(`${window.SpellforgeDash.icon('phone')}<span><b>Used Spellforge at the old address?</b> Bring your cards here.</span>`, 'Bring', bringIn, 'sf-move-dismissed');
+    return null;
+  }
+
   function installNotice() {
+    const m = moveNotice();
+    if (m) return m;
     if (standalone || localStorage.getItem('sf-install-dismissed')) return null;
     const n = document.createElement('div');
     n.className = 'sf-d-notice';
@@ -504,11 +577,17 @@
     settingsRows() {
       const rows = [];
       if (!standalone) rows.push({ icon: 'phone', label: 'Install on this phone', sub: 'Opens full screen, without the address bar', action: () => (deferredInstall ? deferredInstall.prompt() : dash.ask('Add to home screen', [{ id: 'ok', label: 'OK', primary: true }], 'In Chrome, tap ⋮ then "Add to Home screen" (or "Install app").')) });
+      if (Move.isOld) rows.push({ icon: 'phone', label: 'Copy my cards to the new address', sub: Move.newUrl, action: moveOut });
+      if (Move.isNew) rows.push({ icon: 'phone', label: 'Bring cards from the old address', sub: Move.oldUrl, action: bringIn });
+      if (Move.collect) rows.push({ icon: 'storage', label: 'Save a backup file', sub: 'All your cards, templates, frames and collections in one file', action: backupNow });
+      if (Move.apply) rows.push({ icon: 'storage', label: 'Restore a backup file', sub: 'Adds cards from a backup. Cards already here are kept.', action: restoreNow });
       rows.push({ icon: 'storage', label: 'Your cards stay on this phone', sub: 'Saved cards, templates and collections are kept in this browser\'s storage. Export .sfcard files to back them up.' });
       return rows;
     },
   };
 
+  // A page opened for a move hand-off reads its #sf-... before the router resets the address.
+  Move.startFromHash?.();
   const dash = window.SpellforgeDash.mount($('#app'), adapter);
   document.body.classList.remove('loading');
   // Coming back from the editor (Back button, or the page restored from memory): fresh data.

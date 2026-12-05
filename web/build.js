@@ -30,6 +30,9 @@ fs.mkdirSync(path.join(own, 'fonts'), { recursive: true });
 for (const f of ['manrope.woff2', 'Manrope-OFL.txt']) fs.copyFileSync(path.join(root, 'src', 'ui', 'fonts', f), path.join(own, 'fonts', f));
 fs.copyFileSync(require.resolve('jszip/dist/jszip.min.js'), path.join(own, 'vendor', 'jszip.min.js'));
 fs.writeFileSync(path.join(dist, '.nojekyll'), '');
+// Where the phone app lives now and where it used to live (see move.js). Same build for both sites.
+const MOVE = { old: process.env.SF_MOVE_OLD ?? 'https://drazzurr.github.io/spellforge-phone/', new: process.env.SF_MOVE_NEW ?? '' };
+fs.writeFileSync(path.join(own, 'move-config.js'), `window.SPELLFORGE_MOVE = ${JSON.stringify(MOVE)};\n`);
 
 const files = [];
 const walk = (rel) => {
