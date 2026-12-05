@@ -82,6 +82,7 @@
     ['#text-editor-font-size', 'Make this text box\'s font bigger or smaller (in pixels, 0 is normal). Long rules text shrinks to fit on its own.', 'text'],
     ['label:has(>#hide-reminder-text)', 'Hide all reminder text (anything in brackets) without deleting it.', 'text'],
     ['label:has(>#italicize-reminder-text)', 'Put text in brackets in italics automatically, like real reminder text.', 'text'],
+    ['.sf-d-frames-import', 'Add your own frame styles: pick a frames zip (one folder per style with frame.png and pt.png) or a single frame PNG. They show up under My frames here and in the editor.', 'frames'],
     ['label:has(>#sf-engrave)', 'Makes the words look carved into the frame, with a shadow at the top of each letter and a light edge under it. Looks best on stone or metal frames. Mana symbols stay as they are.', 'text'],
     ['button[onclick*="addTextbox"]', 'Add an extra text box of this kind to the card.', 'text'],
     // ---- Card Conjurer: art tab
