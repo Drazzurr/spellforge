@@ -22,7 +22,7 @@ for (const f of ['bridge-early.js', 'bridge.js', 'bridge.css']) fs.copyFileSync(
 for (const f of ['host.js', 'host.css']) fs.copyFileSync(path.join(src, 'inject', f), path.join(own, f));
 fs.copyFileSync(path.join(root, 'src', 'presets', 'presets.json'), path.join(own, 'presets.json'));
 fs.copyFileSync(path.join(root, 'src', 'assets', 'extras.js'), path.join(own, 'extras.js'));
-for (const f of ['ui.css', 'ui.js', 'myframes.js', 'faces.js', 'tts.js', 'sets.js', 'reminders.js', 'decks.js', 'shell-head.html', 'shell-tail.html', 'theme.css', 'studio-core.js', 'studio-store.js', 'dash.js', 'dash-screens.js', 'dash.css', 'home-desktop.js', 'help.js']) {
+for (const f of ['ui.css', 'ui.js', 'myframes.js', 'faces.js', 'tts.js', 'sets.js', 'reminders.js', 'engrave.js', 'decks.js', 'shell-head.html', 'shell-tail.html', 'theme.css', 'studio-core.js', 'studio-store.js', 'dash.js', 'dash-screens.js', 'dash.css', 'home-desktop.js', 'help.js']) {
   const from = path.join(root, 'src', 'ui', f);
   if (fs.existsSync(from)) fs.copyFileSync(from, path.join(own, f));
 }

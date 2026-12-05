@@ -41,6 +41,7 @@ function ownFiles(appRoot) {
     'tts.js': path.join(appRoot, 'src', 'ui', 'tts.js'),
     'sets.js': path.join(appRoot, 'src', 'ui', 'sets.js'),
     'reminders.js': path.join(appRoot, 'src', 'ui', 'reminders.js'),
+    'engrave.js': path.join(appRoot, 'src', 'ui', 'engrave.js'),
     'decks.js': path.join(appRoot, 'src', 'ui', 'decks.js'),
     'theme.css': path.join(appRoot, 'src', 'ui', 'theme.css'),
     'studio-core.js': path.join(appRoot, 'src', 'ui', 'studio-core.js'),
