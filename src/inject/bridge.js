@@ -675,6 +675,7 @@
         b.onclick = async () => {
           el.remove();
           try {
+            await autoSaveToLibrary();
             await applyPreset(p.id);
             toast(`${p.name} ready. Change the text, frame and art in the tabs below.`);
           } catch (err) {
@@ -800,16 +801,24 @@
   setInterval(() => (window.requestIdleCallback ? requestIdleCallback(autosaveNow, { timeout: 3000 }) : autosaveNow()), 10000);
   // Leaving the page (closing the window, reloading): save the very latest state.
   window.addEventListener('pagehide', () => {
+    autoSaveToLibrary({ quick: true });
     if (host.autosaveSync && autosaveEnabled && !automation && !restoring) {
       try {
         const packed = packedCardJSON();
         if (packed !== lastSaved) host.autosaveSync(cardJSON());
       } catch {}
     } else autosaveNow();
+    host.persistPending?.(); // phone: keep writes the closing page can't finish
   });
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && autosaveNow());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'hidden') return;
+    autoSaveToLibrary({ quick: true });
+    autosaveNow();
+    host.persistPending?.();
+  });
 
   /** Reopens the card you were last working on (auto-saved), so closing the app never loses work. */
+  let recoveredUnsaved = false;
   async function offerRecovery() {
     let rec = null;
     try {
@@ -829,6 +838,8 @@
         }
         lastSaved = packedCardJSON();
         takeSnapshot();
+        const t = window.card?.text || {};
+        recoveredUnsaved = key && libraryHas(key) ? cardJSON() !== window.localStorage.getItem(key) : ['title', 'rules', 'flavor'].some((k) => String(t[k]?.text || '').trim());
         toast(rec.afterCrash ? `Recovered your unsaved card${rec.name ? ` "${rec.name}"` : ''}.` : `Picked up where you left off${rec.name ? `: ${rec.name}` : ''}.`);
       } catch (err) {
         toast(`Couldn't reopen your last card: ${err.message || err}`, true);
@@ -989,6 +1000,72 @@
     toast(renameFrom ? `Renamed "${renameFrom}" to "${key}" and saved` : `Saved "${key}" to your library`);
     document.dispatchEvent(new CustomEvent('spellforge:saved', { detail: { key } }));
     return key;
+  }
+  /**
+   * Auto-save: the card in the editor goes into the library, as it is, whenever you leave it
+   * (Home, opening or starting another card, closing or backgrounding the app). It never asks:
+   * a card already in the library is updated (and follows a name change when that name is
+   * free), a card that was never saved gets its name, or "Name (2)" when another card has it.
+   * Cards nobody changed since they were opened or started are left alone, so an untouched
+   * new card never turns into a library entry. quick = no preview picture (leaving the page).
+   */
+  function autoSaveTarget(own, name) {
+    name = String(name || '').trim();
+    if (!name || name === 'unnamed') name = 'Untitled card';
+    if (own && libraryHas(own)) {
+      if (own === name) return { key: own };
+      if (own.startsWith(`${name} (`) && /\(\d+\)$/.test(own)) return { key: own };
+      if (!libraryHas(name)) return { key: name, renameFrom: own };
+      return { key: own }; // another card has the new name: keep updating this one
+    }
+    return { key: libraryHas(name) ? freeName(name) : name };
+  }
+  let autoSaving = null;
+  function needsAutoSave() {
+    if (restoring || automation || !autosaveEnabled || !window.card) return false;
+    return hasUnsavedWork();
+  }
+  function autoSaveToLibrary({ quick = false } = {}) {
+    if (autoSaving && !quick) return autoSaving;
+    let out = null;
+    try {
+      if (!needsAutoSave()) return Promise.resolve(null);
+      if (!quick) flushDraw();
+      const { key, renameFrom } = autoSaveTarget(window.card.sfKey, window.getCardName?.());
+      window.card.sfKey = key;
+      window.localStorage.setItem(key, cardJSON());
+      if (renameFrom) {
+        window.localStorage.removeItem(renameFrom);
+        try {
+          if (window.SpellforgeStudio?.renameFavorite) window.SpellforgeStudio.renameFavorite(renameFrom, key);
+          else {
+            const favs = JSON.parse(window.localStorage.getItem('sf-favorites') || '[]');
+            const i = Array.isArray(favs) ? favs.indexOf(renameFrom) : -1;
+            if (i >= 0) (favs[i] = key), window.localStorage.setItem('sf-favorites', JSON.stringify(favs));
+          }
+        } catch {}
+      }
+      lastSnapshot = packedCardJSON(); // the key change is not an undo step
+      autosaveNow();
+      markPristine();
+      out = key;
+    } catch (err) {
+      console.error('spellforge: auto-save to library failed', err);
+      return Promise.resolve(null);
+    }
+    if (quick) return Promise.resolve(out);
+    window.loadAvailableCards?.();
+    autoSaving = (async () => {
+      try {
+        await saveThumb(out);
+        await host.flush?.();
+        document.dispatchEvent(new CustomEvent('spellforge:saved', { detail: { key: out, auto: true } }));
+      } finally {
+        autoSaving = null;
+      }
+      return out;
+    })();
+    return autoSaving;
   }
   /** A small JPEG of the card as drawn now, for the library gallery. */
   async function thumbnail(width = 300) {
@@ -1190,6 +1267,7 @@
    * so the frame matches the card's colours and type.
    */
   async function importScryfall(faces, { preset = 'creature', frame = 'M15Regular-1' } = {}) {
+    await autoSaveToLibrary();
     const p = await applyPreset(preset);
     const sel = document.querySelector('#autoFrame');
     if (p.autoFrame && p.autoFrame !== 'false' && frame && sel && [...sel.options].some((o) => o.value === frame)) {
@@ -1389,6 +1467,7 @@
       } else if (name === 'open-file') {
         const res = await host.openCardFile();
         if (res?.card) {
+          await autoSaveToLibrary();
           currentFile = res.path;
           await loadCardObject(res.card);
           toast(`Opened ${res.path}`);
@@ -1453,6 +1532,7 @@
     openFromLibrary,
     saveToLibrary,
     hasUnsavedWork,
+    autoSaveToLibrary,
     newBlankCard,
     useTemplate,
     saveAsTemplate,
@@ -1572,7 +1652,9 @@
     } else {
       started = false;
       await offerRecovery();
-      markPristine();
+      // A recovered card that isn't in the library is still unsaved work (auto-save keeps it).
+      if (recoveredUnsaved) pristine = null;
+      else markPristine();
       if (params.has('new')) openPresetPicker().catch(fail);
     }
     if (started) autosaveEnabled = true;

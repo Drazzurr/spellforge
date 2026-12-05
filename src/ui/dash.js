@@ -466,7 +466,16 @@
 
     // ---------------------------------------------------------------- actions
     async function confirmReplace() {
-      // Starting or opening a card replaces the one in the editor: keep unsaved work safe.
+      // Starting or opening a card replaces the one in the editor. Whatever is in it is saved
+      // to the library first, as it is, without asking.
+      if (A.autoSave) {
+        try {
+          await A.autoSave();
+          return true;
+        } catch (err) {
+          toast(`Couldn't save the open card: ${err.message || err}`, true);
+        }
+      }
       let rec = null;
       try {
         rec = await A.unsaved?.();

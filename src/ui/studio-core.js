@@ -55,6 +55,24 @@
     for (let i = 2; ; i++) if (!has(`${b} (${i})`)) return `${b} (${i})`;
   }
 
+  /**
+   * Where auto-save puts a card: { key, renameFrom }. A card already in the library keeps its
+   * entry (and follows a name change when the new name is free, if rename is on); a new card
+   * gets its name, or "Name (2)" when another card has it. Never asks, never overwrites
+   * a different card.
+   */
+  function autoSaveTarget(own, name, has, { rename = true } = {}) {
+    name = String(name || '').replace(/\{[^}]*\}/g, '').trim();
+    if (!name || name === 'unnamed') name = 'Untitled card';
+    if (own && has(own)) {
+      if (own === name || !rename) return { key: own };
+      if (own.startsWith(`${name} (`) && /\(\d+\)$/.test(own)) return { key: own };
+      if (!has(name)) return { key: name, renameFrom: own };
+      return { key: own };
+    }
+    return { key: has(name) ? freeName(name, has) : name };
+  }
+
   const ms = (v) => (typeof v === 'number' ? v : Date.parse(v || '') || 0);
   const byName = (a, b) => a.key.localeCompare(b.key, undefined, { numeric: true, sensitivity: 'base' });
 
@@ -174,5 +192,5 @@
   }
   const isCardObject = (c) => !!c && typeof c === 'object' && Array.isArray(c.frames) && typeof c.text === 'object';
 
-  return { cardMeta, colorGroup, mainType, freeName, sortRows, filterRows, searchAll, stats, inSet, addExport, fmtBytes, ago, renameCard, withSet, fromTemplate, isCardObject, COLOR_NAMES, RARITY_NAMES, TYPES };
+  return { cardMeta, colorGroup, mainType, freeName, autoSaveTarget, sortRows, filterRows, searchAll, stats, inSet, addExport, fmtBytes, ago, renameCard, withSet, fromTemplate, isCardObject, COLOR_NAMES, RARITY_NAMES, TYPES };
 });

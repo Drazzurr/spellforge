@@ -123,6 +123,7 @@
   const setOf = (json) => /"sfSet":\{"id":"([^"\\]{1,80})"/.exec(String(json))?.[1] || null;
 
   async function list() {
+    await autoSave().catch((err) => console.warn('[spellforge] auto-save', err));
     const [cards, thumbs] = await Promise.all([
       tx(['cards'], 'readonly', (t) => t.objectStore('cards').getAll()),
       tx(['state'], 'readonly', (t) => t.objectStore('state').getAll(IDBKeyRange.bound('thumb:', 'thumb:\uffff'))),
@@ -184,6 +185,61 @@
       if ((saved || []).some((c) => c.json === rec.json)) return null;
     }
     return { name: rec.name || '' };
+  }
+
+  /**
+   * Saves the editor's last auto-saved card to the library, as it is, if the library doesn't
+   * have it yet (the editor normally does this itself on its way out; this catches the times
+   * the phone closed it before its writes landed). Returns the library key, or null.
+   */
+  let autoSaving = null;
+  /** Library writes the editor couldn't finish as it closed (kept in localStorage by its host). */
+  async function replayJournal() {
+    let ops = null;
+    try {
+      ops = JSON.parse(localStorage.getItem('sf-pending-writes') || 'null');
+    } catch {}
+    if (!Array.isArray(ops)) return;
+    for (const o of ops) {
+      try {
+        if (o.t === 'set' && typeof o.json === 'string') {
+          const old = await tx(['cards'], 'readonly', (t) => t.objectStore('cards').get(o.key));
+          if (!old || (old.savedAt || 0) <= o.at) await putJson(o.key, o.json, { touch: true });
+        } else if (o.t === 'rm') {
+          const old = await tx(['cards'], 'readonly', (t) => t.objectStore('cards').get(o.key));
+          if (old && (old.savedAt || 0) <= o.at) await remove(o.key);
+        } else if (o.t === 'state' && o.value?.key) {
+          const old = await tx(['state'], 'readonly', (t) => t.objectStore('state').get(o.value.key));
+          if (!old || (old.savedAt || 0) <= (o.value.savedAt || 0)) await tx(['state'], 'readwrite', (t) => t.objectStore('state').put(o.value));
+        }
+      } catch (err) {
+        console.warn('[spellforge] replay', err);
+      }
+    }
+    localStorage.removeItem('sf-pending-writes');
+  }
+  function autoSave() {
+    return (autoSaving ||= (async () => {
+      try {
+        await replayJournal();
+        const rec = await tx(['state'], 'readonly', (t) => t.objectStore('state').get('autosave')).catch(() => null);
+        if (!rec || !rec.json || !(await unsaved())) return null;
+        const card = JSON.parse(rec.json);
+        const keys = new Set(await tx(['cards'], 'readonly', (t) => t.objectStore('cards').getAllKeys()));
+        const own = card.sfKey && keys.has(card.sfKey) ? card.sfKey : null;
+        const t = card.text || {};
+        // A card that was never saved and has nothing written on it isn't worth keeping.
+        if (!own && !['title', 'rules', 'flavor'].some((k) => String(t[k]?.text || '').trim())) return null;
+        const { key } = core.autoSaveTarget(own, t.title?.text, (k) => keys.has(k), { rename: false });
+        card.sfKey = key;
+        const json = JSON.stringify(card);
+        await putJson(key, json, { touch: true });
+        await tx(['state'], 'readwrite', (st) => st.objectStore('state').put({ ...rec, json }));
+        return key;
+      } finally {
+        autoSaving = null;
+      }
+    })());
   }
 
   // ---------------------------------------------------------------- files
@@ -477,6 +533,7 @@
     remove,
     copyThumb,
     unsaved,
+    autoSave,
     resume: () => goEditor(''),
     open: (key, { cmd, needsThumb } = {}) => goEditor(qs({ open: key, thumb: !!needsThumb, cmd })),
     start: ({ kind, id, set }) => goEditor(qs({ blank: kind === 'blank', preset: kind === 'preset' && id, template: kind === 'template' && id, frame: kind === 'frame' && id, set })),

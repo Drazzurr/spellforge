@@ -44,16 +44,69 @@
   let queue = Promise.resolve();
   const enqueue = (fn) => (queue = queue.then(fn).catch((err) => console.error('[spellforge] storage error', err)));
 
+  // Leaving the page (Home, Back, swiping the app away) can stop IndexedDB writes that have
+  // not landed yet. Writes still waiting are kept in a small journal in localStorage (which
+  // is written at once), and replayed the next time the launcher or editor opens.
+  const JOURNAL = 'sf-pending-writes';
+  let realLS = null;
+  try {
+    realLS = window.localStorage;
+  } catch {}
+  const pending = new Set();
+  let journalWritten = false;
+  function track(op, write) {
+    pending.add(op);
+    return enqueue(async () => {
+      await write();
+      pending.delete(op);
+      if (!pending.size && journalWritten) {
+        journalWritten = false;
+        try {
+          realLS.removeItem(JOURNAL);
+        } catch {}
+      }
+    });
+  }
+  /** Writes every library change that hasn't landed yet into the journal, synchronously. */
+  function persistPending() {
+    if (!pending.size || !realLS) return;
+    const ops = [...pending];
+    for (const list of [ops, ops.filter((o) => o.t !== 'state')]) {
+      try {
+        realLS.setItem(JOURNAL, JSON.stringify(list));
+        journalWritten = true;
+        return;
+      } catch {} // too big for localStorage: try again without the auto-save copy
+    }
+  }
+
   // ------------------------------------------------------------------ library (sync view over a snapshot)
   const lib = new Map(window.__sfLibrary || []);
   const created = new Map();
+  // Writes the last page couldn't finish (see JOURNAL): the launcher normally replays them
+  // first; if the editor opened straight away, they are applied here.
+  function replayJournal() {
+    let ops = null;
+    try {
+      ops = JSON.parse(realLS.getItem(JOURNAL) || 'null');
+    } catch {}
+    if (!Array.isArray(ops)) return;
+    for (const o of ops) {
+      if (o.t === 'set' && typeof o.json === 'string') librarySet(o.key, o.json);
+      else if (o.t === 'rm') libraryRemove(o.key);
+      else if (o.t === 'state' && o.value?.key) statePut(o.value);
+    }
+    try {
+      realLS.removeItem(JOURNAL);
+    } catch {}
+  }
 
   function librarySet(key, json) {
     const prev = lib.get(key);
     if (prev === json) return;
     lib.set(key, json);
     const now = Date.now();
-    enqueue(() =>
+    track({ t: 'set', key, json, at: now }, () =>
       tx(['cards', 'history'], 'readwrite', (t) => {
         const cards = t.objectStore('cards');
         const r = cards.get(key);
@@ -84,7 +137,7 @@
     const json = lib.get(key);
     if (json == null) return;
     lib.delete(key);
-    enqueue(() =>
+    track({ t: 'rm', key, json, at: Date.now() }, () =>
       tx(['cards', 'trash'], 'readwrite', (t) => {
         t.objectStore('trash').add({ key, json, deletedAt: Date.now() });
         t.objectStore('cards').delete(key);
@@ -97,7 +150,8 @@
     return tx(['state'], 'readonly', (t) => reqP(t.objectStore('state').get(key))).then((p) => p);
   }
   function statePut(value) {
-    return enqueue(() => tx(['state'], 'readwrite', (t) => t.objectStore('state').put(value)));
+    for (const o of pending) if (o.t === 'state' && o.value.key === value.key) pending.delete(o); // only the newest counts
+    return track({ t: 'state', value }, () => tx(['state'], 'readwrite', (t) => t.objectStore('state').put(value)));
   }
   function stateDelete(key) {
     return enqueue(() => tx(['state'], 'readwrite', (t) => t.objectStore('state').delete(key)));
@@ -178,6 +232,8 @@
     });
   }
 
+  replayJournal();
+
   // ------------------------------------------------------------------ host API
   let commandHandler = null;
   window.spellforgeHost = {
@@ -232,6 +288,10 @@
     onCommand(cb) {
       commandHandler = cb;
     },
+    /** Resolves once every queued library and auto-save write has landed. */
+    flush: () => queue,
+    /** Leaving the page: keeps writes that haven't landed yet (replayed next time). */
+    persistPending,
     info: async () => ({ platform: 'web', base: BASE }),
   };
   let initialCardJson = null;
