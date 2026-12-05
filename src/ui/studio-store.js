@@ -183,6 +183,12 @@
     await tstore('readwrite', (s) => s.put(t));
     emit('templates');
   }
+  /** Stores a template exactly as given (Sync uses this to bring one from another device). */
+  async function putTemplateRecord(t) {
+    if (!t || !t.id) return;
+    await tstore('readwrite', (s) => s.put(t));
+    emit('templates');
+  }
   async function removeTemplate(id) {
     await tstore('readwrite', (s) => s.delete(id));
     emit('templates');
@@ -194,6 +200,6 @@
     prefs, setPref, applyPrefs,
     sets, putSet, removeSet, newSetId, adoptSets,
     metaIndex, saveMetaIndex,
-    listTemplates, getTemplate, saveTemplate, renameTemplate, removeTemplate,
+    listTemplates, getTemplate, saveTemplate, renameTemplate, removeTemplate, putTemplateRecord,
   };
 })();

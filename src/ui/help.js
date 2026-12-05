@@ -82,6 +82,18 @@
     ['#text-editor-font-size', 'Make this text box\'s font bigger or smaller (in pixels, 0 is normal). Long rules text shrinks to fit on its own.', 'text'],
     ['label:has(>#hide-reminder-text)', 'Hide all reminder text (anything in brackets) without deleting it.', 'text'],
     ['label:has(>#italicize-reminder-text)', 'Put text in brackets in italics automatically, like real reminder text.', 'text'],
+    // ---- Settings > Sync
+    ['.sf-sync-row', 'Sync keeps your cards, collections, decks, templates and frame styles the same on your phone and PC, through a private repository in your own GitHub account. Off until you connect it.', 'sync'],
+    ['.sf-sync-gh-new', 'Opens GitHub with a new private repository called spellforge-sync ready to create. Only needed once, on your first device.', 'sync'],
+    ['.sf-sync-gh-key', 'Opens GitHub to make a key for this device. Pick "Only select repositories" and spellforge-sync; the rest is filled in. Copy the key it shows.', 'sync'],
+    ['.sf-sync-key', 'Paste the key from GitHub here. It stays on this device and can only reach the repository you gave it.', 'sync'],
+    ['.sf-sync-repo', 'The private repository that holds your synced cards. Must be the same on every device.', 'sync'],
+    ['.sf-sync-device', 'A name for this device. When a card changed on both devices, the older version is kept as a copy named after the device, like "Bolt (Phone copy)".', 'sync'],
+    ['.sf-sync-connect', 'Checks the key and repository (it must be private), then syncs for the first time.', 'sync'],
+    ['.sf-sync-now', 'Sync right now: send this device\'s changes and bring in the other device\'s.', 'sync'],
+    ['label:has(>.sf-sync-auto)', 'Sync by itself when Spellforge opens, when you come back to Home, and every few minutes while Home is open. Never while you are editing a card.', 'sync'],
+    ['.sf-sync-rename', 'Change the name this device uses for copies made when a card changed on both devices.', 'sync'],
+    ['.sf-sync-off', 'Stop syncing on this device and remove its key. Your cards stay here and in the repository; other devices keep syncing.', 'sync'],
     ['.sf-d-frames-import', 'Add your own frame styles: pick a frames zip (one folder per style with frame.png and pt.png) or a single frame PNG. They show up under My frames here and in the editor.', 'frames'],
     ['label:has(>#sf-engrave)', 'Makes the words look carved into the frame, with a shadow at the top of each letter and a light edge under it. Looks best on stone or metal frames. Mana symbols stay as they are.', 'text'],
     ['button[onclick*="addTextbox"]', 'Add an extra text box of this kind to the card.', 'text'],
@@ -318,7 +330,8 @@
     sets: ['Collections group cards into a set: one set code, symbol and collector numbers. Decks from deck lists show here too.', 'sets'],
     set: ['This collection\'s cards. Number cards gives them the set code, symbol and numbers in set order.', 'sets'],
     exports: ['Pictures, card files, decks and print sheets you made recently.', 'library'],
-    settings: ['Display options, offline files, and Help and tutorials.', 'start'],
+    settings: ['Sync, display options, offline files, and Help and tutorials.', 'start'],
+    sync: ['Keep your cards the same on your phone and PC through a private repository in your own GitHub account. Off until you connect it on a device.', 'sync'],
     offline: ['Card Conjurer\'s frames, symbols and fonts. Once they are on this device, cards draw without a connection.', 'offline'],
     help: ['Guides for every part of Spellforge. Tips also appear when you rest the mouse on a control, or press and hold it on a phone.', 'start'],
   };
@@ -444,6 +457,20 @@
 <li><b>Phone</b>: anything you have opened once works offline. In <b>Settings > Offline assets</b>, download a pack ahead of time so all its frames are ready.</li>
 <li>Install the phone app from <b>Settings > Install on this phone</b> (or the browser menu, "Add to Home screen") for full screen.</li>
 <li>Importing real cards, card art by name and deck lists need a connection.</li></ul>`,
+    },
+    {
+      id: 'sync', title: 'Sync between phone and PC', sum: 'The same cards on every device you connect',
+      body: `<p>Sync is optional and off until you connect it. It keeps your cards, collections, decks, templates, My frames styles and favourites the same on your devices, using a <b>private repository in your own GitHub account</b>. Only you can see it, and nobody else's Spellforge is affected.</p>
+<ol><li>Open <b>Settings > Sync between devices</b>.</li>
+<li>Once, on your first device: press <b>Open GitHub</b> and then <b>Create repository</b> (it is already named spellforge-sync and set to Private).</li>
+<li>Press <b>Make a key</b>. Under <b>Repository access</b> pick <b>Only select repositories</b> and choose spellforge-sync, then <b>Generate token</b> and copy it.</li>
+<li>Paste the key in Spellforge and press <b>Connect and sync</b>.</li>
+<li>On your other device, open the same screen and do steps 3 and 4 again with a new key (skip the repository step).</li></ol>
+<ul><li>Sync runs when Spellforge opens, when you come back to Home and every few minutes while Home is open, or press <b>Sync now</b>. It never runs under a card you are editing.</li>
+<li>Changed on both devices: the newer one keeps its name and the other is kept as a copy, like "Bolt (Phone copy)".</li>
+<li>Deleted on one device: it moves to the trash on the other. If it was edited there meanwhile, the edit wins.</li>
+<li>Every sync is a commit in the repository, so older versions are in its history on GitHub.</li>
+<li>Keys last a year. When one runs out, Sync says so: make a new key and connect again.</li></ul>`,
     },
     {
       id: 'shortcuts', title: 'Shortcuts and handy tricks', sum: 'Keyboard shortcuts and time savers',

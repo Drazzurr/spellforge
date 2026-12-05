@@ -77,7 +77,7 @@
     ['sets', 'Sets', 'sets'],
     ['settings', 'Settings', 'settings'],
   ];
-  const PARENT = { set: 'sets', templates: 'create', frames: 'home', favorites: 'home', exports: 'home', offline: 'settings', help: 'settings', decks: 'sets' };
+  const PARENT = { set: 'sets', templates: 'create', frames: 'home', favorites: 'home', exports: 'home', offline: 'settings', help: 'settings', sync: 'settings', decks: 'sets' };
 
   const registry = [];
   function mount(root, A) {

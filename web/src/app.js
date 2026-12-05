@@ -242,6 +242,27 @@
     })());
   }
 
+  /** Sync wrote a newer version of a card: the editor's resume copy follows, so it can't put the old one back. */
+  async function syncWrote(key, json) {
+    const rec = await tx(['state'], 'readonly', (t) => t.objectStore('state').get('autosave')).catch(() => null);
+    if (!rec || !rec.json) return;
+    let own = null;
+    try {
+      own = JSON.parse(rec.json).sfKey || null;
+    } catch {}
+    if (own === key) await tx(['state'], 'readwrite', (t) => t.objectStore('state').put({ ...rec, json }));
+  }
+  /** Sync is deleting a card (deleted on another device): forget it as the editor's resume card too. */
+  async function syncRemoving(key) {
+    const rec = await tx(['state'], 'readonly', (t) => t.objectStore('state').get('autosave')).catch(() => null);
+    if (!rec || !rec.json) return;
+    let own = null;
+    try {
+      own = JSON.parse(rec.json).sfKey || null;
+    } catch {}
+    if (own === key) await tx(['state'], 'readwrite', (t) => t.objectStore('state').delete('autosave'));
+  }
+
   // ---------------------------------------------------------------- files
   function pickFiles() {
     return new Promise((resolve) => {
@@ -534,6 +555,8 @@
     copyThumb,
     unsaved,
     autoSave,
+    syncWrote,
+    syncRemoving,
     resume: () => goEditor(''),
     open: (key, { cmd, needsThumb } = {}) => goEditor(qs({ open: key, thumb: !!needsThumb, cmd })),
     start: ({ kind, id, set }) => goEditor(qs({ blank: kind === 'blank', preset: kind === 'preset' && id, template: kind === 'template' && id, frame: kind === 'frame' && id, set })),

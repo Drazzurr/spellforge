@@ -61,6 +61,7 @@
     document.body.classList.add('sf-home-open');
     dash.refresh();
     if (route) dash.show(route);
+    window.dispatchEvent(new CustomEvent('spellforge:home-shown'));
   }
 
   const adapter = {
@@ -202,6 +203,8 @@
   async function mount() {
     await loadJs('dash.js');
     await loadJs('dash-screens.js');
+    // Settings > Sync (optional; does nothing until a key is entered on this PC)
+    await loadJs('sync-core.js').then(() => loadJs('sync.js')).catch((err) => console.warn('[spellforge] sync', err));
     window.SpellforgeHelp?.attachDash(); // Settings > Help and tutorials (help.js is already on the page)
     document.body.append(layer);
     dash = window.SpellforgeDash.mount(layer, adapter);
@@ -221,6 +224,23 @@
     if (e.key === 'Escape' && !layer.hidden && !layer.querySelector('.sf-d-overlay')) hide();
   });
   document.addEventListener('spellforge:library-changed', () => !layer.hidden && dash?.refresh());
+  // Sync brought in a newer version of the card that is open in the editor, or deleted it on
+  // another device: show the new version (or a fresh card) so going back can't undo it.
+  let openCardDeleted = false;
+  adapter.syncRemoving = (key) => {
+    if (window.card?.sfKey === key) openCardDeleted = true;
+  };
+  document.addEventListener('spellforge:sync-applied', (e) => {
+    if (!window.__spellforgeReady) return;
+    const key = window.card?.sfKey;
+    const { pulled = [] } = e.detail || {};
+    const blank = openCardDeleted;
+    openCardDeleted = false;
+    run(async () => {
+      if (blank) await sf().newBlankCard();
+      else if (key && pulled.includes(key)) await sf().openFromLibrary(key, { makeThumb: false });
+    });
+  });
   window.spellforgeHome = { show, hide, isOpen: () => !layer.hidden };
   mount().catch((err) => console.error('[spellforge] home', err));
 })();
