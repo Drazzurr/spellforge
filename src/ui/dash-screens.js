@@ -381,8 +381,8 @@
           for (const p of favPresets) g.append(presetTile(p, () => start('preset', p.id), { star: true }));
           favBox.append(g);
         }
-        mineBox.append(sectionHead('My frames'));
-        if (!mine.length) mineBox.append(h('p', { class: 'sf-d-muted sf-d-pad', text: 'Custom frame styles you import (Frame tab in the editor > My frames) appear here.' }));
+        mineBox.append(sectionHead('My frames', importFramesBtn()));
+        if (!mine.length) mineBox.append(h('p', { class: 'sf-d-muted sf-d-pad', text: 'No frames of your own yet. Tap Import and pick a frames zip (or a frame PNG). You can also import from the Frame tab in the editor.' }));
         else {
           const g = h('div', { class: 'sf-d-tplgrid' });
           for (const s of mine) g.append(myFrameTile(s));
@@ -403,6 +403,43 @@
       });
       return page;
     };
+    // ---- import your own frame styles (myframes.js does the work; load it if this page lacks it)
+    let framesLib = null;
+    function loadFrameImporter() {
+      if (window.SpellforgeFrameImport) return Promise.resolve(window.SpellforgeFrameImport);
+      framesLib ||= new Promise((resolve, reject) => {
+        const sc = document.createElement('script');
+        sc.src = `${A.platform === 'web' ? '' : '/'}__spellforge/myframes.js`;
+        sc.onload = () => (window.SpellforgeFrameImport ? resolve(window.SpellforgeFrameImport) : reject(new Error('frame importer missing')));
+        sc.onerror = () => ((framesLib = null), reject(new Error('could not load the frame importer')));
+        document.head.append(sc);
+      });
+      return framesLib;
+    }
+    function importFramesBtn() {
+      const input = h('input', { type: 'file', accept: '.zip,.png,image/png,application/zip', multiple: true, hidden: true });
+      const btn = h('label', { class: 'sf-d-link sf-d-frames-import', role: 'button', tabindex: '0', title: 'Add your own frame styles from a frames zip or PNG' });
+      btn.append(input, h('span', { text: 'Import' }));
+      btn.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), input.click()));
+      input.addEventListener('change', async () => {
+        const files = [...input.files];
+        input.value = '';
+        if (!files.length) return;
+        try {
+          toast('Importing frames…');
+          const [lib] = await Promise.all([loadFrameImporter(), files.some((f) => /\.zip$/i.test(f.name)) ? loadZip() : null]);
+          const added = await lib.importFiles(files);
+          if (!added.length) return;
+          const warn = added.flatMap((a) => a.warnings.map((w) => `${a.style.name}: ${w}`));
+          if (warn.length) toast(`Imported, but ${warn.join('; ')}.`, true);
+          else toast(added.length === 1 ? `Added "${added[0].style.name}" to My frames.` : `Added ${added.length} frame styles to My frames.`);
+          render();
+        } catch (err) {
+          toast(`Couldn't import: ${err.message || err}`, true);
+        }
+      });
+      return btn;
+    }
     async function myFrames() {
       try {
         const d = await new Promise((resolve, reject) => {

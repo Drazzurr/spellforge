@@ -14,7 +14,7 @@
  * "Automatically update frame" removes the mark and goes back to normal frames.
  */
 (() => {
-  if (typeof window.card === 'undefined' || !document.querySelector('#frame-picker')) return;
+  if (window.SpellforgeFrameImport) return;
 
   const W = 2010;
   const H = 2814;
@@ -196,6 +196,10 @@
     }
     return added;
   }
+
+  // Importing also works outside the editor (the Frame library screen loads this file for it).
+  window.SpellforgeFrameImport = { importFiles, listStyles, deleteStyle };
+  if (typeof window.card === 'undefined' || !document.querySelector('#frame-picker')) return;
 
   // ------------------------------------------------------------------ applying a style
   const wantsPT = () => !!(window.card.text?.pt?.text || '').replace(/\{[^}]*\}/g, '').trim();
