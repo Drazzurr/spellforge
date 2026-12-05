@@ -193,6 +193,7 @@
   async function mount() {
     await loadJs('dash.js');
     await loadJs('dash-screens.js');
+    window.SpellforgeHelp?.attachDash(); // Settings > Help and tutorials (help.js is already on the page)
     document.body.append(layer);
     dash = window.SpellforgeDash.mount(layer, adapter);
     // Back to the card that is open in the editor.
