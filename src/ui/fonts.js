@@ -448,10 +448,11 @@
   const changed = () => document.dispatchEvent(new CustomEvent('spellforge:studio-changed', { detail: { what: 'fonts' } }));
 
   function mount() {
+    // Right under the text box picker (pick a box, then its font), in view without scrolling.
     const anchor =
-      document.querySelector('.sf-engrave') ||
-      document.querySelector('#italicize-reminder-text')?.closest('.readable-background') ||
-      document.querySelector('#text-editor')?.closest('.readable-background');
+      document.querySelector('#text-options')?.closest('.readable-background') ||
+      document.querySelector('#text-editor')?.closest('.readable-background') ||
+      document.querySelector('.sf-engrave');
     if (!anchor) return false;
     anchor.after(panel);
     renderPanel();
