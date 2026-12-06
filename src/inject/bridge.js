@@ -16,7 +16,6 @@
 
   // ---------------------------------------------------------------- serialisation
   // Same result as Card Conjurer's own saveCard() (decoded <img> objects dropped), in one pass.
-  const dropImages = (k, v) => (k === 'image' && v && typeof v === 'object' ? undefined : v);
   // Card Conjurer stores a set symbol, watermark or art picked from its own folders as the
   // full address the image loaded from (cc://app/img/..., https://drazzurr.github.io/img/...,
   // cardconjurer.app/img/...). That address only works in the app that saved it, so a card
@@ -27,7 +26,17 @@
     'gi',
   );
   const portableAssets = (json) => (typeof json === 'string' && json.includes('/img/') ? json.replace(OWN_ASSET, '"/$1"') : json);
-  const cardJSON = () => portableAssets(JSON.stringify(window.card, dropImages));
+  // Per value, so a multi-MB uploaded picture is never scanned for asset addresses.
+  const portableValue = (k, v) => {
+    if (k === 'image' && v && typeof v === 'object') return undefined;
+    if (typeof v === 'string' && v.length < 4096 && v.includes('/img/')) {
+      const q = JSON.stringify(v);
+      const p = portableAssets(q);
+      if (p !== q) return JSON.parse(p);
+    }
+    return v;
+  };
+  const cardJSON = () => JSON.stringify(window.card, portableValue);
   const serializeCard = () => JSON.parse(cardJSON());
 
   // Undo snapshots and auto-save comparisons share big strings (uploaded art is a multi-MB
@@ -100,30 +109,62 @@
   let drawRaf = 0;
   let drawTimer = 0;
   let inFlush = false;
+  // When a redraw is slow (a big card on a phone can take most of a second), drawing once per
+  // screen refresh is not enough: every tap, keystroke and frame image that finished loading
+  // got its own full redraw, and those ran one after another long after the tapping stopped.
+  // So a slow card waits for the burst to end (and for the images it is loading) and is then
+  // drawn once, with everything in it. Never longer than about a second after the first ask.
+  let firstAskAt = 0;
+  let lastAskAt = 0;
+  let drawCost = 0; // how long recent redraws took, ms
+  const loading = () => render.scripts > 0 || (window.__spellforgePendingImages ? window.__spellforgePendingImages() > 0 : false);
+  function drawDue() {
+    const now = performance.now();
+    if (now - firstAskAt >= Math.min(1000, 250 + drawCost)) return true;
+    if (loading()) return false;
+    if (drawCost > 60 && now - lastAskAt < Math.min(200, drawCost / 2)) return false;
+    return true;
+  }
   /** Runs a pending redraw now. Returns true if there was one. */
   function flushDraw() {
+    cancelAnimationFrame(drawRaf);
+    clearTimeout(drawTimer);
+    drawRaf = drawTimer = 0;
     if (!render.framesPending && !render.cardPending) return false;
     const frames = render.framesPending;
     render.framesPending = render.cardPending = false;
-    cancelAnimationFrame(drawRaf);
-    clearTimeout(drawTimer);
+    firstAskAt = 0;
     inFlush = true;
+    const t = performance.now();
     try {
       if (frames) rawDrawFrames(); // ends by drawing the card
       else rawDrawCard();
     } finally {
       inFlush = false;
+      const ms = performance.now() - t;
+      drawCost = drawCost ? drawCost * 0.5 + ms * 0.5 : ms;
       render.lastDrawAt = performance.now();
       document.dispatchEvent(new CustomEvent('spellforge:drawn'));
     }
     return true;
   }
-  function scheduleDraw() {
-    render.lastDrawAt = performance.now();
-    if (drawRaf) return;
-    drawRaf = requestAnimationFrame(() => ((drawRaf = 0), flushDraw()));
+  function drawTick() {
+    cancelAnimationFrame(drawRaf);
     clearTimeout(drawTimer);
-    drawTimer = setTimeout(() => ((drawRaf = (cancelAnimationFrame(drawRaf), 0)), flushDraw()), 50); // hidden windows get no animation frames
+    drawRaf = drawTimer = 0;
+    if (!render.framesPending && !render.cardPending) return;
+    if (drawDue()) flushDraw();
+    else armDraw();
+  }
+  function armDraw() {
+    drawRaf = requestAnimationFrame(drawTick);
+    drawTimer = setTimeout(drawTick, 50); // hidden windows get no animation frames
+  }
+  function scheduleDraw() {
+    const now = performance.now();
+    render.lastDrawAt = lastAskAt = now;
+    if (!firstAskAt) firstAskAt = now;
+    if (!drawRaf && !drawTimer) armDraw();
   }
   if (typeof rawDrawFrames === 'function' && typeof rawDrawCard === 'function') {
     window.drawFrames = function drawFrames() {
@@ -142,6 +183,52 @@
       c[m] = (...a) => (flushDraw(), f(...a));
     }
   }
+
+  // ---------------------------------------------------------------- big art, drawn fast
+  // Card Conjurer draws the art straight from the uploaded picture on every redraw. A phone
+  // photo (4000x5000 or more) is then shrunk from full size each time, which took about half a
+  // second per change on a phone, so quick taps after an upload piled up and ran late. The
+  // shrunk picture is kept instead, at the nearest step of a half-octave ladder at or above
+  // the size it is drawn at, so redraws (and zooming within a step) reuse it. Drawing never
+  // goes above the picture's own size, so a card exported from it is as sharp as before.
+  const artCache = { img: null, src: '', step: 0, canvas: null };
+  function artFor(img, dw, dh) {
+    const nw = img.naturalWidth || img.width;
+    const nh = img.naturalHeight || img.height;
+    if (!img.complete || !nw || !nh || !(dw > 0) || !(dh > 0)) return img;
+    const need = Math.max(dw / nw, dh / nh);
+    if (nw * nh < 2e6 || need > 0.7) return img; // small picture or barely shrunk: nothing to gain
+    const step = Math.min(1, 2 ** (Math.ceil(Math.log2(need) * 2) / 2));
+    if (step >= 1) return img;
+    if (artCache.img === img && artCache.src === img.src && artCache.step === step) return artCache.canvas;
+    const c = artCache.canvas && artCache.img === img ? artCache.canvas : document.createElement('canvas');
+    c.width = Math.max(1, Math.round(nw * step));
+    c.height = Math.max(1, Math.round(nh * step));
+    const x = c.getContext('2d');
+    x.imageSmoothingEnabled = true;
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(img, 0, 0, c.width, c.height);
+    Object.assign(artCache, { img, src: img.src, step, canvas: c });
+    return c;
+  }
+  /** drawImage(img, dx, dy, dw, dh) that swaps the uploaded art for its cached, shrunk copy. */
+  function fastArtDraw(ctx) {
+    if (!ctx || ctx.sfFastArt) return;
+    const raw = ctx.drawImage;
+    ctx.drawImage = function drawImage(img, ...rest) {
+      if (rest.length === 4 && img && img === window.art) {
+        try {
+          return raw.call(this, artFor(img, Math.abs(rest[2]), Math.abs(rest[3])), ...rest);
+        } catch {}
+      }
+      return raw.call(this, img, ...rest);
+    };
+    ctx.sfFastArt = true;
+  }
+  try {
+    fastArtDraw(window.cardCanvas?.getContext('2d'));
+    fastArtDraw(window.previewContext);
+  } catch {}
 
   // ---------------------------------------------------------------- live art dragging
   // Moving or pinching the art redraws the whole full-size card (art, every frame layer,
@@ -441,10 +528,31 @@
       return rawSetAutoFrame.apply(this, args);
     };
   }
+  const frameSig = (frames) => JSON.stringify(frames, (k, v) => (k === 'image' ? undefined : v));
+  /** True when auto-frame would rebuild exactly the layers the card already has. */
+  function autoFrameUnchanged([frameType, colors, manaCost, typeLine, power], keep) {
+    try {
+      const c = window.card;
+      if (typeof window.getFrameTypeConfig !== 'function' || typeof window.buildAutoFrames !== 'function') return false;
+      if (c.text?.pt && String(typeLine).includes('Vehicle') && !String(c.text.pt.text).includes('fff')) return false;
+      const config = window.getFrameTypeConfig(frameType);
+      if (!config || typeof config.filterFrames !== 'function') return false;
+      const preserved = c.frames.filter(config.filterFrames);
+      const built = window.buildAutoFrames(frameType, colors, manaCost, typeLine, power, c.text?.mana2 ? c.text.mana2.text : '');
+      if (!Array.isArray(built) || !built.length) return false;
+      const want = [...keep.filter((f) => !preserved.includes(f)), ...preserved, ...built];
+      return frameSig(want) === frameSig(c.frames);
+    } catch {
+      return false;
+    }
+  }
   if (typeof window.autoFrameUnified === 'function') {
     const rawUnified = window.autoFrameUnified;
     window.autoFrameUnified = async function autoFrameUnified(...args) {
       const keep = (window.card.frames || []).filter(isKeptLayer);
+      // Auto-frame runs after every text edit and used to reload every layer (and redraw the
+      // whole card several times) even when the frame it picks is the one already on the card.
+      if (autoFrameUnchanged(args, keep)) return;
       await rawUnified.apply(this, args);
       const missing = keep.filter((f) => !window.card.frames.includes(f));
       if (!missing.length) return;
@@ -799,7 +907,17 @@
     lastSaved = packed;
     host.autosave(cardJSON());
   }
-  setInterval(() => (window.requestIdleCallback ? requestIdleCallback(autosaveNow, { timeout: 3000 }) : autosaveNow()), 10000);
+  // Writing a card with big pictures in it takes a moment, so it waits for a pause in your
+  // taps and typing instead of landing in the middle of them.
+  let lastInputAt = 0;
+  ['pointerdown', 'keydown', 'input', 'wheel'].forEach((ev) => document.addEventListener(ev, () => (lastInputAt = performance.now()), { capture: true, passive: true }));
+  function autosaveWhenQuiet() {
+    const wait = 2500 - (performance.now() - lastInputAt);
+    if (wait > 0) return void setTimeout(autosaveWhenQuiet, wait);
+    if (window.requestIdleCallback) requestIdleCallback(autosaveNow, { timeout: 3000 });
+    else autosaveNow();
+  }
+  setInterval(autosaveWhenQuiet, 10000);
   // Leaving the page (closing the window, reloading): save the very latest state.
   window.addEventListener('pagehide', () => {
     autoSaveToLibrary({ quick: true });
