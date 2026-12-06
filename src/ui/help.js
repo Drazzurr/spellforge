@@ -83,7 +83,7 @@
     ['label:has(>#hide-reminder-text)', 'Hide all reminder text (anything in brackets) without deleting it.', 'text'],
     ['label:has(>#italicize-reminder-text)', 'Put text in brackets in italics automatically, like real reminder text.', 'text'],
     // ---- Settings > Sync
-    ['.sf-sync-row', 'Sync keeps your cards, collections, decks, templates and frame styles the same on your phone and PC, through a private repository in your own GitHub account. Off until you connect it.', 'sync'],
+    ['.sf-sync-row', 'Sync keeps your cards, collections, decks, templates, frame styles and fonts the same on your phone and PC, through a private repository in your own GitHub account. Off until you connect it.', 'sync'],
     ['.sf-sync-gh-new', 'Opens GitHub with a new private repository called spellforge-sync ready to create. Only needed once, on your first device.', 'sync'],
     ['.sf-sync-gh-key', 'Opens GitHub to make a key for this device. Pick "Only select repositories" and spellforge-sync; the rest is filled in. Copy the key it shows.', 'sync'],
     ['.sf-sync-key', 'Paste the key from GitHub here. It stays on this device and can only reach the repository you gave it.', 'sync'],
@@ -95,6 +95,10 @@
     ['.sf-sync-rename', 'Change the name this device uses for copies made when a card changed on both devices.', 'sync'],
     ['.sf-sync-off', 'Stop syncing on this device and remove its key. Your cards stay here and in the repository; other devices keep syncing.', 'sync'],
     ['.sf-d-frames-import', 'Add your own frame styles: pick a frames zip (one folder per style with frame.png and pt.png) or a single frame PNG. They show up under My frames here and in the editor.', 'frames'],
+    ['.sf-fonts-import', 'Add your own font: pick .ttf, .otf, .woff or .woff2 files, or a zip with them. It stays on this device (Sync copies it to your other devices) and shows in the font lists here.', 'text'],
+    ['.sf-fonts-select', 'The font for the text box chosen above. "Frame\'s own font" goes back to the frame\'s normal font. {i} and {bold} still switch to the italic and bold styles of your font.', 'text'],
+    ['.sf-fonts-whole', 'Use one of your fonts on every text box at once: bold for the name and P/T, medium for the type line, regular for the rules. Or put every box back to the frame\'s fonts.', 'text'],
+    ['.sf-fonts-list', 'Fonts you imported on this device. The x removes one; cards using it fall back to the frame\'s font until you import it again.', 'text'],
     ['label:has(>#sf-engrave)', 'Makes the words look carved into the frame, with a shadow at the top of each letter and a light edge under it. Looks best on stone or metal frames. Mana symbols stay as they are.', 'text'],
     ['button[onclick*="addTextbox"]', 'Add an extra text box of this kind to the card.', 'text'],
     // ---- Card Conjurer: art tab
@@ -358,12 +362,13 @@
 <p>Undo and Redo in the top bar step through your changes. Starting a new card does not save the old one, so save first.</p>`,
     },
     {
-      id: 'text', title: 'Text, symbols and reminder text', sum: 'Mana symbols, italics, flavor text and font size',
+      id: 'text', title: 'Text, symbols and reminder text', sum: 'Mana symbols, italics, flavor text, fonts and font size',
       body: `<ul><li>Pick a box under <b>Select a text area</b>, then type. The buttons under the text box insert mana and tap symbols at the cursor.</li>
 <li>Codes: <code>{w}</code> <code>{u}</code> <code>{b}</code> <code>{r}</code> <code>{g}</code> colours, <code>{2}</code> generic, <code>{t}</code> tap, <code>{x}</code>, hybrid like <code>{wu}</code>, Phyrexian like <code>{pw}</code>.</li>
 <li><code>{i}</code>...<code>{/i}</code> italic, <code>{bold}</code>...<code>{/bold}</code> bold, <code>{flavor}</code> starts flavor text with the bar above it, <code>{-}</code> an em dash, <code>~</code> or <code>{cardname}</code> the card's name.</li>
 <li>The <b>(reminder)</b> button adds or removes reminder text for keywords (Flying, Ward, Kicker and about 50 more).</li>
 <li><b>Chiseled text</b> makes the name, type line, rules and P/T look carved into the frame, which suits stone frames.</li>
+<li><b>Your own fonts:</b> under <b>Font for this text box</b>, press <b>Import font</b> and pick font files (or a zip of them). Then pick a font for the chosen box, or use <b>Whole card...</b> to set every box at once. Imported fonts stay on this device and go to your other devices with Sync.</li>
 <li>Long rules text shrinks to fit. To change it yourself, use <b>Adjust font size</b>.</li>
 <li>Open <b>Text Code / Mana Symbol Code Reference</b> at the bottom of the Text tab for every code.</li></ul>`,
     },
@@ -460,7 +465,7 @@
     },
     {
       id: 'sync', title: 'Sync between phone and PC', sum: 'The same cards on every device you connect',
-      body: `<p>Sync is optional and off until you connect it. It keeps your cards, collections, decks, templates, My frames styles and favourites the same on your devices, using a <b>private repository in your own GitHub account</b>. Only you can see it, and nobody else's Spellforge is affected.</p>
+      body: `<p>Sync is optional and off until you connect it. It keeps your cards, collections, decks, templates, My frames styles, imported fonts and favourites the same on your devices, using a <b>private repository in your own GitHub account</b>. Only you can see it, and nobody else's Spellforge is affected.</p>
 <ol><li>Open <b>Settings > Sync between devices</b>.</li>
 <li>Once, on your first device: press <b>Open GitHub</b> and then <b>Create repository</b> (it is already named spellforge-sync and set to Private).</li>
 <li>Press <b>Make a key</b>. Under <b>Repository access</b> pick <b>Only select repositories</b> and choose spellforge-sync, then <b>Generate token</b> and copy it.</li>

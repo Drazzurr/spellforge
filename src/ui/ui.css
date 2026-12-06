@@ -476,6 +476,28 @@ body.sf-titlebar .sf-top .sf-menu { -webkit-app-region: no-drag; app-region: no-
 .sf-myframes-del:hover { color: var(--danger); border-color: var(--danger); }
 .sf-panel .sf-myframes-import span { display: inline; }
 
+/* ------------------------------------------------------------------ My fonts (Text tab) */
+.sf-fonts-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.sf-fonts-head h5.input-description { margin-bottom: 0; }
+.sf-fonts-import { cursor: pointer; height: var(--ctl-h); padding: 0 14px; white-space: nowrap; }
+.sf-panel .sf-fonts-import span { display: inline; }
+.sf-fonts select.input { width: 100%; }
+.sf-fonts-row { margin-top: 8px; }
+.sf-fonts-missing { color: var(--warn, #e0a84a); font-size: 12.5px; margin: 8px 0 0; }
+.sf-fonts-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.sf-fonts-item {
+  display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 8px; align-items: center;
+  padding: 6px 8px; background: var(--card-2); border: 1px solid var(--line-2); border-radius: var(--radius-sm);
+}
+.sf-fonts-item span { font-size: 17px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-fonts-item small { grid-row: 2; color: var(--faint); font-size: 11.5px; }
+.sf-fonts-del {
+  grid-row: 1 / 3; grid-column: 2; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 0;
+  border: 1px solid var(--line-2); background: var(--card-2); color: var(--muted); cursor: pointer;
+}
+.sf-fonts-del::before { width: 16px; height: 16px; }
+.sf-fonts-del:hover { color: var(--danger); border-color: var(--danger); }
+
 /* ------------------------------------------------------------------ Two-sided cards */
 .sf-faces-head h5.input-description { margin-bottom: 4px; }
 .sf-faces-make { margin-top: 8px; height: var(--ctl-h); padding: 0 16px; }
