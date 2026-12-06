@@ -1,12 +1,12 @@
 /*
  * Spellforge Sync (optional, off until you connect it): keeps your cards, collections, decks,
- * templates, My frames styles and favourites the same on your phone and PC, through a private
+ * templates, My frames styles, imported fonts and favourites the same on your phone and PC, through a private
  * GitHub repository in your own account. Each device connects with its own key.
  *
  * Nothing here runs until a key is entered on this device, so other people's copies of
  * Spellforge never change. It only reads and writes Spellforge's own storage (the card library,
- * sf-sets, sf-decks, sf-favorites, sf-favorite-frames, and the spellforge-studio and
- * spellforge-frames databases) plus its own settings (sf-sync, sf-sync-state).
+ * sf-sets, sf-decks, sf-favorites, sf-favorite-frames, and the spellforge-studio,
+ * spellforge-frames and spellforge-fonts databases) plus its own settings (sf-sync, sf-sync-state).
  *
  * Loaded on the Home screen of both apps (phone: index.html; PC: home-desktop.js) and plugs
  * into the dashboard as Settings > Sync. The merge itself is in sync-core.js.
@@ -168,6 +168,26 @@
         t.onabort = () => reject(t.error);
       });
     };
+    // My fonts (IndexedDB 'spellforge-fonts', the same database fonts.js uses).
+    let fontDbP = null;
+    const fontsDb = () =>
+      (fontDbP ||= new Promise((resolve, reject) => {
+        const r = indexedDB.open('spellforge-fonts', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('fonts', { keyPath: 'id' });
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      }));
+    const fontStore = async (mode, fn) => {
+      const d = await fontsDb();
+      return new Promise((resolve, reject) => {
+        const t = d.transaction('fonts', mode);
+        const req = fn(t.objectStore('fonts'));
+        t.oncomplete = () => resolve(req?.result);
+        t.onerror = () => reject(t.error);
+        t.onabort = () => reject(t.error);
+      });
+    };
+    const fontsChanged = () => document.dispatchEvent(new CustomEvent('spellforge:studio-changed', { detail: { what: 'fonts' } }));
     const framesChanged = () => document.dispatchEvent(new CustomEvent('spellforge:studio-changed', { detail: { what: 'frames' } }));
 
     const favKind = (kind, get, set) => ({
@@ -201,6 +221,12 @@
         all: async () => (await fstore('readonly', (s) => s.getAll()).catch(() => [])) || [],
         put: async (x) => (await fstore('readwrite', (s) => s.put(x)), framesChanged()),
         del: async (id) => (await fstore('readwrite', (s) => s.delete(id)), framesChanged()),
+      }),
+      font: listKind('font', {
+        all: async () => (await fontStore('readonly', (s) => s.getAll()).catch(() => [])) || [],
+        put: async (x) => (await fontStore('readwrite', (s) => s.put(x)), fontsChanged()),
+        del: async (id) => (await fontStore('readwrite', (s) => s.delete(id)), fontsChanged()),
+        rename: false,
       }),
       fav: favKind('fav', () => studio.favorites(), (id, on) => studio.setFavorite(id, on)),
       ffav: favKind('ffav', () => studio.frameFavorites(), (id, on) => studio.setFrameFavorite(id, on)),
@@ -414,7 +440,7 @@
         h(
           'div',
           { class: 'sf-sync-card' },
-          h('p', { text: 'Sync keeps your cards, collections, decks, templates, My frames styles and favourites the same on every device you connect.' }),
+          h('p', { text: 'Sync keeps your cards, collections, decks, templates, My frames styles, imported fonts and favourites the same on every device you connect.' }),
           h('p', { class: 'sf-d-muted', text: 'It uses a private repository in your own GitHub account, so only you can see it. It only changes this device and that repository: anyone else using Spellforge is not affected unless they set up Sync with their own account.' }),
         ),
       );
