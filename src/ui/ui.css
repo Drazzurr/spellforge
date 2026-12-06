@@ -482,21 +482,26 @@ body.sf-titlebar .sf-top .sf-menu { -webkit-app-region: no-drag; app-region: no-
 .sf-fonts-import { cursor: pointer; height: var(--ctl-h); padding: 0 14px; white-space: nowrap; }
 .sf-panel .sf-fonts-import span { display: inline; }
 .sf-fonts select.input { width: 100%; }
-.sf-fonts-row { margin-top: 8px; }
+.sf-fonts-field { display: grid; grid-template-columns: 72px 1fr; align-items: center; gap: 8px; margin-bottom: 8px; }
+.sf-fonts-field > span { color: var(--muted); font-size: 13px; }
+.sf-fonts-row { margin-top: 0; }
 .sf-fonts-missing { color: var(--warn, #e0a84a); font-size: 12.5px; margin: 8px 0 0; }
-.sf-fonts-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.sf-fonts-manage { margin-top: 10px; }
+.sf-fonts-manage > summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 6px 0; }
+.sf-fonts-manage > summary:hover { color: var(--fg); }
+.sf-fonts-note { color: var(--faint); font-size: 12px; margin: 2px 0 8px; }
+.sf-fonts-list { display: flex; flex-direction: column; gap: 6px; }
 .sf-fonts-item {
   display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 8px; align-items: center;
   padding: 6px 8px; background: var(--card-2); border: 1px solid var(--line-2); border-radius: var(--radius-sm);
 }
 .sf-fonts-item span { font-size: 17px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sf-fonts-item small { grid-row: 2; color: var(--faint); font-size: 11.5px; }
-.sf-fonts-del {
-  grid-row: 1 / 3; grid-column: 2; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 0;
-  border: 1px solid var(--line-2); background: var(--card-2); color: var(--muted); cursor: pointer;
+.sf-fonts-del.sf-fonts-del {
+  grid-row: 1 / 3; grid-column: 2; height: 30px; padding: 0 12px; border-radius: var(--radius-sm);
+  border: 1px solid var(--line-2); background: transparent; color: var(--muted); cursor: pointer; font: 500 12px var(--font);
 }
-.sf-fonts-del::before { width: 16px; height: 16px; }
-.sf-fonts-del:hover { color: var(--danger); border-color: var(--danger); }
+.sf-fonts-del.sf-fonts-del:hover { color: var(--danger); border-color: var(--danger); }
 
 /* ------------------------------------------------------------------ Two-sided cards */
 .sf-faces-head h5.input-description { margin-bottom: 4px; }

@@ -203,6 +203,10 @@
       touched.set(id, fam);
     }
     for (const fam of touched.values()) await putFamily(fam);
+    // Ask the browser to keep this app's storage for good, so it never clears imported fonts to free space.
+    try {
+      await navigator.storage?.persist?.();
+    } catch {}
     await register();
     changed();
     return [...touched.values()];
@@ -298,6 +302,15 @@
 
   // ------------------------------------------------------------------ per-card choice
   const selectedKey = () => Object.keys(window.card?.text || {})[window.selectedTextIndex] ?? null;
+  /** Boxes a font can go on (everything but the mana cost, which is symbols only). */
+  const fontBoxes = () => Object.entries(window.card?.text || {}).filter(([, t]) => t && typeof t === 'object' && !t.manaCost);
+  /** The box the font list works on: the selected one, or the name when the mana cost is selected. */
+  const targetKey = () => {
+    const boxes = fontBoxes();
+    const k = selectedKey();
+    if (boxes.some(([b]) => b === k)) return k;
+    return (boxes.find(([b]) => b === 'title') || boxes[0] || [null])[0];
+  };
   function setFont(keys, pickFor) {
     if (!window.card) return;
     const map = { ...(window.card.sfFonts || {}) };
@@ -336,18 +349,33 @@
   panel.className = 'readable-background padding margin-bottom sf-fonts';
   panel.innerHTML = `
     <div class="sf-fonts-head">
-      <h5 class="input-description">Font for this text box</h5>
+      <h5 class="input-description">Fonts</h5>
       <label class="sf-btn sf-fonts-import"><input type="file" ${coarse ? '' : 'accept=".ttf,.otf,.woff,.woff2,.zip,font/ttf,font/otf,font/woff,font/woff2,application/zip"'} multiple hidden><span>Import font</span></label>
     </div>
-    <select class="input sf-fonts-select" aria-label="Font for the selected text box"></select>
+    <label class="sf-fonts-field"><span>Text box</span><select class="input sf-fonts-box" aria-label="Text box to set the font for"></select></label>
+    <label class="sf-fonts-field"><span>Font</span><select class="input sf-fonts-select" aria-label="Font for that text box"></select></label>
     <div class="sf-fonts-row">
       <select class="input sf-fonts-whole" aria-label="Use one font family on the whole card"></select>
     </div>
     <p class="sf-fonts-missing" hidden></p>
-    <div class="sf-fonts-list" role="list"></div>`;
+    <details class="sf-fonts-manage">
+      <summary>Your fonts</summary>
+      <p class="sf-fonts-note">These are saved in Spellforge, ready for any card. Pick one in the list above to use it. Deleting one here removes it from the app.</p>
+      <div class="sf-fonts-list" role="list"></div>
+    </details>`;
   const sel = panel.querySelector('.sf-fonts-select');
+  const boxSel = panel.querySelector('.sf-fonts-box');
+  boxSel.addEventListener('change', () => {
+    const i = Object.keys(window.card?.text || {}).indexOf(boxSel.value);
+    // Select the same box in Card Conjurer's list, so typing goes there too.
+    if (i >= 0) document.querySelector('#text-options')?.children[i]?.click();
+    lastSig = '';
+    renderPanel();
+  });
   const whole = panel.querySelector('.sf-fonts-whole');
   const listEl = panel.querySelector('.sf-fonts-list');
+  const manage = panel.querySelector('.sf-fonts-manage');
+  const manageTitle = manage.querySelector('summary');
   const missingEl = panel.querySelector('.sf-fonts-missing');
   const fileInput = panel.querySelector('input[type=file]');
 
@@ -366,7 +394,7 @@
     }
   });
   sel.addEventListener('change', () => {
-    const key = selectedKey();
+    const key = boxSel.value || targetKey();
     if (key == null) return;
     const c = choices.find((x) => x.f === sel.value);
     setFont([key], () => c || null);
@@ -395,7 +423,7 @@
   }
   let lastSig = '';
   function renderPanel() {
-    const key = selectedKey();
+    const key = targetKey();
     const map = window.card?.sfFonts || {};
     const cur = key != null ? map[key] : null;
     const box = key != null ? window.card?.text?.[key] : null;
@@ -403,12 +431,16 @@
     const sig = JSON.stringify([key, !!box?.manaCost, map, choices.map((c) => c.f), families.map((f) => f.id + f.faces.length)]);
     if (sig === lastSig) return;
     lastSig = sig;
+    boxSel.innerHTML = '';
+    for (const [k, t] of fontBoxes()) boxSel.append(option(k, t.name || k));
+    boxSel.value = key ?? '';
+    boxSel.disabled = !boxSel.options.length;
     sel.innerHTML = '';
     sel.append(option('', "Frame's own font"));
     for (const c of choices) sel.append(option(c.f, c.n));
     if (cur && !choices.some((c) => c.f === cur.f)) sel.append(option(cur.f, `${cur.n || cur.f} (not on this device)`));
     sel.value = cur ? cur.f : '';
-    sel.disabled = !box || !!box.manaCost;
+    sel.disabled = !box;
 
     whole.innerHTML = '';
     whole.append(option('', 'Whole card...'));
@@ -420,6 +452,9 @@
     missingEl.hidden = !missing.length;
     missingEl.textContent = missing.length ? `This card uses ${missing.join(', ')}, which isn't on this device yet. Import it here (or turn on Sync) to see it.` : '';
 
+    manage.hidden = !families.length;
+    manageTitle.textContent = `Your fonts (${families.length}) - saved in the app`;
+    const onCard = new Set(Object.values(map).map((p) => p.f));
     listEl.innerHTML = '';
     for (const f of families) {
       const item = document.createElement('div');
@@ -429,14 +464,16 @@
       label.textContent = f.name;
       label.style.fontFamily = familyName(f, f.faces.find((x) => !x.italic && x.weight === 400) || f.faces[0]);
       const meta = document.createElement('small');
-      meta.textContent = f.faces.map((x) => faceLabel(x.weight, x.italic)).join(', ');
+      const used = f.faces.some((x) => onCard.has(familyName(f, x)));
+      meta.textContent = f.faces.map((x) => faceLabel(x.weight, x.italic)).join(', ') + (used ? ' \u00b7 used on this card' : '');
       const del = document.createElement('button');
       del.type = 'button';
-      del.className = 'sf-fonts-del sf-x';
-      del.title = 'Remove';
-      del.setAttribute('aria-label', `Remove ${f.name} from my fonts`);
+      del.className = 'sf-fonts-del';
+      del.textContent = 'Delete';
+      del.title = 'Delete this font from Spellforge (you would need to import it again)';
+      del.setAttribute('aria-label', `Delete ${f.name} from Spellforge`);
       del.onclick = async () => {
-        if (!window.confirm(`Remove the font "${f.name}" from this device? Cards using it show the frame's font until you import it again.`)) return;
+        if (!window.confirm(`Delete the font "${f.name}" from Spellforge on this device?\n\nYou would have to import it again to use it. To just stop using it on this card, pick "Frame's own font" in the font list instead.`)) return;
         await deleteFamily(f.id);
         await register();
         changed();
