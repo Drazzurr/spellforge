@@ -300,6 +300,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 /* One soft shadow (a single drop-shadow is far cheaper to repaint than two while dragging art). */
 .sf-card { position: relative; filter: drop-shadow(0 18px 32px #0009); transition: opacity .18s ease-out; }
 .sf-card.sf-card-loading { opacity: 0; }
+.sf-card.sf-has-ph { opacity: 1; }
+.sf-card.sf-has-ph canvas#previewCanvas { visibility: hidden; }
+.sf-card-ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; border-radius: 3.6% / 2.6%; pointer-events: none; }
 .sf-card.sf-card-loading::after { content: ""; position: absolute; inset: 0; border-radius: 3.6% / 2.6%; background: linear-gradient(100deg, #ffffff06 30%, #ffffff12 50%, #ffffff06 70%) 0 0 / 300% 100%; animation: sf-shimmer 1.2s linear infinite; }
 .sf-card canvas#previewCanvas { display: block; width: 100% !important; height: auto !important; max-width: none !important; border-radius: 3.6% / 2.6%; cursor: grab; background: transparent; }
 .sf-card canvas#previewCanvas:active { cursor: grabbing; }

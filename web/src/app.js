@@ -558,7 +558,15 @@
     syncWrote,
     syncRemoving,
     resume: () => goEditor(''),
-    open: (key, { cmd, needsThumb } = {}) => goEditor(qs({ open: key, thumb: !!needsThumb, cmd })),
+    open: async (key, { cmd, needsThumb } = {}) => {
+      // The editor shows the card's library picture while it draws the real card.
+      try {
+        const row = await Promise.race([tx(['state'], 'readonly', (t) => t.objectStore('state').get(`thumb:${key}`)), new Promise((r) => setTimeout(r, 150))]);
+        if (row?.dataUrl) sessionStorage.setItem('sf-open-thumb', JSON.stringify({ key, dataUrl: row.dataUrl }));
+        else sessionStorage.removeItem('sf-open-thumb');
+      } catch {}
+      return goEditor(qs({ open: key, thumb: !!needsThumb, cmd }));
+    },
     start: ({ kind, id, set }) => goEditor(qs({ blank: kind === 'blank', preset: kind === 'preset' && id, template: kind === 'template' && id, frame: kind === 'frame' && id, set })),
     editor: (cmd) => goEditor(qs({ cmd })),
     numberSet: (id) => goEditor(qs({ numberSet: id })),
