@@ -972,6 +972,24 @@
   const reveal = () => cardWrap.classList.remove('sf-card-loading');
   setTimeout(reveal, 2500);
   document.addEventListener('spellforge:ready', reveal, { once: true });
+  // Opening a library card on the phone: show its library picture straight away, until the
+  // card itself has been drawn.
+  try {
+    const openKey = new URLSearchParams(location.search).get('open');
+    const ph = openKey && JSON.parse(sessionStorage.getItem('sf-open-thumb') || 'null');
+    sessionStorage.removeItem('sf-open-thumb');
+    if (ph && ph.key === openKey && /^data:image\//.test(ph.dataUrl || '')) {
+      const img = el('img', { class: 'sf-card-ph', alt: '', src: ph.dataUrl });
+      cardWrap.appendChild(img);
+      cardWrap.classList.add('sf-has-ph');
+      const drop = () => {
+        cardWrap.classList.remove('sf-has-ph');
+        img.remove();
+      };
+      document.addEventListener('spellforge:ready', () => (window.spellforge?.whenIdle ? window.spellforge.whenIdle({ timeoutMs: 3000, quietMs: 80 }).then(drop, drop) : drop()), { once: true });
+      setTimeout(drop, 30000);
+    }
+  } catch {}
   const settle = () => (window.spellforge?.whenIdle ? window.spellforge.whenIdle({ timeoutMs: 2500, quietMs: 120 }).then(reveal, reveal) : reveal());
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', settle, { once: true });
   else setTimeout(settle, 0);

@@ -103,7 +103,7 @@
   // layers a dozen or more times in a row. Here those redraws are merged into one per
   // screen refresh. Anything that reads the finished card (export, getImageData, a direct
   // drawCard call) first runs a pending redraw, so results are identical.
-  const render = { lastDrawAt: performance.now(), framesPending: false, cardPending: false, textPending: false, scripts: 0, textMs: 80 };
+  const render = { lastDrawAt: performance.now(), framesPending: false, cardPending: false, textOnlyPending: false, textPending: false, scripts: 0, textMs: 80 };
   const rawDrawFrames = window.drawFrames;
   const rawDrawCard = window.drawCard;
   let drawRaf = 0;
@@ -125,20 +125,67 @@
     if (drawCost > 60 && now - lastAskAt < Math.min(200, drawCost / 2)) return false;
     return true;
   }
+  // What Card Conjurer's drawFrames() draws from: every layer's settings and whether its
+  // pictures have loaded. Card Conjurer redraws all layers (each a full-size masked
+  // composite, seconds on a phone for a 12-layer legendary frame) after many changes that
+  // leave them as they were, such as opening a card or its text settling.
+  let lastFramesSig = null;
+  const imgState = (im) => (im ? `${im.src}#${im.complete ? im.naturalWidth : 'loading'}` : '-');
+  function framesSig() {
+    try {
+      const c = window.card;
+      const fc = window.frameCanvas;
+      if (!c || !fc || window.drawTextBetweenFrames) return null;
+      const parts = [fc.width, fc.height, c.width, c.height, c.marginX, c.marginY, imgState(window.black)];
+      for (const f of c.frames || []) {
+        parts.push(
+          JSON.stringify(f, (k, v) => (k === 'image' || (k === 'masks' && Array.isArray(v)) ? undefined : v)),
+          imgState(f.image),
+          (f.masks || []).map((m) => `${m.name}|${imgState(m.image)}`).join(','),
+        );
+      }
+      return parts.join('\u0001');
+    } catch {
+      return null;
+    }
+  }
+  const anyPending = () => render.framesPending || render.cardPending || render.textOnlyPending;
   /** Runs a pending redraw now. Returns true if there was one. */
   function flushDraw() {
     cancelAnimationFrame(drawRaf);
     clearTimeout(drawTimer);
     drawRaf = drawTimer = 0;
-    if (!render.framesPending && !render.cardPending) return false;
+    if (!anyPending()) return false;
     const frames = render.framesPending;
-    render.framesPending = render.cardPending = false;
+    const full = frames || render.cardPending;
+    render.framesPending = render.cardPending = render.textOnlyPending = false;
     firstAskAt = 0;
     inFlush = true;
     const t = performance.now();
     try {
-      if (frames) rawDrawFrames(); // ends by drawing the card
-      else rawDrawCard();
+      // A frame redraw that would draw exactly the layers already on the frame canvas only
+      // needs the card drawn.
+      const fsig = frames ? framesSig() : null;
+      const sameFrames = frames && fsig && fsig === lastFramesSig;
+      if (frames && !sameFrames) lastFramesSig = null;
+      if (sameFrames) {
+        if (typing()) drawCardLayered('capture');
+        else {
+          underlay.ok = false;
+          rawDrawCard();
+        }
+      } else if (!full && underlay.ok && drawCardLayered('reuse')) {
+        // only the text changed: everything under it came from the last full draw
+      } else if (typing()) {
+        // keep what sits under the text, so the next keystroke can skip redrawing it
+        if (frames) withUnderlayCapture(rawDrawFrames);
+        else drawCardLayered('capture');
+      } else {
+        underlay.ok = false;
+        if (frames) rawDrawFrames(); // ends by drawing the card
+        else rawDrawCard();
+      }
+      if (frames && !sameFrames) lastFramesSig = fsig;
     } finally {
       inFlush = false;
       const ms = performance.now() - t;
@@ -148,11 +195,23 @@
     }
     return true;
   }
+  // Opening a card (from the library, a preset, a template or blank) starts Card Conjurer
+  // with its own default card first. Drawing that card, only to replace it a moment later,
+  // cost about a second and a half on a phone, so those draws wait and merge into the
+  // opened card's first draw.
+  const startParams = new URLSearchParams(location.search);
+  let holdDraws = !startParams.has('automation') && ['open', 'template', 'blank', 'frame', 'preset'].some((p) => startParams.has(p));
+  function releaseDraws() {
+    if (!holdDraws) return;
+    holdDraws = false;
+    if (anyPending()) scheduleDraw();
+  }
+  if (holdDraws) setTimeout(releaseDraws, 20000);
   function drawTick() {
     cancelAnimationFrame(drawRaf);
     clearTimeout(drawTimer);
     drawRaf = drawTimer = 0;
-    if (!render.framesPending && !render.cardPending) return;
+    if (!anyPending() || holdDraws) return;
     if (drawDue()) flushDraw();
     else armDraw();
   }
@@ -166,6 +225,100 @@
     if (!firstAskAt) firstAskAt = now;
     if (!drawRaf && !drawTimer) armDraw();
   }
+  // Typing redraws only the text, but Card Conjurer then rebuilds the whole card: the art,
+  // every frame layer, the watermark, each one a full-size (2010x2814) picture. While you
+  // type, the card as it stands just under the text is kept from the last full draw, and a
+  // text-only redraw starts from it. Anything else that changes the card (art, frames,
+  // watermark, set symbol, settings) asks for a full draw, which takes a fresh copy, so the
+  // finished card is pixel for pixel the same.
+  const underlay = { ok: false, canvas: null, lastTextAt: -1e9, sig: null };
+  // A second check on top of the full-draw rule: what the layers under the text depend on.
+  const checked = (id) => !!document.querySelector(id)?.checked;
+  function underSig() {
+    const c = window.card || {};
+    const v = [window.art?.src, c.artX, c.artY, c.artZoom, c.artRotate, c.version, c.width, c.height, c.marginX, c.marginY, (c.frames || []).length, window.watermark?.src, c.watermarkX, c.watermarkY, c.watermarkZoom, c.watermarkOpacity, c.watermarkLeft, c.watermarkRight, checked('#show-guidelines'), checked('#grayscale-art')];
+    return v;
+  }
+  const sameSig = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
+  const typing = () => performance.now() - underlay.lastTextAt < 20000;
+  /** Runs Card Conjurer's drawCard(), either keeping a copy of the card under the text ('capture') or starting from that copy ('reuse'). */
+  function drawCardLayered(mode) {
+    const ctx = window.cardContext;
+    const cv = window.cardCanvas;
+    const tc = window.textCanvas;
+    if (!ctx || !cv || !tc) {
+      underlay.ok = false;
+      rawDrawCard();
+      return mode === 'capture';
+    }
+    if (mode === 'reuse' && (!underlay.canvas || underlay.canvas.width !== cv.width || underlay.canvas.height !== cv.height || !sameSig(underlay.sig, underSig()))) return (underlay.ok = false);
+    const had = Object.prototype.hasOwnProperty.call(ctx, 'drawImage');
+    const prev = ctx.drawImage;
+    let reached = false;
+    ctx.drawImage = function drawImage(img, ...rest) {
+      if (!reached && img === tc) {
+        reached = true;
+        const t = this.getTransform();
+        if (mode === 'capture') {
+          const u = underlay.canvas || (underlay.canvas = document.createElement('canvas'));
+          if (u.width !== cv.width || u.height !== cv.height) {
+            u.width = cv.width;
+            u.height = cv.height;
+          }
+          const ux = u.getContext('2d');
+          ux.clearRect(0, 0, u.width, u.height);
+          ux.drawImage(cv, 0, 0);
+          underlay.ok = t.isIdentity && this.globalCompositeOperation === 'source-over' && this.globalAlpha === 1;
+          underlay.sig = underSig();
+        } else {
+          this.save();
+          this.setTransform(1, 0, 0, 1, 0, 0);
+          this.globalCompositeOperation = 'source-over';
+          this.globalAlpha = 1;
+          this.filter = 'none';
+          prev.call(this, underlay.canvas, 0, 0);
+          this.restore();
+        }
+      } else if (mode === 'reuse' && !reached) {
+        return undefined; // art, frames, watermark...: already in the copy
+      }
+      return prev.call(this, img, ...rest);
+    };
+    try {
+      rawDrawCard();
+    } finally {
+      if (had) ctx.drawImage = prev;
+      else delete ctx.drawImage;
+    }
+    if (!reached) {
+      underlay.ok = false;
+      if (mode === 'reuse') {
+        rawDrawCard();
+        return true;
+      }
+    }
+    return true;
+  }
+  /** Runs a full frame redraw, keeping the copy under the text from the drawCard() it ends with. */
+  function withUnderlayCapture(fn) {
+    const raw = window.drawCard;
+    window.drawCard = function drawCard() {
+      return drawCardLayered('capture');
+    };
+    try {
+      fn();
+    } finally {
+      window.drawCard = raw;
+    }
+  }
+  /** A redraw for a text change only. */
+  function requestTextDraw() {
+    underlay.lastTextAt = performance.now();
+    if (inFlush) return rawDrawCard();
+    render.textOnlyPending = true;
+    scheduleDraw();
+  }
+
   if (typeof rawDrawFrames === 'function' && typeof rawDrawCard === 'function') {
     window.drawFrames = function drawFrames() {
       if (inFlush) return rawDrawFrames();
@@ -546,13 +699,32 @@
       return false;
     }
   }
+  // After that, Card Conjurer's autoFrame() also loads the frame pack's script the first time
+  // it runs, and the pack script reloads the whole frame version (text boxes, art fit, frame
+  // thumbnails), which made the first keystroke on a card the slowest of all. When the frame
+  // stays as it is, nothing from the pack is needed.
+  let skipPackLoad = false;
+  if (typeof window.autoFrame === 'function') {
+    const rawAutoFrame = window.autoFrame;
+    window.autoFrame = function autoFrame(...args) {
+      skipPackLoad = false;
+      try {
+        return rawAutoFrame.apply(this, args);
+      } finally {
+        skipPackLoad = false;
+      }
+    };
+  }
   if (typeof window.autoFrameUnified === 'function') {
     const rawUnified = window.autoFrameUnified;
     window.autoFrameUnified = async function autoFrameUnified(...args) {
       const keep = (window.card.frames || []).filter(isKeptLayer);
       // Auto-frame runs after every text edit and used to reload every layer (and redraw the
       // whole card several times) even when the frame it picks is the one already on the card.
-      if (autoFrameUnchanged(args, keep)) return;
+      if (autoFrameUnchanged(args, keep)) {
+        skipPackLoad = true; // see window.autoFrame below
+        return;
+      }
       await rawUnified.apply(this, args);
       const missing = keep.filter((f) => !window.card.frames.includes(f));
       if (!missing.length) return;
@@ -562,6 +734,123 @@
         window.addFrame([], missing[i]);
       }
       window.drawFrames();
+    };
+  }
+
+  // Text, one box at a time. Card Conjurer typesets every text box again (title, type line,
+  // mana cost, rules, P/T: each a full layout pass that may retry at smaller sizes until the
+  // text fits) whenever any one of them changes, so a keystroke in the rules text also
+  // re-laid out the four boxes you weren't touching. Each box now keeps its finished
+  // paragraph picture and reuses it while nothing it depends on has changed.
+  const boxCache = new Map(); // box key -> { key, canvas, ctx, draws: [[transform, x, y]] }
+  let fontGen = 0;
+  if (document.fonts) document.fonts.addEventListener('loadingdone', () => fontGen++);
+  const val = (id) => document.querySelector(id)?.value ?? '';
+  function boxSig(name, obj) {
+    const c = window.card;
+    let json;
+    try {
+      json = JSON.stringify(obj);
+    } catch {
+      return null;
+    }
+    return [
+      name,
+      json,
+      c.width,
+      c.height,
+      c.marginX,
+      c.marginY,
+      c.version,
+      (c.frames || []).map((f) => f.name).join('|'),
+      JSON.stringify(c.bottomInfo || null),
+      JSON.stringify(c.margins || null),
+      c.hideBottomInfoBorder,
+      c.showsFlavorBar,
+      !!c.sfEngraved,
+      JSON.stringify(c.sfFonts?.[name] || null),
+      checked('#hide-reminder-text'),
+      checked('#italicize-reminder-text'),
+      val('#info-set'),
+      val('#info-language'),
+      val('#info-artist'),
+      fontGen,
+      document.fonts?.size,
+    ].join('\u0001');
+  }
+  const settled = () => (!document.fonts || document.fonts.status === 'loaded') && !(window.__spellforgePendingImages && window.__spellforgePendingImages() > 0);
+  async function drawTextBox(name, obj, target) {
+    const sig = boxSig(name, obj);
+    const hit = sig && boxCache.get(name);
+    if (hit && hit.key === sig) {
+      target.save();
+      for (const [t, x, y] of hit.draws) {
+        target.setTransform(t);
+        target.drawImage(hit.canvas, x, y);
+      }
+      target.restore();
+      return;
+    }
+    if (!sig || typeof window.paragraphCanvas === 'undefined') return window.writeText(obj, target);
+    // Lay this box out on its own paragraph canvas, so the picture stays for next time.
+    const entry = hit || { key: null, canvas: document.createElement('canvas'), draws: [] };
+    entry.key = null;
+    entry.ctx = entry.ctx || entry.canvas.getContext('2d');
+    const draws = [];
+    const own = Object.prototype.hasOwnProperty.call(target, 'drawImage');
+    const prevDraw = target.drawImage;
+    target.drawImage = function drawImage(img, ...rest) {
+      if (img === entry.canvas && rest.length === 2) draws.push([this.getTransform(), rest[0], rest[1]]);
+      else draws.push(null);
+      return prevDraw.call(this, img, ...rest);
+    };
+    const saved = [window.paragraphCanvas, window.paragraphContext];
+    window.paragraphCanvas = entry.canvas;
+    window.paragraphContext = entry.ctx;
+    const betweenBefore = window.drawTextBetweenFrames;
+    let sync = true;
+    try {
+      const out = window.writeText(obj, target);
+      if (out && typeof out.then === 'function') {
+        sync = false;
+        await out;
+      }
+    } finally {
+      if (own) target.drawImage = prevDraw;
+      else delete target.drawImage;
+      if (window.paragraphCanvas === entry.canvas) [window.paragraphCanvas, window.paragraphContext] = saved;
+    }
+    const ok = sync && draws.length === 1 && draws[0] && window.drawTextBetweenFrames === betweenBefore && settled() && boxSig(name, obj) === sig;
+    if (ok) {
+      entry.key = sig;
+      entry.draws = draws;
+      boxCache.set(name, entry);
+    } else {
+      boxCache.delete(name);
+    }
+  }
+  if (typeof window.drawText === 'function' && typeof window.writeText === 'function') {
+    const rawDrawText = window.drawText;
+    window.drawText = async function drawText() {
+      const tc = window.textContext;
+      const pc = window.prePTContext;
+      if (!tc || !pc || !window.card?.text) return rawDrawText.apply(this, arguments);
+      // Same steps as Card Conjurer's drawText(), with boxes that didn't change reused.
+      tc.clearRect(0, 0, window.textCanvas.width, window.textCanvas.height);
+      pc.clearRect(0, 0, window.prePTCanvas.width, window.prePTCanvas.height);
+      window.drawTextBetweenFrames = false;
+      const live = new Set();
+      for (const [name, obj] of Object.entries(window.card.text)) {
+        live.add(name);
+        await drawTextBox(name, obj, tc);
+      }
+      for (const k of boxCache.keys()) if (!live.has(k)) boxCache.delete(k);
+      if (window.drawTextBetweenFrames || window.redrawFrames) {
+        window.drawFrames();
+        if (!window.drawTextBetweenFrames) window.redrawFrames = false;
+      } else {
+        requestTextDraw();
+      }
     };
   }
 
@@ -610,6 +899,7 @@
   if (typeof window.loadScript === 'function') {
     const rawLoadScript = window.loadScript;
     window.loadScript = function loadScript(src) {
+      if (skipPackLoad && /\/js\/frames\/pack/.test(String(src))) return Promise.resolve();
       render.scripts++;
       const p = rawLoadScript(src);
       p.then(
@@ -626,7 +916,7 @@
     if (document.fonts?.ready) await document.fonts.ready;
     while (Date.now() - start < timeoutMs) {
       await sleep(40);
-      const busy = render.framesPending || render.cardPending || render.textPending || render.scripts > 0 || (window.__spellforgePendingImages && window.__spellforgePendingImages() > 0);
+      const busy = (anyPending() && !holdDraws) || render.textPending || render.scripts > 0 || (window.__spellforgePendingImages && window.__spellforgePendingImages() > 0);
       if (busy) continue;
       if (performance.now() - render.lastDrawAt >= quietMs) return true;
     }
@@ -1681,6 +1971,15 @@
     command: runCommand,
     toast,
     artGesture: { start: artGestureStart, move: artGestureMove, end: artGestureEnd },
+    /** Forget the drawing shortcuts (reused text boxes, frame layers, card under the text) and redraw everything. */
+    redrawAll: () => {
+      boxCache.clear();
+      lastFramesSig = null;
+      underlay.ok = false;
+      window.drawText?.();
+      window.drawFrames?.();
+      return whenIdle();
+    },
     frameStyles: () => [...document.querySelectorAll('#autoFrame option')].map((o) => ({ value: o.value, label: o.textContent.trim() })),
   };
 
@@ -1740,6 +2039,7 @@
     while (!window.card.version && Date.now() - start < 15000) await sleep(200);
     await whenIdle();
   })().then(async () => {
+    releaseDraws();
     takeSnapshot();
     const params = new URLSearchParams(location.search);
     const startPreset = params.get('preset');
