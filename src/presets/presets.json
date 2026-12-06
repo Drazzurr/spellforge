@@ -11201,7 +11201,7 @@
   {
    "id": "transform-front",
    "name": "Transform (two-sided)",
-   "category": "Double-faced",
+   "category": "Two-sided cards",
    "autoFrame": "false",
    "card": {
     "width": 2010,
@@ -11210,20 +11210,34 @@
     "marginY": 0,
     "frames": [
      {
+      "name": "Triangle Transform Icon",
+      "src": "/img/frames/m15/transform/icons/default.png",
+      "masks": [],
+      "bounds": {
+       "x": 0.0594,
+       "y": 0.0505,
+       "width": 0.0734,
+       "height": 0.0524
+      },
+      "sfRole": "icon"
+     },
+     {
       "name": "Black Power/Toughness",
       "src": "/img/frames/m15/regular/m15PTB.png",
+      "masks": [],
       "bounds": {
        "x": 0.7573,
        "y": 0.8848,
        "width": 0.188,
        "height": 0.0733
       },
-      "masks": []
+      "sfRole": "pt"
      },
      {
       "name": "Black Frame",
       "src": "/img/frames/m15/transform/regular/frontB.png",
-      "masks": []
+      "masks": [],
+      "sfRole": "frame"
      }
     ],
     "artSource": "/img/blank.png",
@@ -11417,7 +11431,7 @@
      },
      "reminder": {
       "name": "Reverse PT",
-      "text": "",
+      "text": "4/3",
       "x": 0.086,
       "y": 0.842,
       "width": 0.838,
@@ -11432,13 +11446,14 @@
       "name": "Power/Toughness",
       "text": "2/2",
       "x": 0.7928,
-      "y": 0.902,
+      "y": 0.905,
       "width": 0.1367,
       "height": 0.0372,
       "size": 0.0372,
       "font": "belerenbsc",
       "oneLine": true,
-      "align": "center"
+      "align": "center",
+      "sfPtBaseline": 1
      }
     },
     "infoNumber": "001",
@@ -11447,17 +11462,3758 @@
     "infoLanguage": "EN",
     "infoArtist": "",
     "infoNote": "",
+    "sfAutoFrame": "false",
     "serialNumber": "",
     "serialTotal": "",
     "serialX": "",
     "serialY": "",
-    "serialScale": ""
+    "serialScale": "",
+    "sfFace": {
+     "side": "front",
+     "style": "regular",
+     "colors": "auto",
+     "kind": "auto",
+     "icon": "arrow",
+     "pips": [],
+     "reminderSynced": "4/3"
+    },
+    "sfDFC": {
+     "other": {
+      "width": 2010,
+      "height": 2814,
+      "marginX": 0,
+      "marginY": 0,
+      "frames": [
+       {
+        "name": "Triangle Transform Icon",
+        "src": "/img/frames/m15/transform/icons/downArrow.png",
+        "masks": [],
+        "bounds": {
+         "x": 0.8641791044776119,
+         "y": 0.0505,
+         "width": 0.0734,
+         "height": 0.0524
+        },
+        "sfRole": "icon"
+       },
+       {
+        "name": "Black Power/Toughness",
+        "src": "/img/frames/m15/transform/regular/ptB.png",
+        "masks": [],
+        "bounds": {
+         "x": 0.7573,
+         "y": 0.8848,
+         "width": 0.188,
+         "height": 0.0733
+        },
+        "sfRole": "pt"
+       },
+       {
+        "name": "Black Frame",
+        "src": "/img/frames/m15/transform/regular/new/backB.png",
+        "masks": [],
+        "sfRole": "frame"
+       }
+      ],
+      "artSource": "/img/blank.png",
+      "artX": 0.07661691542288557,
+      "artY": 0.031627576403695803,
+      "artZoom": 1704,
+      "artRotate": "0",
+      "setSymbolSource": "/img/blank.png",
+      "setSymbolX": 0.8641791044776119,
+      "setSymbolY": 0.5707178393745558,
+      "setSymbolZoom": 115,
+      "watermarkSource": "/img/blank.png",
+      "watermarkX": 0.33880597014925373,
+      "watermarkY": 0.6609808102345416,
+      "watermarkZoom": 649,
+      "watermarkLeft": "#b79d58",
+      "watermarkRight": "none",
+      "watermarkOpacity": 0.4,
+      "version": "m15TransformBackNew",
+      "manaSymbols": [],
+      "infoYear": "2026",
+      "margins": false,
+      "bottomInfoTranslate": {
+       "x": 0,
+       "y": 0
+      },
+      "bottomInfoRotate": 0,
+      "bottomInfoZoom": 1,
+      "bottomInfoColor": "white",
+      "onload": null,
+      "hideBottomInfoBorder": false,
+      "showsFlavorBar": true,
+      "bottomInfo": {
+       "midLeft": {
+        "text": "{elemidinfo-set} • {elemidinfo-language}  {savex}{fontbelerenbsc}{fontsize3}{upinline1}￮{savex2}{elemidinfo-artist}",
+        "x": 0.0647,
+        "y": 0.9548,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "midLeft"
+       },
+       "topLeft": {
+        "text": "{elemidinfo-number}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "topLeft"
+       },
+       "note": {
+        "text": "{loadx2}{elemidinfo-note}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "note"
+       },
+       "rarity": {
+        "text": "{loadx}{elemidinfo-rarity}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "rarity"
+       },
+       "bottomLeft": {
+        "text": "NOT FOR SALE",
+        "x": 0.0647,
+        "y": 0.9719,
+        "width": 0.8707,
+        "height": 0.0143,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0143,
+        "color": "white",
+        "outlineWidth": 0.003
+       },
+       "wizards": {
+        "name": "wizards",
+        "text": "{ptshift0,0.0172}™ & © {elemidinfo-year} Wizards of the Coast",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0167,
+        "oneLine": true,
+        "font": "mplantin",
+        "size": 0.0162,
+        "color": "white",
+        "align": "right",
+        "outlineWidth": 0.003
+       },
+       "bottomRight": {
+        "text": "{ptshift0,0.0172}CardConjurer.com",
+        "x": 0.0647,
+        "y": 0.9548,
+        "width": 0.8707,
+        "height": 0.0143,
+        "oneLine": true,
+        "font": "mplantin",
+        "size": 0.0143,
+        "color": "white",
+        "align": "right",
+        "outlineWidth": 0.003
+       }
+      },
+      "artBounds": {
+       "x": 0.0767,
+       "y": 0.1129,
+       "width": 0.8476,
+       "height": 0.4429
+      },
+      "setSymbolBounds": {
+       "x": 0.9213,
+       "y": 0.591,
+       "width": 0.12,
+       "height": 0.041,
+       "vertical": "center",
+       "horizontal": "right"
+      },
+      "watermarkBounds": {
+       "x": 0.5,
+       "y": 0.7762,
+       "width": 0.75,
+       "height": 0.2305
+      },
+      "text": {
+       "mana": {
+        "name": "Mana Cost",
+        "text": "",
+        "y": 0.0613,
+        "width": 0.9292,
+        "height": 0.03380952380952381,
+        "oneLine": true,
+        "size": 0.043345543345543344,
+        "align": "right",
+        "shadowX": -0.001,
+        "shadowY": 0.0029,
+        "manaCost": true,
+        "manaSpacing": 0
+       },
+       "title": {
+        "name": "Title",
+        "text": "Moonrise Ravager",
+        "x": 0.0854,
+        "y": 0.0522,
+        "width": 0.7547,
+        "height": 0.0543,
+        "oneLine": true,
+        "font": "belerenb",
+        "size": 0.0381,
+        "color": "white"
+       },
+       "type": {
+        "name": "Type",
+        "text": "Creature — Werewolf",
+        "x": 0.0854,
+        "y": 0.5664,
+        "width": 0.8292,
+        "height": 0.0543,
+        "oneLine": true,
+        "font": "belerenb",
+        "size": 0.0324,
+        "color": "white"
+       },
+       "rules": {
+        "name": "Rules Text",
+        "text": "At the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature.",
+        "x": 0.086,
+        "y": 0.6303,
+        "width": 0.828,
+        "height": 0.2875,
+        "size": 0.0362
+       },
+       "pt": {
+        "name": "Power/Toughness",
+        "text": "4/3",
+        "x": 0.7928,
+        "y": 0.902,
+        "width": 0.1367,
+        "height": 0.0372,
+        "size": 0.0372,
+        "font": "belerenbsc",
+        "oneLine": true,
+        "align": "center",
+        "color": "white"
+       }
+      },
+      "infoNumber": "2026",
+      "infoRarity": "P",
+      "infoSet": "MTG",
+      "infoLanguage": "EN",
+      "infoArtist": "",
+      "infoNote": "",
+      "sfAutoFrame": "false",
+      "serialNumber": "",
+      "serialTotal": "",
+      "serialX": "",
+      "serialY": "",
+      "serialScale": "",
+      "sfFace": {
+       "side": "back",
+       "style": "regular",
+       "colors": [
+        "B"
+       ],
+       "kind": "auto",
+       "icon": "arrow",
+       "pips": []
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "transform-legendary",
+   "name": "Legendary transform",
+   "category": "Two-sided cards",
+   "autoFrame": "false",
+   "card": {
+    "width": 2010,
+    "height": 2814,
+    "marginX": 0,
+    "marginY": 0,
+    "frames": [
+     {
+      "name": "Sun / moon Transform Icon",
+      "src": "/img/frames/m15/transform/icons/sun.svg",
+      "masks": [],
+      "bounds": {
+       "x": 0.0594,
+       "y": 0.0505,
+       "width": 0.0734,
+       "height": 0.0524
+      },
+      "sfRole": "icon"
+     },
+     {
+      "name": "White Legend Crown",
+      "src": "/img/frames/m15/transform/crowns/regular/w.png",
+      "masks": [],
+      "bounds": {
+       "x": 0.0274,
+       "y": 0.0191,
+       "width": 0.9454,
+       "height": 0.1667
+      },
+      "sfRole": "crown"
+     },
+     {
+      "name": "Legend Crown Border Cover",
+      "src": "/img/black.png",
+      "masks": [],
+      "bounds": {
+       "x": 0.0394,
+       "y": 0.0277,
+       "width": 0.9214,
+       "height": 0.0177
+      },
+      "sfRole": "crown"
+     },
+     {
+      "name": "White Power/Toughness",
+      "src": "/img/frames/m15/regular/m15PTW.png",
+      "masks": [],
+      "bounds": {
+       "x": 0.7573,
+       "y": 0.8848,
+       "width": 0.188,
+       "height": 0.0733
+      },
+      "sfRole": "pt"
+     },
+     {
+      "name": "White Frame",
+      "src": "/img/frames/m15/transform/regular/frontW.png",
+      "masks": [],
+      "sfRole": "frame"
+     }
+    ],
+    "artSource": "/img/blank.png",
+    "artX": 0.07661691542288557,
+    "artY": 0.031627576403695803,
+    "artZoom": 1704,
+    "artRotate": "0",
+    "setSymbolSource": "/img/blank.png",
+    "setSymbolX": 0.8641791044776119,
+    "setSymbolY": 0.5707178393745558,
+    "setSymbolZoom": 115,
+    "watermarkSource": "/img/blank.png",
+    "watermarkX": 0.33880597014925373,
+    "watermarkY": 0.6609808102345416,
+    "watermarkZoom": 649,
+    "watermarkLeft": "#b79d58",
+    "watermarkRight": "none",
+    "watermarkOpacity": 0.4,
+    "version": "m15TransformFront",
+    "manaSymbols": [],
+    "infoYear": "2026",
+    "margins": false,
+    "bottomInfoTranslate": {
+     "x": 0,
+     "y": 0
+    },
+    "bottomInfoRotate": 0,
+    "bottomInfoZoom": 1,
+    "bottomInfoColor": "white",
+    "onload": null,
+    "hideBottomInfoBorder": false,
+    "showsFlavorBar": true,
+    "bottomInfo": {
+     "midLeft": {
+      "text": "{elemidinfo-set} • {elemidinfo-language}  {savex}{fontbelerenbsc}{fontsize3}{upinline1}￮{savex2}{elemidinfo-artist}",
+      "x": 0.0647,
+      "y": 0.9548,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "midLeft"
+     },
+     "topLeft": {
+      "text": "{elemidinfo-number}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "topLeft"
+     },
+     "note": {
+      "text": "{loadx2}{elemidinfo-note}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "note"
+     },
+     "rarity": {
+      "text": "{loadx}{elemidinfo-rarity}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "rarity"
+     },
+     "bottomLeft": {
+      "text": "NOT FOR SALE",
+      "x": 0.0647,
+      "y": 0.9719,
+      "width": 0.8707,
+      "height": 0.0143,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0143,
+      "color": "white",
+      "outlineWidth": 0.003
+     },
+     "wizards": {
+      "name": "wizards",
+      "text": "{ptshift0,0.0172}™ & © {elemidinfo-year} Wizards of the Coast",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0167,
+      "oneLine": true,
+      "font": "mplantin",
+      "size": 0.0162,
+      "color": "white",
+      "align": "right",
+      "outlineWidth": 0.003
+     },
+     "bottomRight": {
+      "text": "{ptshift0,0.0172}CardConjurer.com",
+      "x": 0.0647,
+      "y": 0.9548,
+      "width": 0.8707,
+      "height": 0.0143,
+      "oneLine": true,
+      "font": "mplantin",
+      "size": 0.0143,
+      "color": "white",
+      "align": "right",
+      "outlineWidth": 0.003
+     }
+    },
+    "artBounds": {
+     "x": 0.0767,
+     "y": 0.1129,
+     "width": 0.8476,
+     "height": 0.4429
+    },
+    "setSymbolBounds": {
+     "x": 0.9213,
+     "y": 0.591,
+     "width": 0.12,
+     "height": 0.041,
+     "vertical": "center",
+     "horizontal": "right"
+    },
+    "watermarkBounds": {
+     "x": 0.5,
+     "y": 0.7762,
+     "width": 0.75,
+     "height": 0.2305
+    },
+    "text": {
+     "mana": {
+      "name": "Mana Cost",
+      "text": "{1}{W}{W}",
+      "y": 0.0613,
+      "width": 0.9292,
+      "height": 0.03380952380952381,
+      "oneLine": true,
+      "size": 0.043345543345543344,
+      "align": "right",
+      "shadowX": -0.001,
+      "shadowY": 0.0029,
+      "manaCost": true,
+      "manaSpacing": 0
+     },
+     "title": {
+      "name": "Title",
+      "text": "Aldric, Lantern Warden",
+      "x": 0.16,
+      "y": 0.0522,
+      "width": 0.7547,
+      "height": 0.0543,
+      "oneLine": true,
+      "font": "belerenb",
+      "size": 0.0381
+     },
+     "type": {
+      "name": "Type",
+      "text": "Legendary Creature — Human Cleric",
+      "x": 0.0854,
+      "y": 0.5664,
+      "width": 0.8292,
+      "height": 0.0543,
+      "oneLine": true,
+      "font": "belerenb",
+      "size": 0.0324
+     },
+     "rules": {
+      "name": "Rules Text",
+      "text": "Vigilance\nWhen you gain life for the third time each turn, transform Aldric.",
+      "x": 0.086,
+      "y": 0.6303,
+      "width": 0.828,
+      "height": 0.2875,
+      "size": 0.0362
+     },
+     "reminder": {
+      "name": "Reverse PT",
+      "text": "4/4",
+      "x": 0.086,
+      "y": 0.842,
+      "width": 0.838,
+      "height": 0.0362,
+      "size": 0.0291,
+      "oneLine": true,
+      "color": "#666",
+      "align": "right",
+      "font": "belerenbsc"
+     },
+     "pt": {
+      "name": "Power/Toughness",
+      "text": "2/3",
+      "x": 0.7928,
+      "y": 0.905,
+      "width": 0.1367,
+      "height": 0.0372,
+      "size": 0.0372,
+      "font": "belerenbsc",
+      "oneLine": true,
+      "align": "center",
+      "sfPtBaseline": 1
+     }
+    },
+    "infoNumber": "001",
+    "infoRarity": "R",
+    "infoSet": "MTG",
+    "infoLanguage": "EN",
+    "infoArtist": "",
+    "infoNote": "",
+    "sfAutoFrame": "false",
+    "serialNumber": "",
+    "serialTotal": "",
+    "serialX": "",
+    "serialY": "",
+    "serialScale": "",
+    "sfFace": {
+     "side": "front",
+     "style": "regular",
+     "colors": "auto",
+     "kind": "auto",
+     "icon": "sun",
+     "pips": [],
+     "reminderSynced": "4/4"
+    },
+    "sfDFC": {
+     "other": {
+      "width": 2010,
+      "height": 2814,
+      "marginX": 0,
+      "marginY": 0,
+      "frames": [
+       {
+        "name": "Sun / moon Transform Icon",
+        "src": "/img/frames/m15/transform/icons/moon.svg",
+        "masks": [],
+        "bounds": {
+         "x": 0.8641791044776119,
+         "y": 0.0505,
+         "width": 0.0734,
+         "height": 0.0524
+        },
+        "sfRole": "icon"
+       },
+       {
+        "name": "White Legend Crown",
+        "src": "/img/frames/m15/transform/crowns/regular/new/w.png",
+        "masks": [],
+        "bounds": {
+         "x": 0.0274,
+         "y": 0.0191,
+         "width": 0.9454,
+         "height": 0.1667
+        },
+        "sfRole": "crown"
+       },
+       {
+        "name": "Legend Crown Border Cover",
+        "src": "/img/black.png",
+        "masks": [],
+        "bounds": {
+         "x": 0.0394,
+         "y": 0.0277,
+         "width": 0.9214,
+         "height": 0.0177
+        },
+        "sfRole": "crown"
+       },
+       {
+        "name": "White Power/Toughness",
+        "src": "/img/frames/m15/transform/regular/ptW.png",
+        "masks": [],
+        "bounds": {
+         "x": 0.7573,
+         "y": 0.8848,
+         "width": 0.188,
+         "height": 0.0733
+        },
+        "sfRole": "pt"
+       },
+       {
+        "name": "White Frame",
+        "src": "/img/frames/m15/transform/regular/new/backW.png",
+        "masks": [],
+        "sfRole": "frame"
+       }
+      ],
+      "artSource": "/img/blank.png",
+      "artX": 0.07661691542288557,
+      "artY": 0.031627576403695803,
+      "artZoom": 1704,
+      "artRotate": "0",
+      "setSymbolSource": "/img/blank.png",
+      "setSymbolX": 0.8641791044776119,
+      "setSymbolY": 0.5707178393745558,
+      "setSymbolZoom": 115,
+      "watermarkSource": "/img/blank.png",
+      "watermarkX": 0.33880597014925373,
+      "watermarkY": 0.6609808102345416,
+      "watermarkZoom": 649,
+      "watermarkLeft": "#b79d58",
+      "watermarkRight": "none",
+      "watermarkOpacity": 0.4,
+      "version": "m15TransformBackNew",
+      "manaSymbols": [],
+      "infoYear": "2026",
+      "margins": false,
+      "bottomInfoTranslate": {
+       "x": 0,
+       "y": 0
+      },
+      "bottomInfoRotate": 0,
+      "bottomInfoZoom": 1,
+      "bottomInfoColor": "white",
+      "onload": null,
+      "hideBottomInfoBorder": false,
+      "showsFlavorBar": true,
+      "bottomInfo": {
+       "midLeft": {
+        "text": "{elemidinfo-set} • {elemidinfo-language}  {savex}{fontbelerenbsc}{fontsize3}{upinline1}￮{savex2}{elemidinfo-artist}",
+        "x": 0.0647,
+        "y": 0.9548,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "midLeft"
+       },
+       "topLeft": {
+        "text": "{elemidinfo-number}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "topLeft"
+       },
+       "note": {
+        "text": "{loadx2}{elemidinfo-note}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "note"
+       },
+       "rarity": {
+        "text": "{loadx}{elemidinfo-rarity}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "rarity"
+       },
+       "bottomLeft": {
+        "text": "NOT FOR SALE",
+        "x": 0.0647,
+        "y": 0.9719,
+        "width": 0.8707,
+        "height": 0.0143,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0143,
+        "color": "white",
+        "outlineWidth": 0.003
+       },
+       "wizards": {
+        "name": "wizards",
+        "text": "{ptshift0,0.0172}™ & © {elemidinfo-year} Wizards of the Coast",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0167,
+        "oneLine": true,
+        "font": "mplantin",
+        "size": 0.0162,
+        "color": "white",
+        "align": "right",
+        "outlineWidth": 0.003
+       },
+       "bottomRight": {
+        "text": "{ptshift0,0.0172}CardConjurer.com",
+        "x": 0.0647,
+        "y": 0.9548,
+        "width": 0.8707,
+        "height": 0.0143,
+        "oneLine": true,
+        "font": "mplantin",
+        "size": 0.0143,
+        "color": "white",
+        "align": "right",
+        "outlineWidth": 0.003
+       }
+      },
+      "artBounds": {
+       "x": 0.0767,
+       "y": 0.1129,
+       "width": 0.8476,
+       "height": 0.4429
+      },
+      "setSymbolBounds": {
+       "x": 0.9213,
+       "y": 0.591,
+       "width": 0.12,
+       "height": 0.041,
+       "vertical": "center",
+       "horizontal": "right"
+      },
+      "watermarkBounds": {
+       "x": 0.5,
+       "y": 0.7762,
+       "width": 0.75,
+       "height": 0.2305
+      },
+      "text": {
+       "mana": {
+        "name": "Mana Cost",
+        "text": "",
+        "y": 0.0613,
+        "width": 0.9292,
+        "height": 0.03380952380952381,
+        "oneLine": true,
+        "size": 0.043345543345543344,
+        "align": "right",
+        "shadowX": -0.001,
+        "shadowY": 0.0029,
+        "manaCost": true,
+        "manaSpacing": 0
+       },
+       "title": {
+        "name": "Title",
+        "text": "Aldric, Dawn Ascendant",
+        "x": 0.0854,
+        "y": 0.0522,
+        "width": 0.7547,
+        "height": 0.0543,
+        "oneLine": true,
+        "font": "belerenb",
+        "size": 0.0381,
+        "color": "white"
+       },
+       "type": {
+        "name": "Type",
+        "text": "Legendary Creature — Angel Cleric",
+        "x": 0.0854,
+        "y": 0.5664,
+        "width": 0.8292,
+        "height": 0.0543,
+        "oneLine": true,
+        "font": "belerenb",
+        "size": 0.0324,
+        "color": "white"
+       },
+       "rules": {
+        "name": "Rules Text",
+        "text": "Flying, vigilance, lifelink\nOther creatures you control get +1/+1.",
+        "x": 0.086,
+        "y": 0.6303,
+        "width": 0.828,
+        "height": 0.2875,
+        "size": 0.0362
+       },
+       "pt": {
+        "name": "Power/Toughness",
+        "text": "4/4",
+        "x": 0.7928,
+        "y": 0.902,
+        "width": 0.1367,
+        "height": 0.0372,
+        "size": 0.0372,
+        "font": "belerenbsc",
+        "oneLine": true,
+        "align": "center",
+        "color": "white"
+       }
+      },
+      "infoNumber": "2026",
+      "infoRarity": "P",
+      "infoSet": "MTG",
+      "infoLanguage": "EN",
+      "infoArtist": "",
+      "infoNote": "",
+      "sfAutoFrame": "false",
+      "serialNumber": "",
+      "serialTotal": "",
+      "serialX": "",
+      "serialY": "",
+      "serialScale": "",
+      "sfFace": {
+       "side": "back",
+       "style": "regular",
+       "colors": [
+        "W"
+       ],
+       "kind": "auto",
+       "icon": "sun",
+       "pips": []
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "borderless-transform-legendary",
+   "name": "Borderless legendary transform",
+   "category": "Two-sided cards",
+   "autoFrame": "false",
+   "card": {
+    "width": 2010,
+    "height": 2814,
+    "marginX": 0,
+    "marginY": 0,
+    "frames": [
+     {
+      "name": "Sun / moon Transform Icon",
+      "src": "/img/frames/m15/transform/icons/sun.svg",
+      "masks": [],
+      "bounds": {
+       "x": 0.0594,
+       "y": 0.0505,
+       "width": 0.0734,
+       "height": 0.0524
+      },
+      "sfRole": "icon"
+     },
+     {
+      "name": "Green Legend Crown",
+      "src": "/img/frames/m15/transform/crowns/floating/g.png",
+      "masks": [],
+      "bounds": {
+       "x": 0.0307,
+       "y": 0.0191,
+       "width": 0.9387,
+       "height": 0.1024
+      },
+      "sfRole": "crown"
+     },
+     {
+      "name": "Legend Crown Outline",
+      "src": "/img/frames/m15/crowns/m15CrownFloatingOutline.png",
+      "masks": [],
+      "bounds": {
+       "x": 0.028,
+       "y": 0.0172,
+       "width": 0.944,
+       "height": 0.1062
+      },
+      "sfRole": "crown"
+     },
+     {
+      "name": "Green Power/Toughness",
+      "src": "/img/frames/m15/borderless/pt/g.png",
+      "masks": [],
+      "bounds": {
+       "x": 0.764,
+       "y": 0.8861904761904762,
+       "width": 0.18266666666666667,
+       "height": 0.06666666666666667
+      },
+      "sfRole": "pt"
+     },
+     {
+      "name": "Green Frame",
+      "src": "/img/frames/m15/transform/borderlessAlt/g.png",
+      "masks": [],
+      "sfRole": "frame"
+     }
+    ],
+    "artSource": "/img/blank.png",
+    "artX": 0.07661691542288557,
+    "artY": 0.031627576403695803,
+    "artZoom": 1704,
+    "artRotate": "0",
+    "setSymbolSource": "/img/blank.png",
+    "setSymbolX": 0.8641791044776119,
+    "setSymbolY": 0.5707178393745558,
+    "setSymbolZoom": 115,
+    "watermarkSource": "/img/blank.png",
+    "watermarkX": 0.33880597014925373,
+    "watermarkY": 0.6609808102345416,
+    "watermarkZoom": 649,
+    "watermarkLeft": "#b79d58",
+    "watermarkRight": "none",
+    "watermarkOpacity": 0.4,
+    "version": "transformBorderlessAltFront",
+    "manaSymbols": [],
+    "infoYear": "2026",
+    "margins": false,
+    "bottomInfoTranslate": {
+     "x": 0,
+     "y": 0
+    },
+    "bottomInfoRotate": 0,
+    "bottomInfoZoom": 1,
+    "bottomInfoColor": "white",
+    "onload": null,
+    "hideBottomInfoBorder": false,
+    "showsFlavorBar": true,
+    "bottomInfo": {
+     "midLeft": {
+      "text": "{elemidinfo-set} • {elemidinfo-language}  {savex}{fontbelerenbsc}{fontsize3}{upinline1}￮{savex2}{elemidinfo-artist}",
+      "x": 0.0647,
+      "y": 0.9548,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "midLeft"
+     },
+     "topLeft": {
+      "text": "{elemidinfo-number}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "topLeft"
+     },
+     "note": {
+      "text": "{loadx2}{elemidinfo-note}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "note"
+     },
+     "rarity": {
+      "text": "{loadx}{elemidinfo-rarity}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "rarity"
+     },
+     "bottomLeft": {
+      "text": "NOT FOR SALE",
+      "x": 0.0647,
+      "y": 0.9719,
+      "width": 0.8707,
+      "height": 0.0143,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0143,
+      "color": "white",
+      "outlineWidth": 0.003
+     },
+     "wizards": {
+      "name": "wizards",
+      "text": "{ptshift0,0.0172}™ & © {elemidinfo-year} Wizards of the Coast",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0167,
+      "oneLine": true,
+      "font": "mplantin",
+      "size": 0.0162,
+      "color": "white",
+      "align": "right",
+      "outlineWidth": 0.003
+     },
+     "bottomRight": {
+      "text": "{ptshift0,0.0172}CardConjurer.com",
+      "x": 0.0647,
+      "y": 0.9548,
+      "width": 0.8707,
+      "height": 0.0143,
+      "oneLine": true,
+      "font": "mplantin",
+      "size": 0.0143,
+      "color": "white",
+      "align": "right",
+      "outlineWidth": 0.003
+     }
+    },
+    "artBounds": {
+     "x": 0,
+     "y": 0,
+     "width": 1,
+     "height": 0.9224
+    },
+    "setSymbolBounds": {
+     "x": 0.9213,
+     "y": 0.591,
+     "width": 0.12,
+     "height": 0.041,
+     "vertical": "center",
+     "horizontal": "right"
+    },
+    "watermarkBounds": {
+     "x": 0.5,
+     "y": 0.7762,
+     "width": 0.75,
+     "height": 0.2305
+    },
+    "text": {
+     "mana": {
+      "name": "Mana Cost",
+      "text": "{2}{G}{G}",
+      "y": 0.0613,
+      "width": 0.9292,
+      "height": 0.03380952380952381,
+      "oneLine": true,
+      "size": 0.043345543345543344,
+      "align": "right",
+      "shadowX": -0.001,
+      "shadowY": 0.0029,
+      "manaCost": true,
+      "manaSpacing": 0
+     },
+     "title": {
+      "name": "Title",
+      "text": "Sigrun, Moonlit Huntress",
+      "x": 0.16,
+      "y": 0.0522,
+      "width": 0.7547,
+      "height": 0.0543,
+      "oneLine": true,
+      "font": "belerenb",
+      "size": 0.0381,
+      "color": "white"
+     },
+     "type": {
+      "name": "Type",
+      "text": "Legendary Creature — Human Werewolf",
+      "x": 0.0854,
+      "y": 0.5664,
+      "width": 0.8292,
+      "height": 0.0543,
+      "oneLine": true,
+      "font": "belerenb",
+      "size": 0.0324,
+      "color": "white"
+     },
+     "rules": {
+      "name": "Rules Text",
+      "text": "Trample\nAt the beginning of each upkeep, if no spells were cast last turn, transform Sigrun.",
+      "x": 0.086,
+      "y": 0.6303,
+      "width": 0.828,
+      "height": 0.2875,
+      "size": 0.0362,
+      "color": "white"
+     },
+     "reminder": {
+      "name": "Reverse PT",
+      "text": "6/5",
+      "x": 0.086,
+      "y": 0.842,
+      "width": 0.838,
+      "height": 0.0362,
+      "size": 0.0291,
+      "oneLine": true,
+      "color": "#aaa",
+      "align": "right",
+      "font": "belerenbsc"
+     },
+     "pt": {
+      "name": "Power/Toughness",
+      "text": "3/3",
+      "x": 0.7928,
+      "y": 0.905,
+      "width": 0.1367,
+      "height": 0.0372,
+      "size": 0.0372,
+      "font": "belerenbsc",
+      "oneLine": true,
+      "align": "center",
+      "color": "white",
+      "sfPtBaseline": 1
+     }
+    },
+    "infoNumber": "001",
+    "infoRarity": "R",
+    "infoSet": "MTG",
+    "infoLanguage": "EN",
+    "infoArtist": "",
+    "infoNote": "",
+    "sfAutoFrame": "false",
+    "serialNumber": "",
+    "serialTotal": "",
+    "serialX": "",
+    "serialY": "",
+    "serialScale": "",
+    "sfFace": {
+     "side": "front",
+     "style": "borderless",
+     "colors": "auto",
+     "kind": "auto",
+     "icon": "sun",
+     "pips": [],
+     "reminderSynced": "6/5"
+    },
+    "sfDFC": {
+     "other": {
+      "width": 2010,
+      "height": 2814,
+      "marginX": 0,
+      "marginY": 0,
+      "frames": [
+       {
+        "name": "Sun / moon Transform Icon",
+        "src": "/img/frames/m15/transform/icons/moon.svg",
+        "masks": [],
+        "bounds": {
+         "x": 0.8641791044776119,
+         "y": 0.0505,
+         "width": 0.0734,
+         "height": 0.0524
+        },
+        "sfRole": "icon"
+       },
+       {
+        "name": "Green Legend Crown",
+        "src": "/img/frames/m15/transform/crowns/floating/backRight/g.png",
+        "masks": [],
+        "bounds": {
+         "x": 0,
+         "y": 0,
+         "width": 1,
+         "height": 1
+        },
+        "sfRole": "crown"
+       },
+       {
+        "name": "Legend Crown Outline",
+        "src": "/img/frames/m15/crowns/m15CrownFloatingOutline.png",
+        "masks": [],
+        "bounds": {
+         "x": 0.028,
+         "y": 0.0172,
+         "width": 0.944,
+         "height": 0.1062
+        },
+        "sfRole": "crown"
+       },
+       {
+        "name": "Green Power/Toughness",
+        "src": "/img/frames/m15/borderless/pt/g.png",
+        "masks": [],
+        "bounds": {
+         "x": 0.764,
+         "y": 0.8861904761904762,
+         "width": 0.18266666666666667,
+         "height": 0.06666666666666667
+        },
+        "sfRole": "pt"
+       },
+       {
+        "name": "Green Frame",
+        "src": "/img/frames/m15/transform/borderlessAlt/back/g.png",
+        "masks": [],
+        "sfRole": "frame"
+       }
+      ],
+      "artSource": "/img/blank.png",
+      "artX": 0.07661691542288557,
+      "artY": 0.031627576403695803,
+      "artZoom": 1704,
+      "artRotate": "0",
+      "setSymbolSource": "/img/blank.png",
+      "setSymbolX": 0.8641791044776119,
+      "setSymbolY": 0.5707178393745558,
+      "setSymbolZoom": 115,
+      "watermarkSource": "/img/blank.png",
+      "watermarkX": 0.33880597014925373,
+      "watermarkY": 0.6609808102345416,
+      "watermarkZoom": 649,
+      "watermarkLeft": "#b79d58",
+      "watermarkRight": "none",
+      "watermarkOpacity": 0.4,
+      "version": "transformBorderlessAltBack",
+      "manaSymbols": [],
+      "infoYear": "2026",
+      "margins": false,
+      "bottomInfoTranslate": {
+       "x": 0,
+       "y": 0
+      },
+      "bottomInfoRotate": 0,
+      "bottomInfoZoom": 1,
+      "bottomInfoColor": "white",
+      "onload": null,
+      "hideBottomInfoBorder": false,
+      "showsFlavorBar": true,
+      "bottomInfo": {
+       "midLeft": {
+        "text": "{elemidinfo-set} • {elemidinfo-language}  {savex}{fontbelerenbsc}{fontsize3}{upinline1}￮{savex2}{elemidinfo-artist}",
+        "x": 0.0647,
+        "y": 0.9548,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "midLeft"
+       },
+       "topLeft": {
+        "text": "{elemidinfo-number}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "topLeft"
+       },
+       "note": {
+        "text": "{loadx2}{elemidinfo-note}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "note"
+       },
+       "rarity": {
+        "text": "{loadx}{elemidinfo-rarity}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "rarity"
+       },
+       "bottomLeft": {
+        "text": "NOT FOR SALE",
+        "x": 0.0647,
+        "y": 0.9719,
+        "width": 0.8707,
+        "height": 0.0143,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0143,
+        "color": "white",
+        "outlineWidth": 0.003
+       },
+       "wizards": {
+        "name": "wizards",
+        "text": "{ptshift0,0.0172}™ & © {elemidinfo-year} Wizards of the Coast",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0167,
+        "oneLine": true,
+        "font": "mplantin",
+        "size": 0.0162,
+        "color": "white",
+        "align": "right",
+        "outlineWidth": 0.003
+       },
+       "bottomRight": {
+        "text": "{ptshift0,0.0172}CardConjurer.com",
+        "x": 0.0647,
+        "y": 0.9548,
+        "width": 0.8707,
+        "height": 0.0143,
+        "oneLine": true,
+        "font": "mplantin",
+        "size": 0.0143,
+        "color": "white",
+        "align": "right",
+        "outlineWidth": 0.003
+       }
+      },
+      "artBounds": {
+       "x": 0,
+       "y": 0,
+       "width": 1,
+       "height": 0.9224
+      },
+      "setSymbolBounds": {
+       "x": 0.9213,
+       "y": 0.591,
+       "width": 0.12,
+       "height": 0.041,
+       "vertical": "center",
+       "horizontal": "right"
+      },
+      "watermarkBounds": {
+       "x": 0.5,
+       "y": 0.7762,
+       "width": 0.75,
+       "height": 0.2305
+      },
+      "text": {
+       "mana": {
+        "name": "Mana Cost",
+        "text": "",
+        "y": 0.0613,
+        "width": 0.9292,
+        "height": 0.03380952380952381,
+        "oneLine": true,
+        "size": 0.043345543345543344,
+        "align": "right",
+        "shadowX": -0.001,
+        "shadowY": 0.0029,
+        "manaCost": true,
+        "manaSpacing": 0
+       },
+       "title": {
+        "name": "Title",
+        "text": "Sigrun, Howl of the Wilds",
+        "x": 0.0854,
+        "y": 0.0522,
+        "width": 0.7547,
+        "height": 0.0543,
+        "oneLine": true,
+        "font": "belerenb",
+        "size": 0.0381,
+        "color": "white"
+       },
+       "type": {
+        "name": "Type",
+        "text": "Legendary Creature — Werewolf",
+        "x": 0.0854,
+        "y": 0.5664,
+        "width": 0.8292,
+        "height": 0.0543,
+        "oneLine": true,
+        "font": "belerenb",
+        "size": 0.0324,
+        "color": "white"
+       },
+       "rules": {
+        "name": "Rules Text",
+        "text": "Trample, haste\nWhenever Sigrun attacks, other Wolves and Werewolves you control get +2/+2 until end of turn.\nAt the beginning of each upkeep, if a player cast two or more spells last turn, transform Sigrun.",
+        "x": 0.086,
+        "y": 0.6303,
+        "width": 0.828,
+        "height": 0.2875,
+        "size": 0.0362,
+        "color": "white"
+       },
+       "pt": {
+        "name": "Power/Toughness",
+        "text": "6/5",
+        "x": 0.7928,
+        "y": 0.902,
+        "width": 0.1367,
+        "height": 0.0372,
+        "size": 0.0372,
+        "font": "belerenbsc",
+        "oneLine": true,
+        "align": "center",
+        "color": "white"
+       }
+      },
+      "infoNumber": "2026",
+      "infoRarity": "P",
+      "infoSet": "MTG",
+      "infoLanguage": "EN",
+      "infoArtist": "",
+      "infoNote": "",
+      "sfAutoFrame": "false",
+      "serialNumber": "",
+      "serialTotal": "",
+      "serialX": "",
+      "serialY": "",
+      "serialScale": "",
+      "sfFace": {
+       "side": "back",
+       "style": "borderless",
+       "colors": [
+        "G"
+       ],
+       "kind": "auto",
+       "icon": "sun",
+       "pips": []
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "borderless-transform-creature",
+   "name": "Borderless transform creature",
+   "category": "Two-sided cards",
+   "autoFrame": "false",
+   "card": {
+    "width": 2010,
+    "height": 2814,
+    "marginX": 0,
+    "marginY": 0,
+    "frames": [
+     {
+      "name": "Sun / moon Transform Icon",
+      "src": "/img/frames/m15/transform/icons/sun.svg",
+      "masks": [],
+      "bounds": {
+       "x": 0.0594,
+       "y": 0.0505,
+       "width": 0.0734,
+       "height": 0.0524
+      },
+      "sfRole": "icon"
+     },
+     {
+      "name": "Black Power/Toughness",
+      "src": "/img/frames/m15/borderless/pt/b.png",
+      "masks": [],
+      "bounds": {
+       "x": 0.764,
+       "y": 0.8861904761904762,
+       "width": 0.18266666666666667,
+       "height": 0.06666666666666667
+      },
+      "sfRole": "pt"
+     },
+     {
+      "name": "Black Frame",
+      "src": "/img/frames/m15/transform/borderlessAlt/b.png",
+      "masks": [],
+      "sfRole": "frame"
+     }
+    ],
+    "artSource": "/img/blank.png",
+    "artX": 0.07661691542288557,
+    "artY": 0.031627576403695803,
+    "artZoom": 1704,
+    "artRotate": "0",
+    "setSymbolSource": "/img/blank.png",
+    "setSymbolX": 0.8641791044776119,
+    "setSymbolY": 0.5707178393745558,
+    "setSymbolZoom": 115,
+    "watermarkSource": "/img/blank.png",
+    "watermarkX": 0.33880597014925373,
+    "watermarkY": 0.6609808102345416,
+    "watermarkZoom": 649,
+    "watermarkLeft": "#b79d58",
+    "watermarkRight": "none",
+    "watermarkOpacity": 0.4,
+    "version": "transformBorderlessAltFront",
+    "manaSymbols": [],
+    "infoYear": "2026",
+    "margins": false,
+    "bottomInfoTranslate": {
+     "x": 0,
+     "y": 0
+    },
+    "bottomInfoRotate": 0,
+    "bottomInfoZoom": 1,
+    "bottomInfoColor": "white",
+    "onload": null,
+    "hideBottomInfoBorder": false,
+    "showsFlavorBar": true,
+    "bottomInfo": {
+     "midLeft": {
+      "text": "{elemidinfo-set} • {elemidinfo-language}  {savex}{fontbelerenbsc}{fontsize3}{upinline1}￮{savex2}{elemidinfo-artist}",
+      "x": 0.0647,
+      "y": 0.9548,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "midLeft"
+     },
+     "topLeft": {
+      "text": "{elemidinfo-number}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "topLeft"
+     },
+     "note": {
+      "text": "{loadx2}{elemidinfo-note}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "note"
+     },
+     "rarity": {
+      "text": "{loadx}{elemidinfo-rarity}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "rarity"
+     },
+     "bottomLeft": {
+      "text": "NOT FOR SALE",
+      "x": 0.0647,
+      "y": 0.9719,
+      "width": 0.8707,
+      "height": 0.0143,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0143,
+      "color": "white",
+      "outlineWidth": 0.003
+     },
+     "wizards": {
+      "name": "wizards",
+      "text": "{ptshift0,0.0172}™ & © {elemidinfo-year} Wizards of the Coast",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0167,
+      "oneLine": true,
+      "font": "mplantin",
+      "size": 0.0162,
+      "color": "white",
+      "align": "right",
+      "outlineWidth": 0.003
+     },
+     "bottomRight": {
+      "text": "{ptshift0,0.0172}CardConjurer.com",
+      "x": 0.0647,
+      "y": 0.9548,
+      "width": 0.8707,
+      "height": 0.0143,
+      "oneLine": true,
+      "font": "mplantin",
+      "size": 0.0143,
+      "color": "white",
+      "align": "right",
+      "outlineWidth": 0.003
+     }
+    },
+    "artBounds": {
+     "x": 0,
+     "y": 0,
+     "width": 1,
+     "height": 0.9224
+    },
+    "setSymbolBounds": {
+     "x": 0.9213,
+     "y": 0.591,
+     "width": 0.12,
+     "height": 0.041,
+     "vertical": "center",
+     "horizontal": "right"
+    },
+    "watermarkBounds": {
+     "x": 0.5,
+     "y": 0.7762,
+     "width": 0.75,
+     "height": 0.2305
+    },
+    "text": {
+     "mana": {
+      "name": "Mana Cost",
+      "text": "{1}{B}",
+      "y": 0.0613,
+      "width": 0.9292,
+      "height": 0.03380952380952381,
+      "oneLine": true,
+      "size": 0.043345543345543344,
+      "align": "right",
+      "shadowX": -0.001,
+      "shadowY": 0.0029,
+      "manaCost": true,
+      "manaSpacing": 0
+     },
+     "title": {
+      "name": "Title",
+      "text": "Gravecrypt Acolyte",
+      "x": 0.16,
+      "y": 0.0522,
+      "width": 0.7547,
+      "height": 0.0543,
+      "oneLine": true,
+      "font": "belerenb",
+      "size": 0.0381,
+      "color": "white"
+     },
+     "type": {
+      "name": "Type",
+      "text": "Creature — Human Cleric",
+      "x": 0.0854,
+      "y": 0.5664,
+      "width": 0.8292,
+      "height": 0.0543,
+      "oneLine": true,
+      "font": "belerenb",
+      "size": 0.0324,
+      "color": "white"
+     },
+     "rules": {
+      "name": "Rules Text",
+      "text": "When this creature dies, return it to the battlefield transformed under its owner's control.",
+      "x": 0.086,
+      "y": 0.6303,
+      "width": 0.828,
+      "height": 0.2875,
+      "size": 0.0362,
+      "color": "white"
+     },
+     "reminder": {
+      "name": "Reverse PT",
+      "text": "3/3",
+      "x": 0.086,
+      "y": 0.842,
+      "width": 0.838,
+      "height": 0.0362,
+      "size": 0.0291,
+      "oneLine": true,
+      "color": "#aaa",
+      "align": "right",
+      "font": "belerenbsc"
+     },
+     "pt": {
+      "name": "Power/Toughness",
+      "text": "2/1",
+      "x": 0.7928,
+      "y": 0.905,
+      "width": 0.1367,
+      "height": 0.0372,
+      "size": 0.0372,
+      "font": "belerenbsc",
+      "oneLine": true,
+      "align": "center",
+      "color": "white",
+      "sfPtBaseline": 1
+     }
+    },
+    "infoNumber": "001",
+    "infoRarity": "U",
+    "infoSet": "MTG",
+    "infoLanguage": "EN",
+    "infoArtist": "",
+    "infoNote": "",
+    "sfAutoFrame": "false",
+    "serialNumber": "",
+    "serialTotal": "",
+    "serialX": "",
+    "serialY": "",
+    "serialScale": "",
+    "sfFace": {
+     "side": "front",
+     "style": "borderless",
+     "colors": "auto",
+     "kind": "auto",
+     "icon": "sun",
+     "pips": [],
+     "reminderSynced": "3/3"
+    },
+    "sfDFC": {
+     "other": {
+      "width": 2010,
+      "height": 2814,
+      "marginX": 0,
+      "marginY": 0,
+      "frames": [
+       {
+        "name": "Sun / moon Transform Icon",
+        "src": "/img/frames/m15/transform/icons/moon.svg",
+        "masks": [],
+        "bounds": {
+         "x": 0.8641791044776119,
+         "y": 0.0505,
+         "width": 0.0734,
+         "height": 0.0524
+        },
+        "sfRole": "icon"
+       },
+       {
+        "name": "Black Power/Toughness",
+        "src": "/img/frames/m15/borderless/pt/b.png",
+        "masks": [],
+        "bounds": {
+         "x": 0.764,
+         "y": 0.8861904761904762,
+         "width": 0.18266666666666667,
+         "height": 0.06666666666666667
+        },
+        "sfRole": "pt"
+       },
+       {
+        "name": "Black Frame",
+        "src": "/img/frames/m15/transform/borderlessAlt/back/b.png",
+        "masks": [],
+        "sfRole": "frame"
+       }
+      ],
+      "artSource": "/img/blank.png",
+      "artX": 0.07661691542288557,
+      "artY": 0.031627576403695803,
+      "artZoom": 1704,
+      "artRotate": "0",
+      "setSymbolSource": "/img/blank.png",
+      "setSymbolX": 0.8641791044776119,
+      "setSymbolY": 0.5707178393745558,
+      "setSymbolZoom": 115,
+      "watermarkSource": "/img/blank.png",
+      "watermarkX": 0.33880597014925373,
+      "watermarkY": 0.6609808102345416,
+      "watermarkZoom": 649,
+      "watermarkLeft": "#b79d58",
+      "watermarkRight": "none",
+      "watermarkOpacity": 0.4,
+      "version": "transformBorderlessAltBack",
+      "manaSymbols": [],
+      "infoYear": "2026",
+      "margins": false,
+      "bottomInfoTranslate": {
+       "x": 0,
+       "y": 0
+      },
+      "bottomInfoRotate": 0,
+      "bottomInfoZoom": 1,
+      "bottomInfoColor": "white",
+      "onload": null,
+      "hideBottomInfoBorder": false,
+      "showsFlavorBar": true,
+      "bottomInfo": {
+       "midLeft": {
+        "text": "{elemidinfo-set} • {elemidinfo-language}  {savex}{fontbelerenbsc}{fontsize3}{upinline1}￮{savex2}{elemidinfo-artist}",
+        "x": 0.0647,
+        "y": 0.9548,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "midLeft"
+       },
+       "topLeft": {
+        "text": "{elemidinfo-number}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "topLeft"
+       },
+       "note": {
+        "text": "{loadx2}{elemidinfo-note}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "note"
+       },
+       "rarity": {
+        "text": "{loadx}{elemidinfo-rarity}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "rarity"
+       },
+       "bottomLeft": {
+        "text": "NOT FOR SALE",
+        "x": 0.0647,
+        "y": 0.9719,
+        "width": 0.8707,
+        "height": 0.0143,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0143,
+        "color": "white",
+        "outlineWidth": 0.003
+       },
+       "wizards": {
+        "name": "wizards",
+        "text": "{ptshift0,0.0172}™ & © {elemidinfo-year} Wizards of the Coast",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0167,
+        "oneLine": true,
+        "font": "mplantin",
+        "size": 0.0162,
+        "color": "white",
+        "align": "right",
+        "outlineWidth": 0.003
+       },
+       "bottomRight": {
+        "text": "{ptshift0,0.0172}CardConjurer.com",
+        "x": 0.0647,
+        "y": 0.9548,
+        "width": 0.8707,
+        "height": 0.0143,
+        "oneLine": true,
+        "font": "mplantin",
+        "size": 0.0143,
+        "color": "white",
+        "align": "right",
+        "outlineWidth": 0.003
+       }
+      },
+      "artBounds": {
+       "x": 0,
+       "y": 0,
+       "width": 1,
+       "height": 0.9224
+      },
+      "setSymbolBounds": {
+       "x": 0.9213,
+       "y": 0.591,
+       "width": 0.12,
+       "height": 0.041,
+       "vertical": "center",
+       "horizontal": "right"
+      },
+      "watermarkBounds": {
+       "x": 0.5,
+       "y": 0.7762,
+       "width": 0.75,
+       "height": 0.2305
+      },
+      "text": {
+       "mana": {
+        "name": "Mana Cost",
+        "text": "",
+        "y": 0.0613,
+        "width": 0.9292,
+        "height": 0.03380952380952381,
+        "oneLine": true,
+        "size": 0.043345543345543344,
+        "align": "right",
+        "shadowX": -0.001,
+        "shadowY": 0.0029,
+        "manaCost": true,
+        "manaSpacing": 0
+       },
+       "title": {
+        "name": "Title",
+        "text": "Risen Gravelord",
+        "x": 0.0854,
+        "y": 0.0522,
+        "width": 0.7547,
+        "height": 0.0543,
+        "oneLine": true,
+        "font": "belerenb",
+        "size": 0.0381,
+        "color": "white"
+       },
+       "type": {
+        "name": "Type",
+        "text": "Creature — Zombie Cleric",
+        "x": 0.0854,
+        "y": 0.5664,
+        "width": 0.8292,
+        "height": 0.0543,
+        "oneLine": true,
+        "font": "belerenb",
+        "size": 0.0324,
+        "color": "white"
+       },
+       "rules": {
+        "name": "Rules Text",
+        "text": "Menace\nWhenever another creature you control dies, each opponent loses 1 life.",
+        "x": 0.086,
+        "y": 0.6303,
+        "width": 0.828,
+        "height": 0.2875,
+        "size": 0.0362,
+        "color": "white"
+       },
+       "pt": {
+        "name": "Power/Toughness",
+        "text": "3/3",
+        "x": 0.7928,
+        "y": 0.902,
+        "width": 0.1367,
+        "height": 0.0372,
+        "size": 0.0372,
+        "font": "belerenbsc",
+        "oneLine": true,
+        "align": "center",
+        "color": "white"
+       }
+      },
+      "infoNumber": "2026",
+      "infoRarity": "P",
+      "infoSet": "MTG",
+      "infoLanguage": "EN",
+      "infoArtist": "",
+      "infoNote": "",
+      "sfAutoFrame": "false",
+      "serialNumber": "",
+      "serialTotal": "",
+      "serialX": "",
+      "serialY": "",
+      "serialScale": "",
+      "sfFace": {
+       "side": "back",
+       "style": "borderless",
+       "colors": [
+        "B"
+       ],
+       "kind": "auto",
+       "icon": "sun",
+       "pips": []
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "borderless-transform-land",
+   "name": "Borderless legendary enchantment to land",
+   "category": "Two-sided cards",
+   "autoFrame": "false",
+   "card": {
+    "width": 2010,
+    "height": 2814,
+    "marginX": 0,
+    "marginY": 0,
+    "frames": [
+     {
+      "name": "Compass / land Transform Icon",
+      "src": "/img/frames/m15/transform/icons/compass.svg",
+      "masks": [],
+      "bounds": {
+       "x": 0.0594,
+       "y": 0.0505,
+       "width": 0.0734,
+       "height": 0.0524
+      },
+      "sfRole": "icon"
+     },
+     {
+      "name": "Blue Legend Crown",
+      "src": "/img/frames/m15/transform/crowns/floating/u.png",
+      "masks": [],
+      "bounds": {
+       "x": 0.0307,
+       "y": 0.0191,
+       "width": 0.9387,
+       "height": 0.1024
+      },
+      "sfRole": "crown"
+     },
+     {
+      "name": "Legend Crown Outline",
+      "src": "/img/frames/m15/crowns/m15CrownFloatingOutline.png",
+      "masks": [],
+      "bounds": {
+       "x": 0.028,
+       "y": 0.0172,
+       "width": 0.944,
+       "height": 0.1062
+      },
+      "sfRole": "crown"
+     },
+     {
+      "name": "Blue Frame",
+      "src": "/img/frames/m15/transform/borderlessAlt/u.png",
+      "masks": [],
+      "sfRole": "frame"
+     }
+    ],
+    "artSource": "/img/blank.png",
+    "artX": 0.07661691542288557,
+    "artY": 0.031627576403695803,
+    "artZoom": 1704,
+    "artRotate": "0",
+    "setSymbolSource": "/img/blank.png",
+    "setSymbolX": 0.8641791044776119,
+    "setSymbolY": 0.5707178393745558,
+    "setSymbolZoom": 115,
+    "watermarkSource": "/img/blank.png",
+    "watermarkX": 0.33880597014925373,
+    "watermarkY": 0.6609808102345416,
+    "watermarkZoom": 649,
+    "watermarkLeft": "#b79d58",
+    "watermarkRight": "none",
+    "watermarkOpacity": 0.4,
+    "version": "transformBorderlessAltFront",
+    "manaSymbols": [],
+    "infoYear": "2026",
+    "margins": false,
+    "bottomInfoTranslate": {
+     "x": 0,
+     "y": 0
+    },
+    "bottomInfoRotate": 0,
+    "bottomInfoZoom": 1,
+    "bottomInfoColor": "white",
+    "onload": null,
+    "hideBottomInfoBorder": false,
+    "showsFlavorBar": true,
+    "bottomInfo": {
+     "midLeft": {
+      "text": "{elemidinfo-set} • {elemidinfo-language}  {savex}{fontbelerenbsc}{fontsize3}{upinline1}￮{savex2}{elemidinfo-artist}",
+      "x": 0.0647,
+      "y": 0.9548,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "midLeft"
+     },
+     "topLeft": {
+      "text": "{elemidinfo-number}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "topLeft"
+     },
+     "note": {
+      "text": "{loadx2}{elemidinfo-note}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "note"
+     },
+     "rarity": {
+      "text": "{loadx}{elemidinfo-rarity}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "rarity"
+     },
+     "bottomLeft": {
+      "text": "NOT FOR SALE",
+      "x": 0.0647,
+      "y": 0.9719,
+      "width": 0.8707,
+      "height": 0.0143,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0143,
+      "color": "white",
+      "outlineWidth": 0.003
+     },
+     "wizards": {
+      "name": "wizards",
+      "text": "{ptshift0,0.0172}™ & © {elemidinfo-year} Wizards of the Coast",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0167,
+      "oneLine": true,
+      "font": "mplantin",
+      "size": 0.0162,
+      "color": "white",
+      "align": "right",
+      "outlineWidth": 0.003
+     },
+     "bottomRight": {
+      "text": "{ptshift0,0.0172}CardConjurer.com",
+      "x": 0.0647,
+      "y": 0.9548,
+      "width": 0.8707,
+      "height": 0.0143,
+      "oneLine": true,
+      "font": "mplantin",
+      "size": 0.0143,
+      "color": "white",
+      "align": "right",
+      "outlineWidth": 0.003
+     }
+    },
+    "artBounds": {
+     "x": 0,
+     "y": 0,
+     "width": 1,
+     "height": 0.9224
+    },
+    "setSymbolBounds": {
+     "x": 0.9213,
+     "y": 0.591,
+     "width": 0.12,
+     "height": 0.041,
+     "vertical": "center",
+     "horizontal": "right"
+    },
+    "watermarkBounds": {
+     "x": 0.5,
+     "y": 0.7762,
+     "width": 0.75,
+     "height": 0.2305
+    },
+    "text": {
+     "mana": {
+      "name": "Mana Cost",
+      "text": "{1}{U}{U}",
+      "y": 0.0613,
+      "width": 0.9292,
+      "height": 0.03380952380952381,
+      "oneLine": true,
+      "size": 0.043345543345543344,
+      "align": "right",
+      "shadowX": -0.001,
+      "shadowY": 0.0029,
+      "manaCost": true,
+      "manaSpacing": 0
+     },
+     "title": {
+      "name": "Title",
+      "text": "The Drowned Beacon",
+      "x": 0.16,
+      "y": 0.0522,
+      "width": 0.7547,
+      "height": 0.0543,
+      "oneLine": true,
+      "font": "belerenb",
+      "size": 0.0381,
+      "color": "white"
+     },
+     "type": {
+      "name": "Type",
+      "text": "Legendary Enchantment",
+      "x": 0.0854,
+      "y": 0.5664,
+      "width": 0.8292,
+      "height": 0.0543,
+      "oneLine": true,
+      "font": "belerenb",
+      "size": 0.0324,
+      "color": "white"
+     },
+     "rules": {
+      "name": "Rules Text",
+      "text": "At the beginning of your end step, scry 1. Then if there are seven or more cards in your graveyard, transform The Drowned Beacon.",
+      "x": 0.086,
+      "y": 0.6303,
+      "width": 0.828,
+      "height": 0.2875,
+      "size": 0.0362,
+      "color": "white"
+     },
+     "reminder": {
+      "name": "Reverse PT",
+      "text": "",
+      "x": 0.086,
+      "y": 0.842,
+      "width": 0.838,
+      "height": 0.0362,
+      "size": 0.0291,
+      "oneLine": true,
+      "color": "#aaa",
+      "align": "right",
+      "font": "belerenbsc"
+     },
+     "pt": {
+      "name": "Power/Toughness",
+      "text": "",
+      "x": 0.7928,
+      "y": 0.905,
+      "width": 0.1367,
+      "height": 0.0372,
+      "size": 0.0372,
+      "font": "belerenbsc",
+      "oneLine": true,
+      "align": "center",
+      "color": "white",
+      "sfPtBaseline": 1
+     }
+    },
+    "infoNumber": "001",
+    "infoRarity": "R",
+    "infoSet": "MTG",
+    "infoLanguage": "EN",
+    "infoArtist": "",
+    "infoNote": "",
+    "sfAutoFrame": "false",
+    "serialNumber": "",
+    "serialTotal": "",
+    "serialX": "",
+    "serialY": "",
+    "serialScale": "",
+    "sfFace": {
+     "side": "front",
+     "style": "borderless",
+     "colors": "auto",
+     "kind": "auto",
+     "icon": "compass",
+     "pips": [],
+     "reminderSynced": ""
+    },
+    "sfDFC": {
+     "other": {
+      "width": 2010,
+      "height": 2814,
+      "marginX": 0,
+      "marginY": 0,
+      "frames": [
+       {
+        "name": "Compass / land Transform Icon",
+        "src": "/img/frames/m15/transform/icons/land.svg",
+        "masks": [],
+        "bounds": {
+         "x": 0.8641791044776119,
+         "y": 0.0505,
+         "width": 0.0734,
+         "height": 0.0524
+        },
+        "sfRole": "icon"
+       },
+       {
+        "name": "Blue Legend Crown",
+        "src": "/img/frames/m15/transform/crowns/floating/backRight/u.png",
+        "masks": [],
+        "bounds": {
+         "x": 0,
+         "y": 0,
+         "width": 1,
+         "height": 1
+        },
+        "sfRole": "crown"
+       },
+       {
+        "name": "Legend Crown Outline",
+        "src": "/img/frames/m15/crowns/m15CrownFloatingOutline.png",
+        "masks": [],
+        "bounds": {
+         "x": 0.028,
+         "y": 0.0172,
+         "width": 0.944,
+         "height": 0.1062
+        },
+        "sfRole": "crown"
+       },
+       {
+        "name": "Blue Land Frame",
+        "src": "/img/frames/m15/transform/borderlessAlt/back/u.png",
+        "masks": [],
+        "sfRole": "frame"
+       }
+      ],
+      "artSource": "/img/blank.png",
+      "artX": 0.07661691542288557,
+      "artY": 0.031627576403695803,
+      "artZoom": 1704,
+      "artRotate": "0",
+      "setSymbolSource": "/img/blank.png",
+      "setSymbolX": 0.8641791044776119,
+      "setSymbolY": 0.5707178393745558,
+      "setSymbolZoom": 115,
+      "watermarkSource": "/img/blank.png",
+      "watermarkX": 0.33880597014925373,
+      "watermarkY": 0.6609808102345416,
+      "watermarkZoom": 649,
+      "watermarkLeft": "#b79d58",
+      "watermarkRight": "none",
+      "watermarkOpacity": 0.4,
+      "version": "transformBorderlessAltBack",
+      "manaSymbols": [],
+      "infoYear": "2026",
+      "margins": false,
+      "bottomInfoTranslate": {
+       "x": 0,
+       "y": 0
+      },
+      "bottomInfoRotate": 0,
+      "bottomInfoZoom": 1,
+      "bottomInfoColor": "white",
+      "onload": null,
+      "hideBottomInfoBorder": false,
+      "showsFlavorBar": true,
+      "bottomInfo": {
+       "midLeft": {
+        "text": "{elemidinfo-set} • {elemidinfo-language}  {savex}{fontbelerenbsc}{fontsize3}{upinline1}￮{savex2}{elemidinfo-artist}",
+        "x": 0.0647,
+        "y": 0.9548,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "midLeft"
+       },
+       "topLeft": {
+        "text": "{elemidinfo-number}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "topLeft"
+       },
+       "note": {
+        "text": "{loadx2}{elemidinfo-note}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "note"
+       },
+       "rarity": {
+        "text": "{loadx}{elemidinfo-rarity}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "rarity"
+       },
+       "bottomLeft": {
+        "text": "NOT FOR SALE",
+        "x": 0.0647,
+        "y": 0.9719,
+        "width": 0.8707,
+        "height": 0.0143,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0143,
+        "color": "white",
+        "outlineWidth": 0.003
+       },
+       "wizards": {
+        "name": "wizards",
+        "text": "{ptshift0,0.0172}™ & © {elemidinfo-year} Wizards of the Coast",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0167,
+        "oneLine": true,
+        "font": "mplantin",
+        "size": 0.0162,
+        "color": "white",
+        "align": "right",
+        "outlineWidth": 0.003
+       },
+       "bottomRight": {
+        "text": "{ptshift0,0.0172}CardConjurer.com",
+        "x": 0.0647,
+        "y": 0.9548,
+        "width": 0.8707,
+        "height": 0.0143,
+        "oneLine": true,
+        "font": "mplantin",
+        "size": 0.0143,
+        "color": "white",
+        "align": "right",
+        "outlineWidth": 0.003
+       }
+      },
+      "artBounds": {
+       "x": 0,
+       "y": 0,
+       "width": 1,
+       "height": 0.9224
+      },
+      "setSymbolBounds": {
+       "x": 0.9213,
+       "y": 0.591,
+       "width": 0.12,
+       "height": 0.041,
+       "vertical": "center",
+       "horizontal": "right"
+      },
+      "watermarkBounds": {
+       "x": 0.5,
+       "y": 0.7762,
+       "width": 0.75,
+       "height": 0.2305
+      },
+      "text": {
+       "mana": {
+        "name": "Mana Cost",
+        "text": "",
+        "y": 0.0613,
+        "width": 0.9292,
+        "height": 0.03380952380952381,
+        "oneLine": true,
+        "size": 0.043345543345543344,
+        "align": "right",
+        "shadowX": -0.001,
+        "shadowY": 0.0029,
+        "manaCost": true,
+        "manaSpacing": 0
+       },
+       "title": {
+        "name": "Title",
+        "text": "Beacon of the Deep",
+        "x": 0.0854,
+        "y": 0.0522,
+        "width": 0.7547,
+        "height": 0.0543,
+        "oneLine": true,
+        "font": "belerenb",
+        "size": 0.0381,
+        "color": "white"
+       },
+       "type": {
+        "name": "Type",
+        "text": "Legendary Land",
+        "x": 0.0854,
+        "y": 0.5664,
+        "width": 0.8292,
+        "height": 0.0543,
+        "oneLine": true,
+        "font": "belerenb",
+        "size": 0.0324,
+        "color": "white"
+       },
+       "rules": {
+        "name": "Rules Text",
+        "text": "{T}: Add {U}.\n{2}{U}, {T}: Draw a card, then discard a card.",
+        "x": 0.086,
+        "y": 0.6303,
+        "width": 0.828,
+        "height": 0.2875,
+        "size": 0.0362,
+        "color": "white"
+       },
+       "pt": {
+        "name": "Power/Toughness",
+        "text": "",
+        "x": 0.7928,
+        "y": 0.902,
+        "width": 0.1367,
+        "height": 0.0372,
+        "size": 0.0372,
+        "font": "belerenbsc",
+        "oneLine": true,
+        "align": "center",
+        "color": "white"
+       }
+      },
+      "infoNumber": "2026",
+      "infoRarity": "P",
+      "infoSet": "MTG",
+      "infoLanguage": "EN",
+      "infoArtist": "",
+      "infoNote": "",
+      "sfAutoFrame": "false",
+      "serialNumber": "",
+      "serialTotal": "",
+      "serialX": "",
+      "serialY": "",
+      "serialScale": "",
+      "sfFace": {
+       "side": "back",
+       "style": "borderless",
+       "colors": [
+        "U"
+       ],
+       "kind": "auto",
+       "icon": "compass",
+       "pips": []
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "extended-transform-legendary",
+   "name": "Extended-art legendary transform",
+   "category": "Two-sided cards",
+   "autoFrame": "false",
+   "card": {
+    "width": 2010,
+    "height": 2814,
+    "marginX": 0,
+    "marginY": 0,
+    "frames": [
+     {
+      "name": "Planeswalker Transform Icon",
+      "src": "/img/frames/m15/transform/icons/spark.svg",
+      "masks": [],
+      "bounds": {
+       "x": 0.0594,
+       "y": 0.0505,
+       "width": 0.0734,
+       "height": 0.0524
+      },
+      "sfRole": "icon"
+     },
+     {
+      "name": "Red Legend Crown",
+      "src": "/img/frames/m15/transform/crowns/regular/r.png",
+      "masks": [],
+      "bounds": {
+       "x": 0.0274,
+       "y": 0.0191,
+       "width": 0.9454,
+       "height": 0.1667
+      },
+      "sfRole": "crown"
+     },
+     {
+      "name": "Legend Crown Border Cover",
+      "src": "/img/black.png",
+      "masks": [],
+      "bounds": {
+       "x": 0.0394,
+       "y": 0.0277,
+       "width": 0.9214,
+       "height": 0.0177
+      },
+      "sfRole": "crown"
+     },
+     {
+      "name": "Red Power/Toughness",
+      "src": "/img/frames/m15/regular/m15PTR.png",
+      "masks": [],
+      "bounds": {
+       "x": 0.7573,
+       "y": 0.8848,
+       "width": 0.188,
+       "height": 0.0733
+      },
+      "sfRole": "pt"
+     },
+     {
+      "name": "Red Frame",
+      "src": "/img/frames/m15/transform/extended/rf.png",
+      "masks": [],
+      "sfRole": "frame"
+     }
+    ],
+    "artSource": "/img/blank.png",
+    "artX": 0.07661691542288557,
+    "artY": 0.031627576403695803,
+    "artZoom": 1704,
+    "artRotate": "0",
+    "setSymbolSource": "/img/blank.png",
+    "setSymbolX": 0.8641791044776119,
+    "setSymbolY": 0.5707178393745558,
+    "setSymbolZoom": 115,
+    "watermarkSource": "/img/blank.png",
+    "watermarkX": 0.33880597014925373,
+    "watermarkY": 0.6609808102345416,
+    "watermarkZoom": 649,
+    "watermarkLeft": "#b79d58",
+    "watermarkRight": "none",
+    "watermarkOpacity": 0.4,
+    "version": "transformExtendedFront",
+    "manaSymbols": [],
+    "infoYear": "2026",
+    "margins": false,
+    "bottomInfoTranslate": {
+     "x": 0,
+     "y": 0
+    },
+    "bottomInfoRotate": 0,
+    "bottomInfoZoom": 1,
+    "bottomInfoColor": "white",
+    "onload": null,
+    "hideBottomInfoBorder": false,
+    "showsFlavorBar": true,
+    "bottomInfo": {
+     "midLeft": {
+      "text": "{elemidinfo-set} • {elemidinfo-language}  {savex}{fontbelerenbsc}{fontsize3}{upinline1}￮{savex2}{elemidinfo-artist}",
+      "x": 0.0647,
+      "y": 0.9548,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "midLeft"
+     },
+     "topLeft": {
+      "text": "{elemidinfo-number}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "topLeft"
+     },
+     "note": {
+      "text": "{loadx2}{elemidinfo-note}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "note"
+     },
+     "rarity": {
+      "text": "{loadx}{elemidinfo-rarity}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "rarity"
+     },
+     "bottomLeft": {
+      "text": "NOT FOR SALE",
+      "x": 0.0647,
+      "y": 0.9719,
+      "width": 0.8707,
+      "height": 0.0143,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0143,
+      "color": "white",
+      "outlineWidth": 0.003
+     },
+     "wizards": {
+      "name": "wizards",
+      "text": "{ptshift0,0.0172}™ & © {elemidinfo-year} Wizards of the Coast",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0167,
+      "oneLine": true,
+      "font": "mplantin",
+      "size": 0.0162,
+      "color": "white",
+      "align": "right",
+      "outlineWidth": 0.003
+     },
+     "bottomRight": {
+      "text": "{ptshift0,0.0172}CardConjurer.com",
+      "x": 0.0647,
+      "y": 0.9548,
+      "width": 0.8707,
+      "height": 0.0143,
+      "oneLine": true,
+      "font": "mplantin",
+      "size": 0.0143,
+      "color": "white",
+      "align": "right",
+      "outlineWidth": 0.003
+     }
+    },
+    "artBounds": {
+     "x": 0,
+     "y": 0.081,
+     "width": 1,
+     "height": 0.531
+    },
+    "setSymbolBounds": {
+     "x": 0.9213,
+     "y": 0.591,
+     "width": 0.12,
+     "height": 0.041,
+     "vertical": "center",
+     "horizontal": "right"
+    },
+    "watermarkBounds": {
+     "x": 0.5,
+     "y": 0.7762,
+     "width": 0.75,
+     "height": 0.2305
+    },
+    "text": {
+     "mana": {
+      "name": "Mana Cost",
+      "text": "{1}{R}",
+      "y": 0.0613,
+      "width": 0.9292,
+      "height": 0.03380952380952381,
+      "oneLine": true,
+      "size": 0.043345543345543344,
+      "align": "right",
+      "shadowX": -0.001,
+      "shadowY": 0.0029,
+      "manaCost": true,
+      "manaSpacing": 0
+     },
+     "title": {
+      "name": "Title",
+      "text": "Corwin, Ember Scholar",
+      "x": 0.16,
+      "y": 0.0522,
+      "width": 0.7547,
+      "height": 0.0543,
+      "oneLine": true,
+      "font": "belerenb",
+      "size": 0.0381
+     },
+     "type": {
+      "name": "Type",
+      "text": "Legendary Creature — Human Wizard",
+      "x": 0.0854,
+      "y": 0.5664,
+      "width": 0.8292,
+      "height": 0.0543,
+      "oneLine": true,
+      "font": "belerenb",
+      "size": 0.0324,
+      "color": "white",
+      "shadowX": 0.0014,
+      "shadowY": 0.001
+     },
+     "rules": {
+      "name": "Rules Text",
+      "text": "Whenever you cast an instant or sorcery spell, Corwin deals 1 damage to each opponent. Then if you've cast three or more spells this turn, transform Corwin.",
+      "x": 0.086,
+      "y": 0.6303,
+      "width": 0.828,
+      "height": 0.2875,
+      "size": 0.0362
+     },
+     "reminder": {
+      "name": "Reverse PT",
+      "text": "3/4",
+      "x": 0.086,
+      "y": 0.842,
+      "width": 0.838,
+      "height": 0.0362,
+      "size": 0.0291,
+      "oneLine": true,
+      "color": "#666",
+      "align": "right",
+      "font": "belerenbsc"
+     },
+     "pt": {
+      "name": "Power/Toughness",
+      "text": "1/3",
+      "x": 0.7928,
+      "y": 0.905,
+      "width": 0.1367,
+      "height": 0.0372,
+      "size": 0.0372,
+      "font": "belerenbsc",
+      "oneLine": true,
+      "align": "center",
+      "sfPtBaseline": 1
+     }
+    },
+    "infoNumber": "001",
+    "infoRarity": "R",
+    "infoSet": "MTG",
+    "infoLanguage": "EN",
+    "infoArtist": "",
+    "infoNote": "",
+    "sfAutoFrame": "false",
+    "serialNumber": "",
+    "serialTotal": "",
+    "serialX": "",
+    "serialY": "",
+    "serialScale": "",
+    "sfFace": {
+     "side": "front",
+     "style": "extended",
+     "colors": "auto",
+     "kind": "auto",
+     "icon": "spark",
+     "pips": [],
+     "reminderSynced": "3/4"
+    },
+    "sfDFC": {
+     "other": {
+      "width": 2010,
+      "height": 2814,
+      "marginX": 0,
+      "marginY": 0,
+      "frames": [
+       {
+        "name": "Planeswalker Transform Icon",
+        "src": "/img/frames/m15/transform/icons/planeswalker.svg",
+        "masks": [],
+        "bounds": {
+         "x": 0.0594,
+         "y": 0.0505,
+         "width": 0.0734,
+         "height": 0.0524
+        },
+        "sfRole": "icon"
+       },
+       {
+        "name": "Red Legend Crown",
+        "src": "/img/frames/m15/transform/crowns/regular/r.png",
+        "masks": [],
+        "bounds": {
+         "x": 0.0274,
+         "y": 0.0191,
+         "width": 0.9454,
+         "height": 0.1667
+        },
+        "sfRole": "crown"
+       },
+       {
+        "name": "Legend Crown Border Cover",
+        "src": "/img/black.png",
+        "masks": [],
+        "bounds": {
+         "x": 0.0394,
+         "y": 0.0277,
+         "width": 0.9214,
+         "height": 0.0177
+        },
+        "sfRole": "crown"
+       },
+       {
+        "name": "Red Power/Toughness",
+        "src": "/img/frames/m15/transform/regular/ptR.png",
+        "masks": [],
+        "bounds": {
+         "x": 0.7573,
+         "y": 0.8848,
+         "width": 0.188,
+         "height": 0.0733
+        },
+        "sfRole": "pt"
+       },
+       {
+        "name": "Red Frame",
+        "src": "/img/frames/m15/transform/extended/rb.png",
+        "masks": [],
+        "sfRole": "frame"
+       }
+      ],
+      "artSource": "/img/blank.png",
+      "artX": 0.07661691542288557,
+      "artY": 0.031627576403695803,
+      "artZoom": 1704,
+      "artRotate": "0",
+      "setSymbolSource": "/img/blank.png",
+      "setSymbolX": 0.8641791044776119,
+      "setSymbolY": 0.5707178393745558,
+      "setSymbolZoom": 115,
+      "watermarkSource": "/img/blank.png",
+      "watermarkX": 0.33880597014925373,
+      "watermarkY": 0.6609808102345416,
+      "watermarkZoom": 649,
+      "watermarkLeft": "#b79d58",
+      "watermarkRight": "none",
+      "watermarkOpacity": 0.4,
+      "version": "transformExtendedBack",
+      "manaSymbols": [],
+      "infoYear": "2026",
+      "margins": false,
+      "bottomInfoTranslate": {
+       "x": 0,
+       "y": 0
+      },
+      "bottomInfoRotate": 0,
+      "bottomInfoZoom": 1,
+      "bottomInfoColor": "white",
+      "onload": null,
+      "hideBottomInfoBorder": false,
+      "showsFlavorBar": true,
+      "bottomInfo": {
+       "midLeft": {
+        "text": "{elemidinfo-set} • {elemidinfo-language}  {savex}{fontbelerenbsc}{fontsize3}{upinline1}￮{savex2}{elemidinfo-artist}",
+        "x": 0.0647,
+        "y": 0.9548,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "midLeft"
+       },
+       "topLeft": {
+        "text": "{elemidinfo-number}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "topLeft"
+       },
+       "note": {
+        "text": "{loadx2}{elemidinfo-note}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "note"
+       },
+       "rarity": {
+        "text": "{loadx}{elemidinfo-rarity}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "rarity"
+       },
+       "bottomLeft": {
+        "text": "NOT FOR SALE",
+        "x": 0.0647,
+        "y": 0.9719,
+        "width": 0.8707,
+        "height": 0.0143,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0143,
+        "color": "white",
+        "outlineWidth": 0.003
+       },
+       "wizards": {
+        "name": "wizards",
+        "text": "{ptshift0,0.0172}™ & © {elemidinfo-year} Wizards of the Coast",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0167,
+        "oneLine": true,
+        "font": "mplantin",
+        "size": 0.0162,
+        "color": "white",
+        "align": "right",
+        "outlineWidth": 0.003
+       },
+       "bottomRight": {
+        "text": "{ptshift0,0.0172}CardConjurer.com",
+        "x": 0.0647,
+        "y": 0.9548,
+        "width": 0.8707,
+        "height": 0.0143,
+        "oneLine": true,
+        "font": "mplantin",
+        "size": 0.0143,
+        "color": "white",
+        "align": "right",
+        "outlineWidth": 0.003
+       }
+      },
+      "artBounds": {
+       "x": 0,
+       "y": 0.081,
+       "width": 1,
+       "height": 0.531
+      },
+      "setSymbolBounds": {
+       "x": 0.9213,
+       "y": 0.591,
+       "width": 0.12,
+       "height": 0.041,
+       "vertical": "center",
+       "horizontal": "right"
+      },
+      "watermarkBounds": {
+       "x": 0.5,
+       "y": 0.7762,
+       "width": 0.75,
+       "height": 0.2305
+      },
+      "text": {
+       "mana": {
+        "name": "Mana Cost",
+        "text": "",
+        "y": 0.0613,
+        "width": 0.9292,
+        "height": 0.03380952380952381,
+        "oneLine": true,
+        "size": 0.043345543345543344,
+        "align": "right",
+        "shadowX": -0.001,
+        "shadowY": 0.0029,
+        "manaCost": true,
+        "manaSpacing": 0
+       },
+       "title": {
+        "name": "Title",
+        "text": "Corwin, Unbound Inferno",
+        "x": 0.16,
+        "y": 0.0522,
+        "width": 0.7547,
+        "height": 0.0543,
+        "oneLine": true,
+        "font": "belerenb",
+        "size": 0.0381,
+        "color": "white"
+       },
+       "type": {
+        "name": "Type",
+        "text": "Legendary Creature — Human Wizard",
+        "x": 0.1294,
+        "y": 0.5664,
+        "width": 0.7854,
+        "height": 0.0543,
+        "oneLine": true,
+        "font": "belerenb",
+        "size": 0.0324,
+        "color": "white",
+        "shadowX": 0.0014,
+        "shadowY": 0.001
+       },
+       "rules": {
+        "name": "Rules Text",
+        "text": "Instant and sorcery spells you cast deal 1 additional damage.\n{T}: Corwin deals 2 damage to any target.",
+        "x": 0.086,
+        "y": 0.6303,
+        "width": 0.828,
+        "height": 0.2875,
+        "size": 0.0362
+       },
+       "pt": {
+        "name": "Power/Toughness",
+        "text": "3/4",
+        "x": 0.7928,
+        "y": 0.902,
+        "width": 0.1367,
+        "height": 0.0372,
+        "size": 0.0372,
+        "font": "belerenbsc",
+        "oneLine": true,
+        "align": "center",
+        "color": "white"
+       }
+      },
+      "infoNumber": "2026",
+      "infoRarity": "P",
+      "infoSet": "MTG",
+      "infoLanguage": "EN",
+      "infoArtist": "",
+      "infoNote": "",
+      "sfAutoFrame": "false",
+      "serialNumber": "",
+      "serialTotal": "",
+      "serialX": "",
+      "serialY": "",
+      "serialScale": "",
+      "sfFace": {
+       "side": "back",
+       "style": "extended",
+       "colors": [
+        "R"
+       ],
+       "kind": "auto",
+       "icon": "spark",
+       "pips": []
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "nyx-transform",
+   "name": "Enchantment transform (Nyx)",
+   "category": "Two-sided cards",
+   "autoFrame": "false",
+   "card": {
+    "width": 2010,
+    "height": 2814,
+    "marginX": 0,
+    "marginY": 0,
+    "frames": [
+     {
+      "name": "Triangle Transform Icon",
+      "src": "/img/frames/m15/transform/icons/default.png",
+      "masks": [],
+      "bounds": {
+       "x": 0.0594,
+       "y": 0.0505,
+       "width": 0.0734,
+       "height": 0.0524
+      },
+      "sfRole": "icon"
+     },
+     {
+      "name": "Blue Power/Toughness",
+      "src": "/img/frames/m15/regular/m15PTU.png",
+      "masks": [],
+      "bounds": {
+       "x": 0.7573,
+       "y": 0.8848,
+       "width": 0.188,
+       "height": 0.0733
+      },
+      "sfRole": "pt"
+     },
+     {
+      "name": "Blue Frame",
+      "src": "/img/frames/m15/transform/nyx/frontU.png",
+      "masks": [],
+      "sfRole": "frame"
+     }
+    ],
+    "artSource": "/img/blank.png",
+    "artX": 0.07661691542288557,
+    "artY": 0.031627576403695803,
+    "artZoom": 1704,
+    "artRotate": "0",
+    "setSymbolSource": "/img/blank.png",
+    "setSymbolX": 0.8641791044776119,
+    "setSymbolY": 0.5707178393745558,
+    "setSymbolZoom": 115,
+    "watermarkSource": "/img/blank.png",
+    "watermarkX": 0.33880597014925373,
+    "watermarkY": 0.6609808102345416,
+    "watermarkZoom": 649,
+    "watermarkLeft": "#b79d58",
+    "watermarkRight": "none",
+    "watermarkOpacity": 0.4,
+    "version": "m15TransformFront",
+    "manaSymbols": [],
+    "infoYear": "2026",
+    "margins": false,
+    "bottomInfoTranslate": {
+     "x": 0,
+     "y": 0
+    },
+    "bottomInfoRotate": 0,
+    "bottomInfoZoom": 1,
+    "bottomInfoColor": "white",
+    "onload": null,
+    "hideBottomInfoBorder": false,
+    "showsFlavorBar": true,
+    "bottomInfo": {
+     "midLeft": {
+      "text": "{elemidinfo-set} • {elemidinfo-language}  {savex}{fontbelerenbsc}{fontsize3}{upinline1}￮{savex2}{elemidinfo-artist}",
+      "x": 0.0647,
+      "y": 0.9548,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "midLeft"
+     },
+     "topLeft": {
+      "text": "{elemidinfo-number}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "topLeft"
+     },
+     "note": {
+      "text": "{loadx2}{elemidinfo-note}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "note"
+     },
+     "rarity": {
+      "text": "{loadx}{elemidinfo-rarity}",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0171,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0171,
+      "color": "white",
+      "outlineWidth": 0.003,
+      "name": "rarity"
+     },
+     "bottomLeft": {
+      "text": "NOT FOR SALE",
+      "x": 0.0647,
+      "y": 0.9719,
+      "width": 0.8707,
+      "height": 0.0143,
+      "oneLine": true,
+      "font": "gothammedium",
+      "size": 0.0143,
+      "color": "white",
+      "outlineWidth": 0.003
+     },
+     "wizards": {
+      "name": "wizards",
+      "text": "{ptshift0,0.0172}™ & © {elemidinfo-year} Wizards of the Coast",
+      "x": 0.0647,
+      "y": 0.9377,
+      "width": 0.8707,
+      "height": 0.0167,
+      "oneLine": true,
+      "font": "mplantin",
+      "size": 0.0162,
+      "color": "white",
+      "align": "right",
+      "outlineWidth": 0.003
+     },
+     "bottomRight": {
+      "text": "{ptshift0,0.0172}CardConjurer.com",
+      "x": 0.0647,
+      "y": 0.9548,
+      "width": 0.8707,
+      "height": 0.0143,
+      "oneLine": true,
+      "font": "mplantin",
+      "size": 0.0143,
+      "color": "white",
+      "align": "right",
+      "outlineWidth": 0.003
+     }
+    },
+    "artBounds": {
+     "x": 0.0767,
+     "y": 0.1129,
+     "width": 0.8476,
+     "height": 0.4429
+    },
+    "setSymbolBounds": {
+     "x": 0.9213,
+     "y": 0.591,
+     "width": 0.12,
+     "height": 0.041,
+     "vertical": "center",
+     "horizontal": "right"
+    },
+    "watermarkBounds": {
+     "x": 0.5,
+     "y": 0.7762,
+     "width": 0.75,
+     "height": 0.2305
+    },
+    "text": {
+     "mana": {
+      "name": "Mana Cost",
+      "text": "{1}{U}",
+      "y": 0.0613,
+      "width": 0.9292,
+      "height": 0.03380952380952381,
+      "oneLine": true,
+      "size": 0.043345543345543344,
+      "align": "right",
+      "shadowX": -0.001,
+      "shadowY": 0.0029,
+      "manaCost": true,
+      "manaSpacing": 0
+     },
+     "title": {
+      "name": "Title",
+      "text": "Oracle of the Fates",
+      "x": 0.16,
+      "y": 0.0522,
+      "width": 0.7547,
+      "height": 0.0543,
+      "oneLine": true,
+      "font": "belerenb",
+      "size": 0.0381
+     },
+     "type": {
+      "name": "Type",
+      "text": "Enchantment Creature — Human Advisor",
+      "x": 0.0854,
+      "y": 0.5664,
+      "width": 0.8292,
+      "height": 0.0543,
+      "oneLine": true,
+      "font": "belerenb",
+      "size": 0.0324
+     },
+     "rules": {
+      "name": "Rules Text",
+      "text": "Whenever you scry, put a lore counter on this creature. Then if it has three or more, transform it.",
+      "x": 0.086,
+      "y": 0.6303,
+      "width": 0.828,
+      "height": 0.2875,
+      "size": 0.0362
+     },
+     "reminder": {
+      "name": "Reverse PT",
+      "text": "",
+      "x": 0.086,
+      "y": 0.842,
+      "width": 0.838,
+      "height": 0.0362,
+      "size": 0.0291,
+      "oneLine": true,
+      "color": "#666",
+      "align": "right",
+      "font": "belerenbsc"
+     },
+     "pt": {
+      "name": "Power/Toughness",
+      "text": "1/3",
+      "x": 0.7928,
+      "y": 0.905,
+      "width": 0.1367,
+      "height": 0.0372,
+      "size": 0.0372,
+      "font": "belerenbsc",
+      "oneLine": true,
+      "align": "center",
+      "sfPtBaseline": 1
+     }
+    },
+    "infoNumber": "001",
+    "infoRarity": "U",
+    "infoSet": "MTG",
+    "infoLanguage": "EN",
+    "infoArtist": "",
+    "infoNote": "",
+    "sfAutoFrame": "false",
+    "serialNumber": "",
+    "serialTotal": "",
+    "serialX": "",
+    "serialY": "",
+    "serialScale": "",
+    "sfFace": {
+     "side": "front",
+     "style": "nyx",
+     "colors": "auto",
+     "kind": "auto",
+     "icon": "arrow",
+     "pips": [],
+     "reminderSynced": ""
+    },
+    "sfDFC": {
+     "other": {
+      "width": 2010,
+      "height": 2814,
+      "marginX": 0,
+      "marginY": 0,
+      "frames": [
+       {
+        "name": "Triangle Transform Icon",
+        "src": "/img/frames/m15/transform/icons/downArrow.png",
+        "masks": [],
+        "bounds": {
+         "x": 0.8641791044776119,
+         "y": 0.0505,
+         "width": 0.0734,
+         "height": 0.0524
+        },
+        "sfRole": "icon"
+       },
+       {
+        "name": "Blue Frame",
+        "src": "/img/frames/m15/transform/nyx/new/backU.png",
+        "masks": [],
+        "sfRole": "frame"
+       }
+      ],
+      "artSource": "/img/blank.png",
+      "artX": 0.07661691542288557,
+      "artY": 0.031627576403695803,
+      "artZoom": 1704,
+      "artRotate": "0",
+      "setSymbolSource": "/img/blank.png",
+      "setSymbolX": 0.8641791044776119,
+      "setSymbolY": 0.5707178393745558,
+      "setSymbolZoom": 115,
+      "watermarkSource": "/img/blank.png",
+      "watermarkX": 0.33880597014925373,
+      "watermarkY": 0.6609808102345416,
+      "watermarkZoom": 649,
+      "watermarkLeft": "#b79d58",
+      "watermarkRight": "none",
+      "watermarkOpacity": 0.4,
+      "version": "m15TransformBackNew",
+      "manaSymbols": [],
+      "infoYear": "2026",
+      "margins": false,
+      "bottomInfoTranslate": {
+       "x": 0,
+       "y": 0
+      },
+      "bottomInfoRotate": 0,
+      "bottomInfoZoom": 1,
+      "bottomInfoColor": "white",
+      "onload": null,
+      "hideBottomInfoBorder": false,
+      "showsFlavorBar": true,
+      "bottomInfo": {
+       "midLeft": {
+        "text": "{elemidinfo-set} • {elemidinfo-language}  {savex}{fontbelerenbsc}{fontsize3}{upinline1}￮{savex2}{elemidinfo-artist}",
+        "x": 0.0647,
+        "y": 0.9548,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "midLeft"
+       },
+       "topLeft": {
+        "text": "{elemidinfo-number}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "topLeft"
+       },
+       "note": {
+        "text": "{loadx2}{elemidinfo-note}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "note"
+       },
+       "rarity": {
+        "text": "{loadx}{elemidinfo-rarity}",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0171,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0171,
+        "color": "white",
+        "outlineWidth": 0.003,
+        "name": "rarity"
+       },
+       "bottomLeft": {
+        "text": "NOT FOR SALE",
+        "x": 0.0647,
+        "y": 0.9719,
+        "width": 0.8707,
+        "height": 0.0143,
+        "oneLine": true,
+        "font": "gothammedium",
+        "size": 0.0143,
+        "color": "white",
+        "outlineWidth": 0.003
+       },
+       "wizards": {
+        "name": "wizards",
+        "text": "{ptshift0,0.0172}™ & © {elemidinfo-year} Wizards of the Coast",
+        "x": 0.0647,
+        "y": 0.9377,
+        "width": 0.8707,
+        "height": 0.0167,
+        "oneLine": true,
+        "font": "mplantin",
+        "size": 0.0162,
+        "color": "white",
+        "align": "right",
+        "outlineWidth": 0.003
+       },
+       "bottomRight": {
+        "text": "{ptshift0,0.0172}CardConjurer.com",
+        "x": 0.0647,
+        "y": 0.9548,
+        "width": 0.8707,
+        "height": 0.0143,
+        "oneLine": true,
+        "font": "mplantin",
+        "size": 0.0143,
+        "color": "white",
+        "align": "right",
+        "outlineWidth": 0.003
+       }
+      },
+      "artBounds": {
+       "x": 0.0767,
+       "y": 0.1129,
+       "width": 0.8476,
+       "height": 0.4429
+      },
+      "setSymbolBounds": {
+       "x": 0.9213,
+       "y": 0.591,
+       "width": 0.12,
+       "height": 0.041,
+       "vertical": "center",
+       "horizontal": "right"
+      },
+      "watermarkBounds": {
+       "x": 0.5,
+       "y": 0.7762,
+       "width": 0.75,
+       "height": 0.2305
+      },
+      "text": {
+       "mana": {
+        "name": "Mana Cost",
+        "text": "",
+        "y": 0.0613,
+        "width": 0.9292,
+        "height": 0.03380952380952381,
+        "oneLine": true,
+        "size": 0.043345543345543344,
+        "align": "right",
+        "shadowX": -0.001,
+        "shadowY": 0.0029,
+        "manaCost": true,
+        "manaSpacing": 0
+       },
+       "title": {
+        "name": "Title",
+        "text": "Thread of Destiny",
+        "x": 0.0854,
+        "y": 0.0522,
+        "width": 0.7547,
+        "height": 0.0543,
+        "oneLine": true,
+        "font": "belerenb",
+        "size": 0.0381,
+        "color": "white"
+       },
+       "type": {
+        "name": "Type",
+        "text": "Enchantment",
+        "x": 0.0854,
+        "y": 0.5664,
+        "width": 0.8292,
+        "height": 0.0543,
+        "oneLine": true,
+        "font": "belerenb",
+        "size": 0.0324,
+        "color": "white"
+       },
+       "rules": {
+        "name": "Rules Text",
+        "text": "At the beginning of your upkeep, scry 2, then draw a card.",
+        "x": 0.086,
+        "y": 0.6303,
+        "width": 0.828,
+        "height": 0.2875,
+        "size": 0.0362
+       },
+       "pt": {
+        "name": "Power/Toughness",
+        "text": "",
+        "x": 0.7928,
+        "y": 0.902,
+        "width": 0.1367,
+        "height": 0.0372,
+        "size": 0.0372,
+        "font": "belerenbsc",
+        "oneLine": true,
+        "align": "center",
+        "color": "white"
+       }
+      },
+      "infoNumber": "2026",
+      "infoRarity": "P",
+      "infoSet": "MTG",
+      "infoLanguage": "EN",
+      "infoArtist": "",
+      "infoNote": "",
+      "sfAutoFrame": "false",
+      "serialNumber": "",
+      "serialTotal": "",
+      "serialX": "",
+      "serialY": "",
+      "serialScale": "",
+      "sfFace": {
+       "side": "back",
+       "style": "nyx",
+       "colors": [
+        "U"
+       ],
+       "kind": "auto",
+       "icon": "arrow",
+       "pips": []
+      }
+     }
+    }
    }
   },
   {
    "id": "mdfc",
    "name": "Modal double-faced",
-   "category": "Double-faced",
+   "category": "Two-sided cards",
    "autoFrame": "false",
    "card": {
     "width": 2010,

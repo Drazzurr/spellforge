@@ -121,13 +121,53 @@ module.exports = [
     pack: { group: 'Standard-3', pack: 'M15Mutate', frames: ['Green Frame', 'Green Power/Toughness'] },
     text: { title: 'Mossback Behemoth', mana: '{3}{G}{G}', type: 'Creature — Beast', mutate: 'Mutate {2}{G} {i}(If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.){/i}', rules2: 'Trample\nWhenever this creature mutates, put two +1/+1 counters on it.', pt: '5/5' },
   },
+  // Two-sided presets are built as a transform front, then src/ui/faces.js gives them their
+  // back face (twoSided: frame style, transform icon and the back face's text), so both faces
+  // come ready with matching frames, icons and the grey back-face P/T on the front.
   {
-    id: 'transform-front', name: 'Transform (two-sided)', category: 'Double-faced',
+    id: 'transform-front', name: 'Transform (two-sided)', category: 'Two-sided cards',
     pack: { group: 'DFC', pack: 'M15TransformFront', frames: ['Black Frame', 'Black Power/Toughness'] },
     text: { title: 'Village Recluse', mana: '{1}{B}', type: 'Creature — Human Werewolf', rules: 'At the beginning of each upkeep, if no spells were cast last turn, transform this creature.', pt: '2/2' },
+    twoSided: { style: 'regular', icon: 'arrow', back: { title: 'Moonrise Ravager', type: 'Creature — Werewolf', rules: 'At the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature.', pt: '4/3' } },
   },
   {
-    id: 'mdfc', name: 'Modal double-faced', category: 'Double-faced',
+    id: 'transform-legendary', name: 'Legendary transform', category: 'Two-sided cards',
+    pack: { group: 'DFC', pack: 'M15TransformFront', frames: ['Black Frame', 'Black Power/Toughness'] },
+    text: { title: 'Aldric, Lantern Warden', mana: '{1}{W}{W}', type: 'Legendary Creature — Human Cleric', rules: 'Vigilance\nWhen you gain life for the third time each turn, transform Aldric.', pt: '2/3' },
+    twoSided: { style: 'regular', icon: 'sun', back: { title: 'Aldric, Dawn Ascendant', type: 'Legendary Creature — Angel Cleric', rules: 'Flying, vigilance, lifelink\nOther creatures you control get +1/+1.', pt: '4/4' } },
+  },
+  {
+    id: 'borderless-transform-legendary', name: 'Borderless legendary transform', category: 'Two-sided cards',
+    pack: { group: 'DFC', pack: 'M15TransformFront', frames: ['Black Frame', 'Black Power/Toughness'] },
+    text: { title: 'Sigrun, Moonlit Huntress', mana: '{2}{G}{G}', type: 'Legendary Creature — Human Werewolf', rules: 'Trample\nAt the beginning of each upkeep, if no spells were cast last turn, transform Sigrun.', pt: '3/3' },
+    twoSided: { style: 'borderless', icon: 'sun', back: { title: 'Sigrun, Howl of the Wilds', type: 'Legendary Creature — Werewolf', rules: 'Trample, haste\nWhenever Sigrun attacks, other Wolves and Werewolves you control get +2/+2 until end of turn.\nAt the beginning of each upkeep, if a player cast two or more spells last turn, transform Sigrun.', pt: '6/5' } },
+  },
+  {
+    id: 'borderless-transform-creature', name: 'Borderless transform creature', category: 'Two-sided cards',
+    pack: { group: 'DFC', pack: 'M15TransformFront', frames: ['Black Frame', 'Black Power/Toughness'] },
+    text: { title: 'Gravecrypt Acolyte', mana: '{1}{B}', type: 'Creature — Human Cleric', rules: 'When this creature dies, return it to the battlefield transformed under its owner\'s control.', pt: '2/1' },
+    twoSided: { style: 'borderless', icon: 'sun', back: { title: 'Risen Gravelord', type: 'Creature — Zombie Cleric', rules: 'Menace\nWhenever another creature you control dies, each opponent loses 1 life.', pt: '3/3' } },
+  },
+  {
+    id: 'borderless-transform-land', name: 'Borderless legendary enchantment to land', category: 'Two-sided cards',
+    pack: { group: 'DFC', pack: 'M15TransformFront', frames: ['Black Frame', 'Black Power/Toughness'] },
+    text: { title: 'The Drowned Beacon', mana: '{1}{U}{U}', type: 'Legendary Enchantment', rules: 'At the beginning of your end step, scry 1. Then if there are seven or more cards in your graveyard, transform The Drowned Beacon.' },
+    twoSided: { style: 'borderless', icon: 'compass', back: { title: 'Beacon of the Deep', type: 'Legendary Land', rules: '{T}: Add {U}.\n{2}{U}, {T}: Draw a card, then discard a card.' } },
+  },
+  {
+    id: 'extended-transform-legendary', name: 'Extended-art legendary transform', category: 'Two-sided cards',
+    pack: { group: 'DFC', pack: 'M15TransformFront', frames: ['Black Frame', 'Black Power/Toughness'] },
+    text: { title: 'Corwin, Ember Scholar', mana: '{1}{R}', type: 'Legendary Creature — Human Wizard', rules: 'Whenever you cast an instant or sorcery spell, Corwin deals 1 damage to each opponent. Then if you\'ve cast three or more spells this turn, transform Corwin.', pt: '1/3' },
+    twoSided: { style: 'extended', icon: 'spark', back: { title: 'Corwin, Unbound Inferno', type: 'Legendary Creature — Human Wizard', rules: 'Instant and sorcery spells you cast deal 1 additional damage.\n{T}: Corwin deals 2 damage to any target.', pt: '3/4' } },
+  },
+  {
+    id: 'nyx-transform', name: 'Enchantment transform (Nyx)', category: 'Two-sided cards',
+    pack: { group: 'DFC', pack: 'M15TransformFront', frames: ['Black Frame', 'Black Power/Toughness'] },
+    text: { title: 'Oracle of the Fates', mana: '{1}{U}', type: 'Enchantment Creature — Human Advisor', rules: 'Whenever you scry, put a lore counter on this creature. Then if it has three or more, transform it.', pt: '1/3' },
+    twoSided: { style: 'nyx', icon: 'arrow', back: { title: 'Thread of Destiny', type: 'Enchantment', rules: 'At the beginning of your upkeep, scry 2, then draw a card.' } },
+  },
+  {
+    id: 'mdfc', name: 'Modal double-faced', category: 'Two-sided cards',
     pack: { group: 'Modal-1', pack: 'ModalRegular', frames: ['Green Frame (Front)', 'Green Power/Toughness'] },
     text: { title: 'Rootcaller Druid', mana: '{1}{G}', type: 'Creature — Elf Druid', rules: '{T}: Add {G}.', pt: '1/2' },
   },

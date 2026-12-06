@@ -119,6 +119,16 @@ function rarityFor(card) {
     await page.goto(`${origin}${BASE}creator/?automation`);
     await page.waitForFunction(() => window.__spellforgeReady === true, null, { timeout: 180000 });
     const r = await build(page, def);
+    if (def.twoSided) {
+      // Give it its back face the way the editor's "Make this card two-sided" does.
+      r.card = await page.evaluate(async (ts) => {
+        const t = { mana: '', title: '', type: '', rules: '', pt: '', ...ts.back };
+        await window.spellforgeFaces.makeTwoSided({ style: ts.style, icon: ts.icon, backText: t });
+        await spellforge.whenIdle();
+        return spellforge.getCard();
+      }, def.twoSided);
+      if (!r.card.sfDFC?.other) throw new Error(`${def.id}: no back face`);
+    }
     // A printed-looking collector line ("001 R") instead of Card Conjurer's page defaults
     // (the current year as the number and "P" for promo).
     r.card.infoNumber = def.number || '001';
@@ -127,6 +137,12 @@ function rarityFor(card) {
     if (previews) {
       const png = await page.evaluate(() => spellforge.exportPNG({ type: 'image/jpeg', quality: 0.7 }));
       fs.writeFileSync(path.join(previews, `${def.id}.jpg`), Buffer.from(png.split(',')[1], 'base64'));
+      if (def.twoSided) {
+        await page.evaluate(() => window.spellforgeFaces.showSide('back'));
+        await page.evaluate(() => spellforge.whenIdle());
+        const back = await page.evaluate(() => spellforge.exportPNG({ type: 'image/jpeg', quality: 0.7 }));
+        fs.writeFileSync(path.join(previews, `${def.id}-back.jpg`), Buffer.from(back.split(',')[1], 'base64'));
+      }
     }
     console.log(`ok  ${def.id} (${r.card.version}, ${r.card.frames.length} frames)`);
   }
