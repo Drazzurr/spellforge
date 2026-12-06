@@ -260,7 +260,8 @@
     },
     // No promptSync: the browser's own prompt() works on phones.
     autosave(json) {
-      statePut({ key: 'autosave', json, name: cardName(json), savedAt: Date.now() });
+      const title = window.card?.text?.title?.text;
+      statePut({ key: 'autosave', json, name: typeof title === 'string' ? title : cardName(json), savedAt: Date.now() });
     },
     async getRecovery() {
       const rec = await stateGet('autosave').catch(() => null);
