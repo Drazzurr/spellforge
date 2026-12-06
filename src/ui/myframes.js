@@ -240,6 +240,62 @@
     window.drawFrames();
   }
 
+  /**
+   * Where the art shows through a style's frame: the bounding box of every big see-through
+   * area (small specks and the cut-off card corners don't count), found on a small copy of
+   * the frame. A normal frame gives the art window, a borderless one the whole card, a
+   * full-art one everything inside the border.
+   */
+  async function artAreaOf(src) {
+    const img = await loadImage(src);
+    const w = 201;
+    const h = 281;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, w, h);
+    const d = ctx.getImageData(0, 0, w, h).data;
+    const clear = (i) => d[i * 4 + 3] < 40;
+    const seen = new Uint8Array(w * h);
+    const minArea = w * h * 0.02;
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let s = 0; s < w * h; s++) {
+      if (seen[s] || !clear(s)) continue;
+      const stack = [s];
+      seen[s] = 1;
+      let n = 0, a0 = w, b0 = h, a1 = 0, b1 = 0;
+      while (stack.length) {
+        const i = stack.pop();
+        n++;
+        const x = i % w;
+        const y = (i - x) / w;
+        if (x < a0) a0 = x;
+        if (x > a1) a1 = x;
+        if (y < b0) b0 = y;
+        if (y > b1) b1 = y;
+        for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1]) {
+          if (j >= 0 && !seen[j] && clear(j)) {
+            seen[j] = 1;
+            stack.push(j);
+          }
+        }
+      }
+      if (n < minArea) continue;
+      x0 = Math.min(x0, a0);
+      y0 = Math.min(y0, b0);
+      x1 = Math.max(x1, a1);
+      y1 = Math.max(y1, b1);
+    }
+    if (x1 < 0) return null;
+    // One step of slack on every side so the art always reaches under the frame's edge.
+    const fx = (v) => Math.min(1, Math.max(0, v / w));
+    const fy = (v) => Math.min(1, Math.max(0, v / h));
+    const bx = fx(x0 - 1);
+    const by = fy(y0 - 1);
+    return { x: bx, y: by, width: fx(x1 + 2) - bx, height: fy(y1 + 2) - by };
+  }
+
   async function applyStyle(style) {
     await ensureStandardLayout();
     // Show that normal auto-frame is off for this card (it would be skipped anyway).
@@ -252,6 +308,14 @@
     }
     window.card.sfFrameStyle = { id: style.id, name: style.name, pt: style.pt, crown: style.crown };
     setLayers(window.card.sfFrameStyle, style.frame);
+    // Fit the art to where this frame shows it (borderless and full-art frames show more).
+    try {
+      const area = await artAreaOf(style.frame);
+      if (area && area.width > 0.2 && area.height > 0.2) {
+        window.card.artBounds = area;
+        if (window.art?.width && typeof window.autoFitArt === 'function') window.autoFitArt();
+      }
+    } catch {}
     await window.spellforge?.whenIdle?.();
     document.dispatchEvent(new Event('change')); // undo snapshot + auto-save
     renderList();
