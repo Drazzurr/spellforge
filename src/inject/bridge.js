@@ -665,6 +665,7 @@
       for (const p of list.filter((x) => x.category === cat)) {
         const b = document.createElement('button');
         b.className = 'sf-picker-item';
+        if (p.card?.sfDFC?.other) b.dataset.twoSided = p.card.sfDFC.other.sfFace?.style || 'regular';
         const name = document.createElement('span');
         name.className = 'sf-picker-name';
         name.textContent = p.name;

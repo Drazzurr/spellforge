@@ -349,6 +349,7 @@
     function presetTile(p, run, { star = false } = {}) {
       const tile = h('div', { class: 'sf-d-tpl' });
       const b = h('button', { type: 'button', class: 'sf-d-tpl-open', 'aria-label': `New ${p.name}`, onclick: run });
+      if (p.card?.sfDFC?.other) b.dataset.twoSided = p.card.sfDFC.other.sfFace?.style || 'regular';
       const src = presetThumb(p);
       const img = src ? h('img', { class: 'sf-d-thumb sf-d-framethumb', src, alt: '', loading: 'lazy', decoding: 'async' }) : null;
       const fallback = h('div', { class: 'sf-d-thumb sf-d-nothumb', html: `${svg('frame')}<small>Preview downloads with the frame</small>` });

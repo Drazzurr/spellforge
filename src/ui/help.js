@@ -71,7 +71,10 @@
     ['.sf-faces-row', 'The frame\'s kind: normal, artifact, vehicle or land, or worked out from the type line.', 'two-sided', /^Frame kind/],
     ['.sf-faces-row', 'Colour indicator dots beside the type line, used on back faces that have no mana cost.', 'two-sided', /^Colou?r pips/],
     ['.sf-faces-row', 'The symbol in the top-left corner that shows which face this is (sun and moon, compass, and so on). Applies to both faces.', 'two-sided', /^Transform icon/],
-    ['.sf-faces-row', 'The frame style for both faces.', 'two-sided', /^Frame style/],
+    ['.sf-faces-row', 'The frame style for both faces: regular, borderless (art fills the whole card), extended art (art runs edge to edge behind the name), Nyx or snow. Changing it refits the art and text colours on both faces.', 'two-sided', /^Frame style/],
+    ['[data-two-sided="borderless"]', 'Starts a two-sided card with borderless frames on both faces: art fills the whole card, with floating legend crowns, transform icons and the back face\'s P/T on the front. Switch faces with Front and Back above the card.', 'two-sided'],
+    ['[data-two-sided="extended"]', 'Starts a two-sided card with extended-art frames on both faces, transform icons and the back face\'s P/T on the front. Switch faces with Front and Back above the card.', 'two-sided'],
+    ['[data-two-sided]', 'Starts a two-sided (transform) card with matching frames on both faces, transform icons and the back face\'s P/T on the front. Switch faces with Front and Back above the card.', 'two-sided'],
     ['.sf-faces-off', 'Turn this back into a one-sided card. The back face is deleted.', 'two-sided'],
     // ---- Card Conjurer: text tab
     ['#text-options', 'The card\'s text boxes. Tap one (Title, Type, Rules, Power/Toughness...) to edit it below.', 'text'],
@@ -307,6 +310,7 @@
     [/^Frame kind/, 'Normal, artifact, vehicle or land frame, or worked out from the type line.', 'two-sided'],
     [/^Colou?r pips/, 'Colour indicator dots for faces without a mana cost.', 'two-sided'],
     [/^Transform icon/, 'The corner symbol that marks front and back.', 'two-sided'],
+    [/Two-sided cards$/, 'Cards with a front and a back (transform), ready made: regular, borderless, extended art and Nyx, with matching frames and icons on both faces.', 'two-sided'],
     // dashboard section and group headings
     [/^Recent projects/, 'Your last edited cards. Tap one to keep editing.', 'library'],
     [/^Your collections/, 'Collections group cards into a set with a code, symbol and numbers.', 'sets'],
@@ -402,10 +406,13 @@
     },
     {
       id: 'two-sided', title: 'Two-sided cards', sum: 'Transform and other double-faced cards',
-      body: `<ol><li>In the <b>Frame</b> tab, press <b>Make this card two-sided</b>.</li>
+      body: `<p>Quickest start: <b>New</b> (or <b>Templates</b> on Home) &gt; <b>Two-sided cards</b>. There are ready-made transform cards with both faces set up: regular, legendary, <b>borderless legendary</b> (borderless on both sides), borderless creature, borderless enchantment to land, extended art and Nyx enchantment.</p>
+<p>To turn a card you already made into one:</p>
+<ol><li>In the <b>Frame</b> tab, press <b>Make this card two-sided</b>.</li>
 <li>Use <b>Front</b> and <b>Back</b> (above the card) to switch faces. Each face has its own text, art and frame.</li>
 <li>The back face has no mana cost, so choose its <b>Frame colour</b> and <b>Colour pips</b> by hand.</li>
 <li><b>Transform icon</b> sets the corner symbol (sun and moon, and others). The front shows the back's P/T in grey, like real cards.</li>
+<li><b>Frame style</b> changes both faces at once: Regular, Borderless, Extended art, Nyx or Snow.</li>
 <li>Save once: both faces are one card in the Library. Exports, print sheets and Tabletop Simulator include both faces (in Tabletop Simulator they are one card you can flip between states).</li></ol>
 <p><b>Remove back face</b> turns it back into a normal card.</p>`,
     },

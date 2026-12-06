@@ -25,12 +25,17 @@
   const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green', M: 'Multicolored', A: 'Artifact', C: 'Colorless', L: 'Land', V: 'Vehicle' };
 
   // ------------------------------------------------------------------ frame geometry (Card Conjurer's transform packs)
-  const STYLES = { regular: 'Regular', nyx: 'Nyx (enchantment)', snow: 'Snow' };
+  const STYLES = { regular: 'Regular', borderless: 'Borderless', extended: 'Extended art', nyx: 'Nyx (enchantment)', snow: 'Snow' };
   const AVAILABLE = {
     regular: { front: 'W U B R G M A V L C WL UL BL RL GL ML', back: 'W U B R G M A V L C WL UL BL RL GL ML' },
     nyx: { front: 'W U B R G M A C', back: 'W U B R G M A C' },
     snow: { front: 'W U B R G M A L WL UL BL RL GL ML', back: 'W U B R G M A L' },
+    borderless: { front: 'W U B R G M A C L', back: 'W U B R G M A C L' },
+    extended: { front: 'W U B R G M A L', back: 'W U B R G M A L' },
   };
+  // Borderless and extended-art faces are whole-card art with their own frame images
+  // (Card Conjurer's "Transform Borderless (Alt)" and "Transform Extended" packs).
+  const FULL_ART = { borderless: true, extended: true };
   const ICONS = {
     arrow: ['Triangle', 'default.png', 'downArrow.png'],
     sun: ['Sun / moon', 'sun.svg', 'moon.svg'],
@@ -81,6 +86,36 @@
       pt: { name: 'Power/Toughness', text: '', x: 0.7928, y: 0.902, width: 0.1367, height: 0.0372, size: 0.0372, font: 'belerenbsc', oneLine: true, align: 'center', color: 'white' },
     },
   };
+  // Where each style differs from the regular transform layout: art window, card version,
+  // text box positions and colours (borderless boxes are dark, so their text is white).
+  const WHITE = { color: 'white' };
+  const LAYOUT = {
+    regular: { art: { x: 0.0767, y: 0.1129, width: 0.8476, height: 0.4429 }, version: { front: 'm15TransformFront', back: 'm15TransformBackNew' }, text: {} },
+    borderless: {
+      art: { x: 0, y: 0, width: 1, height: 0.9224 },
+      version: { front: 'transformBorderlessAltFront', back: 'transformBorderlessAltBack' },
+      text: { front: { title: WHITE, type: WHITE, rules: WHITE, pt: WHITE, reminder: { color: '#aaa' } }, back: { title: WHITE, type: WHITE, rules: WHITE, pt: WHITE } },
+    },
+    extended: {
+      art: { x: 0, y: 0.081, width: 1, height: 0.531 },
+      version: { front: 'transformExtendedFront', back: 'transformExtendedBack' },
+      // The extended back face has its icon circle on the left of the name bar (so the icon goes
+      // there too) and a colour dot built into its type bar, so its title and type line start further right.
+      text: { front: { type: { color: 'white', shadowX: 0.0014, shadowY: 0.001 } }, back: { title: { x: 0.16 }, type: { x: 0.1294, width: 0.7854, color: 'white', shadowX: 0.0014, shadowY: 0.001 } } },
+    },
+  };
+  const layoutOf = (style) => LAYOUT[style] || LAYOUT.regular;
+  /** The text boxes of one face in one style. */
+  function textFor(side, style) {
+    const extra = layoutOf(style).text[side] || {};
+    const out = {};
+    for (const [k, box] of Object.entries(TEXT[side])) out[k] = { ...box, ...(extra[k] || {}) };
+    return out;
+  }
+  const BORDERLESS_PT_BOUNDS = { x: 1146 / 1500, y: 1861 / 2100, width: 274 / 1500, height: 140 / 2100 };
+  const FLOATING_CROWN_BOUNDS = { x: 0.0307, y: 0.0191, width: 0.9387, height: 0.1024 };
+  const FLOATING_OUTLINE = { name: 'Legend Crown Outline', src: '/img/frames/m15/crowns/m15CrownFloatingOutline.png', masks: [], bounds: { x: 0.028, y: 0.0172, width: 0.944, height: 0.1062 } };
+
   // The type line moves right to make room for colour indicator pips (Card Conjurer's advice).
   const PIP_SHIFT = { front: 66 / 2010, back: 88 / 2010 };
 
@@ -99,8 +134,25 @@
 
   function letterPath(side, style, letter) {
     const ok = (st) => AVAILABLE[st][side].split(' ').includes(letter);
+    if (FULL_ART[style]) {
+      // No coloured-land or vehicle versions: coloured lands use their colour, vehicles the artifact frame.
+      let L = letter;
+      if (!ok(style)) L = /^[WUBRGM]L$/.test(L) ? L[0] : 'A';
+      if (style === 'borderless') return `/img/frames/m15/transform/borderlessAlt/${side === 'back' ? 'back/' : ''}${L === 'L' ? 'L' : L.toLowerCase()}.png`;
+      return `/img/frames/m15/transform/extended/${L.toLowerCase()}${side === 'front' ? 'f' : 'b'}.png`;
+    }
     const st = ok(style) ? style : 'regular';
     return side === 'front' ? `/img/frames/m15/transform/${st}/front${letter}.png` : `/img/frames/m15/transform/${st}/new/back${letter}.png`;
+  }
+
+  function masksFor(side, style) {
+    if (style === 'borderless') {
+      const S = side === 'front' ? 'Front' : 'Back';
+      const m = (n) => `/img/frames/m15/transform/borderlessAlt/masks/mask${n}.png`;
+      return { Pinline: m(`Pinline${S}`), Title: m(`Title${S}`), Type: m('Type'), Rules: m(`Rules${S}`), Frame: m(`TextBoxes${S}`), Border: m(`Border${S}`) };
+    }
+    if (style === 'extended') return { ...MASKS[side], Pinline: `/img/frames/m15/transform/extended/pinline${side === 'front' ? 'Front' : 'Back'}.svg` };
+    return MASKS[side];
   }
 
   /** Spellforge's frame layers for one face, top layer first. */
@@ -128,25 +180,38 @@
 
     // Icon, crown, P/T sit above the frame.
     const icon = ICONS[f.icon] && f.icon !== 'none' ? ICONS[f.icon][side === 'front' ? 1 : 2] : null;
-    if (icon) out.push(tag({ name: `${ICONS[f.icon][0]} Transform Icon`, src: `/img/frames/m15/transform/icons/${icon}`, masks: [], bounds: { ...ICON_BOUNDS[side] } }, 'icon'));
+    if (icon) out.push(tag({ name: `${ICONS[f.icon][0]} Transform Icon`, src: `/img/frames/m15/transform/icons/${icon}`, masks: [], bounds: { ...ICON_BOUNDS[style === 'extended' ? 'front' : side] } }, 'icon'));
 
     if (/\blegendary\b/i.test(strip(textOf(c, 'type')))) {
       const crownLetters = n === 2 ? colors : [n === 0 ? (land ? 'L' : kind === 'A' || kind === 'V' ? 'A' : 'C') : n === 1 ? colors[0] : 'M'];
-      crownLetters.forEach((L, i) => {
-        const src = L === 'C' ? `/img/frames/m15/transform/crowns/ub/regular/${side === 'back' ? 'new/' : ''}a.png` : `/img/frames/m15/transform/crowns/regular/${side === 'back' ? 'new/' : ''}${L.toLowerCase()}.png`;
+      if (style === 'borderless') {
+        // Floating crowns, as on one-sided borderless legends (the back face's crown leaves room for the icon on the right).
+        crownLetters.forEach((L, i) => {
+          const file = side === 'front' ? (L === 'C' ? 'a' : L.toLowerCase()) : L === 'L' ? 'L' : L.toLowerCase();
+          const src = `/img/frames/m15/transform/crowns/floating/${side === 'back' ? 'backRight/' : ''}${file}.png`;
+          out.push(tag({ name: `${COLOR_NAMES[L]} Legend Crown`, src, masks: i === 0 && crownLetters.length === 2 ? [{ ...RIGHT_HALF }] : [], bounds: side === 'front' ? { ...FLOATING_CROWN_BOUNDS } : { x: 0, y: 0, width: 1, height: 1 } }, 'crown'));
+        });
+        out.push(tag(JSON.parse(JSON.stringify(FLOATING_OUTLINE)), 'crown'));
+      } else crownLetters.forEach((L, i) => {
+        // Regular back faces put the icon on the right ("new" crowns); extended-art backs keep it on the left.
+        const nu = side === 'back' && style !== 'extended' ? 'new/' : '';
+        const src = L === 'C' ? `/img/frames/m15/transform/crowns/ub/regular/${nu}a.png` : `/img/frames/m15/transform/crowns/regular/${nu}${L.toLowerCase()}.png`;
         out.push(tag({ name: `${COLOR_NAMES[L]} Legend Crown`, src, masks: i === 0 && crownLetters.length === 2 ? [{ ...RIGHT_HALF }] : [], bounds: { ...CROWN_BOUNDS } }, 'crown'));
       });
-      out.push(tag({ name: 'Legend Crown Border Cover', src: '/img/black.png', masks: [], bounds: { x: 0.0394, y: 0.0277, width: 0.9214, height: 0.0177 } }, 'crown'));
+      if (style !== 'borderless') out.push(tag({ name: 'Legend Crown Border Cover', src: '/img/black.png', masks: [], bounds: { x: 0.0394, y: 0.0277, width: 0.9214, height: 0.0177 } }, 'crown'));
     }
 
     if (strip(textOf(c, 'pt')).trim()) {
       let L = kind === 'V' ? 'V' : n === 0 ? 'A' : n === 1 ? colors[0] : 'M';
       if (style === 'nyx' && L === 'V') L = 'A';
-      const src = side === 'front' ? `/img/frames/m15/regular/m15PT${L}.png` : `/img/frames/m15/transform/regular/pt${L}.png`;
-      out.push(tag({ name: `${COLOR_NAMES[L]} Power/Toughness`, src, masks: [], bounds: { ...PT_BOUNDS } }, 'pt'));
+      if (style === 'borderless') out.push(tag({ name: `${COLOR_NAMES[L]} Power/Toughness`, src: `/img/frames/m15/borderless/pt/${L.toLowerCase()}.png`, masks: [], bounds: { ...BORDERLESS_PT_BOUNDS } }, 'pt'));
+      else {
+        const src = side === 'front' ? `/img/frames/m15/regular/m15PT${L}.png` : `/img/frames/m15/transform/regular/pt${L}.png`;
+        out.push(tag({ name: `${COLOR_NAMES[L]} Power/Toughness`, src, masks: [], bounds: { ...PT_BOUNDS } }, 'pt'));
+      }
     }
 
-    const mask = (name) => ({ src: MASKS[side][name], name });
+    const mask = (name) => ({ src: masksFor(side, style)[name], name });
     const layer = (L, maskName, half) => tag({ name: `${COLOR_NAMES[L.replace(/L$/, '')] || COLOR_NAMES[L]}${L.length === 2 ? ' Land' : ''} Frame`, src: letterPath(side, style, L), masks: [mask(maskName), ...(half ? [{ ...RIGHT_HALF }] : [])] }, 'frame');
     const same = pins.length === 1 && rules.length === 1 && pins[0] === body && rules[0] === body;
     if (same) out.push(tag({ name: `${COLOR_NAMES[body.replace(/L$/, '')] || COLOR_NAMES[body]}${body.length === 2 ? ' Land' : ''} Frame`, src: letterPath(side, style, body), masks: [] }, 'frame'));
@@ -183,15 +248,40 @@
   function placeTypeLine(c) {
     const t = c.text?.type;
     if (!t) return;
-    const base = TEXT[c.sfFace.side].type;
+    const base = textFor(c.sfFace.side, c.sfFace.style).type;
     const shift = (c.sfFace.pips || []).length ? PIP_SHIFT[c.sfFace.side] : 0;
     const want = Math.round((base.x + shift) * 1e6) / 1e6;
     // Only move a type line that is where Spellforge put it (a hand-moved one stays put).
-    const known = [base.x, Math.round((base.x + PIP_SHIFT[c.sfFace.side]) * 1e6) / 1e6];
+    const known = [];
+    for (const st of Object.keys(STYLES)) {
+      const x = textFor(c.sfFace.side, st).type.x;
+      known.push(x, Math.round((x + PIP_SHIFT[c.sfFace.side]) * 1e6) / 1e6);
+    }
     if (t.x == null || known.some((k) => Math.abs((t.x || 0) - k) < 1e-6)) {
       t.x = want;
       t.width = Math.round((base.width - shift) * 1e6) / 1e6;
     }
+  }
+
+  /**
+   * Puts a face's art area, card version and text box colours/positions in line with its
+   * frame style (after the style changes). The text itself is kept.
+   */
+  function applyLayout(c) {
+    const side = c.sfFace.side;
+    const lay = layoutOf(c.sfFace.style);
+    c.version = lay.version[side];
+    c.artBounds = { ...lay.art };
+    const want = textFor(side, c.sfFace.style);
+    for (const [k, box] of Object.entries(want)) {
+      const t = c.text?.[k];
+      if (!t) continue;
+      for (const prop of ['color', 'shadowX', 'shadowY'].concat(k === 'title' ? ['x'] : [])) {
+        if (prop in box) t[prop] = box[prop];
+        else delete t[prop];
+      }
+    }
+    placeTypeLine(c);
   }
 
   /** The whole frame for a saved face object (not the one on screen). */
@@ -267,13 +357,14 @@
     delete c.sfFrameStyle;
     c.sfAutoFrame = 'false';
     c.sfFace = { side, style: settings.style || 'regular', colors: settings.colors ?? 'auto', kind: settings.kind ?? 'auto', icon: settings.icon || 'arrow', pips: settings.pips || [] };
-    c.version = side === 'front' ? 'm15TransformFront' : 'm15TransformBackNew';
-    c.artBounds = { x: 0.0767, y: 0.1129, width: 0.8476, height: 0.4429 };
+    const lay = layoutOf(c.sfFace.style);
+    c.version = lay.version[side];
+    c.artBounds = { ...lay.art };
     c.setSymbolBounds = { x: 0.9213, y: 0.591, width: 0.12, height: 0.041, vertical: 'center', horizontal: 'right' };
     c.watermarkBounds = { x: 0.5, y: 0.7762, width: 0.75, height: 0.2305 };
     const old = c.text || {};
     const text = {};
-    for (const [k, box] of Object.entries(TEXT[side])) {
+    for (const [k, box] of Object.entries(textFor(side, c.sfFace.style))) {
       text[k] = { ...box, text: settings.text?.[k] ?? old[k]?.text ?? '' };
       if (old[k]?.fontSize) text[k].fontSize = old[k].fontSize;
     }
@@ -324,6 +415,10 @@
         other.sfFace.reminderSynced = backPT;
       }
       await sf().loadCard(other);
+      if (window.card.sfFace?.refitArt) {
+        delete window.card.sfFace.refitArt;
+        if (window.art?.width && typeof window.autoFitArt === 'function') window.autoFitArt();
+      }
       document.dispatchEvent(new Event('change'));
       renderPanel();
     })().finally(() => (switching = null));
@@ -499,10 +594,20 @@
 
     // Style and icon apply to both faces.
     const both = (changes) => {
+      const restyle = changes.style && changes.style !== (f.style || 'regular');
       if (window.card.sfDFC?.other?.sfFace) {
         const o = window.card.sfDFC.other;
         Object.assign(o.sfFace, changes, { manual: false });
+        if (restyle) {
+          applyLayout(o);
+          o.sfFace.refitArt = true; // fit its art to the new art area when it is next shown
+        }
         o.frames = framesFor(o);
+      }
+      if (restyle) {
+        window.card.sfFace.style = changes.style;
+        applyLayout(window.card);
+        if (window.art?.width && typeof window.autoFitArt === 'function') window.autoFitArt();
       }
       setFace(changes);
     };

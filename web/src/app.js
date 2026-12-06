@@ -494,7 +494,7 @@
     const presets = await getPresets();
     const out = {};
     for (const p of presets) {
-      const srcs = (p.card?.frames || []).map((f) => String(f.src || '').replace(/^\//, '')).filter(Boolean);
+      const srcs = [...(p.card?.frames || []), ...(p.card?.sfDFC?.other?.frames || [])].map((f) => String(f.src || '').replace(/^\//, '')).filter(Boolean);
       out[p.id] = srcs.length && srcs.every((s) => off.cached.has(s)) ? 'ready' : 'remote';
     }
     return { presets: out, note: navigator.onLine ? '' : "You're offline: frames marked \"Downloads when used\" need a connection the first time." };
