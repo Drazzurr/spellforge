@@ -1522,6 +1522,18 @@
   if (typeof window.loadCard === 'function') {
     const rawLoadCard = window.loadCard;
     window.loadCard = async function loadCard(key, ...rest) {
+      // Card Conjurer reads the selected text box of the NEW card by the old box's position
+      // before anything else. A planeswalker with "Ability 3" or "Loyalty" selected has more
+      // boxes than a creature, so opening a smaller card threw "Cannot read properties of
+      // undefined (reading 'text')" half-way through: the new card never drew and the old
+      // one stayed on screen. Fall back to the first box when the new card has fewer.
+      try {
+        const json = key === TEMP_KEY && tempEntry != null ? tempEntry : origGet(key);
+        const count = json ? Object.keys(JSON.parse(json)?.text || {}).length : 0;
+        if (!(window.selectedTextIndex < count)) window.selectedTextIndex = 0;
+      } catch {
+        window.selectedTextIndex = 0;
+      }
       const out = await rawLoadCard.call(this, key, ...rest);
       if (key !== TEMP_KEY && window.card && libraryHas(key)) window.card.sfKey = key;
       return out;
