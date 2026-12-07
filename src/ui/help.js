@@ -82,7 +82,7 @@
     ['button[onclick*="toggleTextTag(\'i\')"]', 'Italic: wraps the selected text in {i}...{/i}.', 'text'],
     ['button[onclick*="toggleTextTag(\'bold\')"]', 'Bold: wraps the selected text in {bold}...{/bold}.', 'text'],
     ['button[onclick*="textboxEditor"]', 'Move or resize the chosen text box (position, width, height).', 'text'],
-    ['#text-editor-font-size', 'Make this text box\'s font bigger or smaller (in pixels, 0 is normal). Long rules text shrinks to fit on its own.', 'text'],
+    ['#text-editor-font-size', 'Make this text box\'s font bigger or smaller (in pixels, 0 is normal). Text can only grow as big as fits its box (long text shrinks to fit on its own), and a note tells you when it is already there.', 'text'],
     ['label:has(>#hide-reminder-text)', 'Hide all reminder text (anything in brackets) without deleting it.', 'text'],
     ['label:has(>#italicize-reminder-text)', 'Put text in brackets in italics automatically, like real reminder text.', 'text'],
     // ---- Settings > Sync

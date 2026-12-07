@@ -742,7 +742,8 @@
   // text fits) whenever any one of them changes, so a keystroke in the rules text also
   // re-laid out the four boxes you weren't touching. Each box now keeps its finished
   // paragraph picture and reuses it while nothing it depends on has changed.
-  const boxCache = new Map(); // box key -> { key, canvas, ctx, draws: [[transform, x, y]] }
+  const boxCache = new Map(); // box key -> { key, canvas, ctx, draws: [[transform, x, y]], shrink }
+  const boxShrink = new Map(); // box key -> how many pixels its last layout shrank the text to fit (null: unknown)
   let fontGen = 0;
   if (document.fonts) document.fonts.addEventListener('loadingdone', () => fontGen++);
   const val = (id) => document.querySelector(id)?.value ?? '';
@@ -783,6 +784,7 @@
     const sig = boxSig(name, obj);
     const hit = sig && boxCache.get(name);
     if (hit && hit.key === sig) {
+      boxShrink.set(name, hit.shrink ?? null);
       target.save();
       for (const [t, x, y] of hit.draws) {
         target.setTransform(t);
@@ -791,7 +793,10 @@
       target.restore();
       return;
     }
-    if (!sig || typeof window.paragraphCanvas === 'undefined') return window.writeText(obj, target);
+    if (!sig || typeof window.paragraphCanvas === 'undefined') {
+      boxShrink.delete(name);
+      return window.writeText(obj, target);
+    }
     // Lay this box out on its own paragraph canvas, so the picture stays for next time.
     const entry = hit || { key: null, canvas: document.createElement('canvas'), draws: [] };
     entry.key = null;
@@ -808,6 +813,15 @@
     window.paragraphCanvas = entry.canvas;
     window.paragraphContext = entry.ctx;
     const betweenBefore = window.drawTextBetweenFrames;
+    // Card Conjurer clears the paragraph once per layout attempt, and each retry is the text
+    // one pixel smaller because it didn't fit: count them (see "text size that does something").
+    let attempts = 0;
+    const ownClear = Object.prototype.hasOwnProperty.call(entry.ctx, 'clearRect');
+    const prevClear = entry.ctx.clearRect;
+    entry.ctx.clearRect = function clearRect(...a) {
+      attempts++;
+      return prevClear.apply(this, a);
+    };
     let sync = true;
     try {
       const out = window.writeText(obj, target);
@@ -818,8 +832,12 @@
     } finally {
       if (own) target.drawImage = prevDraw;
       else delete target.drawImage;
+      if (ownClear) entry.ctx.clearRect = prevClear;
+      else delete entry.ctx.clearRect;
       if (window.paragraphCanvas === entry.canvas) [window.paragraphCanvas, window.paragraphContext] = saved;
     }
+    entry.shrink = sync && attempts > 0 ? attempts - 1 : null;
+    boxShrink.set(name, entry.shrink);
     const ok = sync && draws.length === 1 && draws[0] && window.drawTextBetweenFrames === betweenBefore && settled() && boxSig(name, obj) === sig;
     if (ok) {
       entry.key = sig;
@@ -845,6 +863,8 @@
         await drawTextBox(name, obj, tc);
       }
       for (const k of boxCache.keys()) if (!live.has(k)) boxCache.delete(k);
+      for (const k of boxShrink.keys()) if (!live.has(k)) boxShrink.delete(k);
+      afterSizeLayout();
       if (window.drawTextBetweenFrames || window.redrawFrames) {
         window.drawFrames();
         if (!window.drawTextBetweenFrames) window.redrawFrames = false;
@@ -853,6 +873,64 @@
       }
     };
   }
+
+  // ---------------------------------------------------------------- text size that does something
+  // The size field adds pixels to a box's normal size, but Card Conjurer then shrinks text
+  // that doesn't fit its box one pixel at a time until it does. So once a box was full,
+  // raising the size changed nothing (and quietly stored a bigger number), and lowering it
+  // again changed nothing either until it got back under what actually fit: the field
+  // looked broken. Long rules text that already shrank by itself had the same dead clicks
+  // going down. Now:
+  //  - a step down (arrow, spinner) always makes the text smaller, from the size it is drawn at;
+  //  - a box that is as big as fits keeps the size it is drawn at, the field shows that
+  //    number, and a short note says why it didn't grow.
+  let sizeEdit = null; // { key, up } after a size change, until the box is drawn
+  const num = (v) => (v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
+  function selectedTextKey() {
+    try {
+      return Object.keys(window.card?.text || {})[window.selectedTextIndex] ?? null;
+    } catch {
+      return null;
+    }
+  }
+  if (typeof window.fontSizedEdited === 'function') {
+    const rawFontSizedEdited = window.fontSizedEdited;
+    window.fontSizedEdited = function fontSizedEdited(...args) {
+      const key = selectedTextKey();
+      const box = key != null ? window.card?.text?.[key] : null;
+      const field = document.querySelector('#text-editor-font-size');
+      const before = num(box?.fontSize) ?? 0;
+      const want = num(field?.value);
+      const shrink = key != null ? boxShrink.get(key) : null;
+      if (box && field && want != null && shrink > 0 && before - want === 1) {
+        // One step down (arrow key, spinner, phone -): count from the size the text is
+        // really drawn at. A number typed in is used as typed.
+        field.value = String(before - shrink - 1);
+      }
+      sizeEdit = box ? { key, up: want != null && want > before } : null;
+      return rawFontSizedEdited.apply(this, args);
+    };
+  }
+  /** After text is drawn: settle a size the box can't show on the one it does. */
+  function afterSizeLayout() {
+    const edit = sizeEdit;
+    sizeEdit = null;
+    if (!edit) return;
+    const box = window.card?.text?.[edit.key];
+    const shrink = boxShrink.get(edit.key);
+    const size = num(box?.fontSize);
+    if (!box || !(shrink > 0) || size == null) return;
+    if (edit.up) toast(`${box.name || 'This text'} is already as big as fits in its box. Shorten the text or make the box bigger to go larger.`);
+    if (size <= 0) return;
+    const fits = Math.max(0, size - shrink); // the same picture, as a number that means it
+    box.fontSize = String(fits);
+    boxShrink.set(edit.key, shrink - (size - fits));
+    if (selectedTextKey() === edit.key) {
+      const field = document.querySelector('#text-editor-font-size');
+      if (field) field.value = String(fits);
+    }
+  }
+
 
   // Typing: Card Conjurer waits a fixed 500 ms after each keystroke before redrawing text.
   // Use the time the last text redraw actually took instead, so fast machines feel instant
