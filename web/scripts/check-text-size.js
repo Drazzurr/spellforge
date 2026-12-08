@@ -107,12 +107,35 @@ async function run(origin, label, contextOptions) {
     check(r.out.every((s) => s.changed && !s.note), `${label}: short rules text, every step changes the card`);
     check(r.size === '-1' && r.out.at(-1).field === '-1', `${label}: short rules text ends at -1 (got ${r.size}, field ${r.out.at(-1).field})`);
 
+    // Typing a size (a phone has no arrows): the number stays exactly as typed.
+    const typeSize = async (box, text) => {
+      await page.evaluate(() => document.querySelectorAll('.sf-toast').forEach((t) => t.remove()));
+      await page.click('#text-editor-font-size', { clickCount: 3 });
+      await page.keyboard.press('Backspace');
+      await page.keyboard.type(text, { delay: 80 });
+      await idle();
+      return {
+        field: await page.inputValue('#text-editor-font-size'),
+        size: await page.evaluate((b) => String(window.card.text[b].fontSize), box),
+        note: await page.evaluate(() => document.querySelector('.sf-toast')?.textContent || ''),
+      };
+    };
+    for (const t of ['1', '12', '-3', '0']) {
+      const got = await typeSize('rules', t);
+      check(got.field === t && got.size === t, `${label}: short rules text, typing ${t} keeps ${t} (field ${got.field}, size ${got.size})`);
+    }
+
     // Long rules text: already shrunk to fit. Up says why it can't grow; down always shrinks.
     await setText('rules', LONG);
     r = await steps('rules', ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown']);
     check(r.out.slice(0, 2).every((s) => !s.changed && /as big as fits/.test(s.note) && s.field === '0'), `${label}: full rules box, up shows a note and keeps 0`);
     check(r.out.slice(2).every((s) => s.changed), `${label}: full rules box, every step down shrinks the text`);
     const down = r.out[2].field;
+    {
+      const got = await typeSize('rules', '1');
+      check(got.field === '1' && got.size === '1' && /as big as fits/.test(got.note), `${label}: full rules box, typing 1 keeps 1 and shows the note (field ${got.field}, size ${got.size})`);
+      await typeSize('rules', r.out[3].field); // back where the steps down left it
+    }
     r = await steps('rules', ['ArrowUp']);
     check(r.out[0].changed && Number(r.out[0].field) === Number(down), `${label}: full rules box, back up grows again right away`);
 
