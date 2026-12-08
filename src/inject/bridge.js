@@ -902,12 +902,16 @@
       const before = num(box?.fontSize) ?? 0;
       const want = num(field?.value);
       const shrink = key != null ? boxShrink.get(key) : null;
-      if (box && field && want != null && shrink > 0 && before - want === 1) {
+      // Typing (desktop or a phone keyboard) sends an input event with an inputType; the
+      // spinner and arrow keys don't. A typed number is always kept exactly as typed:
+      // rewriting it mid-typing turned a typed 1 into 0 on phones.
+      const typed = typeof window.event?.inputType === 'string' && window.event.inputType !== '';
+      if (!typed && box && field && want != null && shrink > 0 && before - want === 1) {
         // One step down (arrow key, spinner, phone -): count from the size the text is
         // really drawn at. A number typed in is used as typed.
         field.value = String(before - shrink - 1);
       }
-      sizeEdit = box ? { key, up: want != null && want > before } : null;
+      sizeEdit = box ? { key, up: want != null && want > before, typed } : null;
       return rawFontSizedEdited.apply(this, args);
     };
   }
@@ -921,7 +925,7 @@
     const size = num(box?.fontSize);
     if (!box || !(shrink > 0) || size == null) return;
     if (edit.up) toast(`${box.name || 'This text'} is already as big as fits in its box. Shorten the text or make the box bigger to go larger.`);
-    if (size <= 0) return;
+    if (edit.typed || size <= 0) return; // a typed size stays as typed
     const fits = Math.max(0, size - shrink); // the same picture, as a number that means it
     box.fontSize = String(fits);
     boxShrink.set(edit.key, shrink - (size - fits));
