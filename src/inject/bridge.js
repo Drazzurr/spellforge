@@ -14,12 +14,72 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const TEMP_KEY = '__spellforge_temp__';
 
-  // Card Conjurer's Borderless auto-frame gives vehicles m15GenericShowcaseFrameV.png, a file its
-  // repository doesn't have, so a borderless vehicle drew with no frame at all. Use the artifact
-  // frame instead (the brown vehicle P/T box still marks it as a vehicle).
+  // Card Conjurer's auto-frame refers to a few frame files its repository doesn't have, and one
+  // broken image stops the whole card drawing. Point those at the closest file that exists:
+  //  - Borderless vehicles: m15GenericShowcaseFrameV.png -> the artifact frame (the brown vehicle
+  //    P/T box still marks it as a vehicle).
+  //  - Full-art legendary enchantments: innerCrowns/new/fullart/ -> the Nyx inner crowns.
+  const MISSING_FRAMES = [
+    [/\/borderless\/m15GenericShowcaseFrameV\.png$/, '/borderless/m15GenericShowcaseFrameA.png'],
+    [/\/innerCrowns\/new\/fullart\/([a-z]+)\.png$/, '/innerCrowns/new/nyx/$1.png'],
+  ];
   if (typeof window.fixUri === 'function') {
     const ccFixUri = window.fixUri;
-    window.fixUri = (input) => ccFixUri(typeof input === 'string' ? input.replace('/borderless/m15GenericShowcaseFrameV.png', '/borderless/m15GenericShowcaseFrameA.png') : input);
+    window.fixUri = (input) => {
+      if (typeof input === 'string' && input.includes('/img/frames/')) for (const [re, to] of MISSING_FRAMES) input = input.replace(re, to);
+      return ccFixUri(input);
+    };
+  }
+
+  // ---------------------------------------------------------------- uploaded art, stored compactly
+  // Card Conjurer keeps uploaded art inside the card as the original file (a phone photo is
+  // 5-15 MB as text), and every save, history step and editor open carries it. Big pictures
+  // are stored at up to 3000 px on the long side (the card itself is 2010 x 2814), as JPEG,
+  // or PNG when the picture has see-through parts. Small ones are kept exactly as uploaded.
+  // "Paste from clipboard" gave the card a blob: address that is gone after a reload, so the
+  // art vanished when the card was opened again; pasted art is now stored the same way.
+  const ART_KEEP_CHARS = 1_500_000;
+  const ART_MAX_SIDE = 3000;
+  let artPending = 0;
+  async function compactArt(src) {
+    if (typeof src !== 'string') return src;
+    const isBlob = src.startsWith('blob:');
+    if (!isBlob && !(src.startsWith('data:image/') && !src.startsWith('data:image/svg') && src.length > ART_KEEP_CHARS)) return src;
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const nw = img.naturalWidth;
+    const nh = img.naturalHeight;
+    const k = Math.min(1, ART_MAX_SIDE / Math.max(nw, nh));
+    const w = Math.max(1, Math.round(nw * k));
+    const h = Math.max(1, Math.round(nh * k));
+    const probe = document.createElement('canvas');
+    probe.width = Math.min(w, 256);
+    probe.height = Math.max(1, Math.round((h * probe.width) / w));
+    const pg = probe.getContext('2d', { willReadFrequently: true });
+    pg.drawImage(img, 0, 0, probe.width, probe.height);
+    const px = pg.getImageData(0, 0, probe.width, probe.height).data;
+    let seeThrough = false;
+    for (let i = 3; i < px.length; i += 4) if (px[i] < 250) (seeThrough = true), (i = px.length);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, w, h);
+    const out = seeThrough ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.92);
+    return isBlob || out.length < src.length ? out : src;
+  }
+  if (typeof window.uploadArt === 'function') {
+    const ccUploadArt = window.uploadArt;
+    window.uploadArt = function uploadArt(src, ...rest) {
+      if (typeof src !== 'string' || !(src.startsWith('blob:') || (src.startsWith('data:image/') && src.length > ART_KEEP_CHARS))) return ccUploadArt(src, ...rest);
+      artPending++;
+      compactArt(src)
+        .catch((err) => (console.warn('[spellforge] art kept as uploaded:', err), src))
+        .then((s) => ccUploadArt(s, ...rest))
+        .finally(() => artPending--);
+    };
   }
 
   // ---------------------------------------------------------------- serialisation
@@ -1006,7 +1066,7 @@
     if (document.fonts?.ready) await document.fonts.ready;
     while (Date.now() - start < timeoutMs) {
       await sleep(40);
-      const busy = (anyPending() && !holdDraws) || render.textPending || render.scripts > 0 || (window.__spellforgePendingImages && window.__spellforgePendingImages() > 0);
+      const busy = artPending > 0 || (anyPending() && !holdDraws) || render.textPending || render.scripts > 0 || (window.__spellforgePendingImages && window.__spellforgePendingImages() > 0);
       if (busy) continue;
       if (performance.now() - render.lastDrawAt >= quietMs) return true;
     }
@@ -2018,24 +2078,6 @@
     document.body.appendChild(el);
     setTimeout(() => el.remove(), 3500);
   }
-  function banner(text, actions) {
-    const el = document.createElement('div');
-    el.className = 'sf-banner';
-    const p = document.createElement('span');
-    p.textContent = text;
-    el.appendChild(p);
-    for (const a of actions) {
-      const b = document.createElement('button');
-      b.textContent = a.label;
-      b.onclick = async () => {
-        el.remove();
-        await a.run();
-      };
-      el.appendChild(b);
-    }
-    document.body.appendChild(el);
-  }
-
   window.spellforge = {
     version: 1,
     getCard: serializeCard,

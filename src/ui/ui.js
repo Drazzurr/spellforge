@@ -842,7 +842,7 @@
           if (inSet) item(`Remove from ${inSet.name}`, () => Sets().setMembership([r.key], null));
         }
         item('Delete', async () => {
-          const pick = await window.spellforge.choose(`Delete "${r.key}"? It moves to the library's trash.`, [
+          const pick = await window.spellforge.choose(`Delete "${r.key}"? ${isWeb ? 'It moves to Recently deleted (Settings on Home) for 30 days.' : "It moves to the library's trash."}`, [
             { id: 'delete', label: 'Delete', primary: true },
             { id: 'cancel', label: 'Cancel' },
           ]);

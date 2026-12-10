@@ -215,7 +215,7 @@
       const pick = await ask(`Delete ${plural(rows.length, 'card')}?`, [
         { id: 'del', label: `Delete ${plural(rows.length, 'card')}`, danger: true, primary: true },
         { id: 'cancel', label: 'Cancel' },
-      ], A.platform === 'web' ? 'They move to the trash inside the app.' : "They move to the library's trash folder.");
+      ], A.platform === 'web' ? 'They move to Recently deleted (Settings) for 30 days.' : "They move to the library's trash folder.");
       if (pick !== 'del') return;
       let n = 0;
       for (const r of rows) {

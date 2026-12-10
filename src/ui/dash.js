@@ -607,7 +607,7 @@
       const pick = await ask(`Delete "${r.key}"?`, [
         { id: 'del', label: 'Delete card', danger: true, primary: true },
         { id: 'cancel', label: 'Cancel' },
-      ], A.platform === 'web' ? 'It moves to the trash inside the app.' : "It moves to the library's trash folder.");
+      ], A.platform === 'web' ? 'It moves to Recently deleted (Settings) for 30 days.' : "It moves to the library's trash folder.");
       if (pick !== 'del') return;
       try {
         await A.remove(r.key);
