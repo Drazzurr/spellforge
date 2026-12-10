@@ -14,6 +14,14 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const TEMP_KEY = '__spellforge_temp__';
 
+  // Card Conjurer's Borderless auto-frame gives vehicles m15GenericShowcaseFrameV.png, a file its
+  // repository doesn't have, so a borderless vehicle drew with no frame at all. Use the artifact
+  // frame instead (the brown vehicle P/T box still marks it as a vehicle).
+  if (typeof window.fixUri === 'function') {
+    const ccFixUri = window.fixUri;
+    window.fixUri = (input) => ccFixUri(typeof input === 'string' ? input.replace('/borderless/m15GenericShowcaseFrameV.png', '/borderless/m15GenericShowcaseFrameA.png') : input);
+  }
+
   // ---------------------------------------------------------------- serialisation
   // Same result as Card Conjurer's own saveCard() (decoded <img> objects dropped), in one pass.
   // Card Conjurer stores a set symbol, watermark or art picked from its own folders as the

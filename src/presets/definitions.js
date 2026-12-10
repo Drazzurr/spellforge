@@ -14,42 +14,56 @@
  */
 const AUTO = 'M15Regular-1';
 
+// The everyday card types. Each frame style (regular, borderless, extended art, full art)
+// gets one preset per type, so every type exists in every style.
+const TYPES = [
+  { key: 'creature', name: 'Creature', spec: { name: 'Grovewatch Ranger', manaCost: '{1}{G}', typeLine: 'Creature — Elf Ranger', rules: 'Reach\nWhen this creature enters, look at the top card of your library. You may put it into your graveyard.', power: '2', toughness: '2' } },
+  { key: 'instant', name: 'Instant', spec: { name: 'Quick Refrain', manaCost: '{1}{U}', typeLine: 'Instant', rules: 'Counter target spell unless its controller pays {2}.\nDraw a card.' } },
+  { key: 'sorcery', name: 'Sorcery', spec: { name: 'Cinder Surge', manaCost: '{2}{R}', typeLine: 'Sorcery', rules: 'Cinder Surge deals 3 damage to any target. If you control a Wizard, it deals 4 damage instead.' } },
+  { key: 'enchantment', name: 'Enchantment', spec: { name: 'Whispering Pact', manaCost: '{1}{B}', typeLine: 'Enchantment', rules: 'At the beginning of your end step, each opponent loses 1 life and you gain 1 life.' } },
+  { key: 'aura', name: 'Aura', spec: { name: 'Gift of Wings', manaCost: '{W}', typeLine: 'Enchantment — Aura', rules: 'Enchant creature\nEnchanted creature gets +1/+1 and has flying.' } },
+  { key: 'artifact', name: 'Artifact', spec: { name: 'Wayfinder Lantern', manaCost: '{2}', typeLine: 'Artifact', rules: '{T}: Add one mana of any color.\n{2}, {T}, Sacrifice this artifact: Draw a card.' } },
+  { key: 'equipment', name: 'Equipment', spec: { name: 'Runed Gauntlet', manaCost: '{1}', typeLine: 'Artifact — Equipment', rules: 'Equipped creature gets +2/+0.\nEquip {2}' } },
+  { key: 'vehicle', name: 'Vehicle', spec: { name: 'Skyreach Skiff', manaCost: '{3}', typeLine: 'Artifact — Vehicle', rules: 'Flying\nCrew 1', power: '3', toughness: '3' } },
+  { key: 'artifact-creature', name: 'Artifact creature', spec: { name: 'Clockwork Sentinel', manaCost: '{4}', typeLine: 'Artifact Creature — Construct', rules: 'Vigilance', power: '3', toughness: '4' } },
+  { key: 'enchantment-creature', name: 'Enchantment creature', spec: { name: 'Starborn Stag', manaCost: '{2}{G}{W}', typeLine: 'Enchantment Creature — Elk', rules: 'Whenever another enchantment you control enters, put a +1/+1 counter on this creature.', power: '3', toughness: '3' } },
+  { key: 'land', name: 'Land', spec: { name: 'Mistfall Grotto', typeLine: 'Land', rules: 'This land enters tapped.\n{T}: Add {U} or {B}.' } },
+  { key: 'legendary-creature', name: 'Legendary creature', spec: { name: 'Vessa, Ember Captain', manaCost: '{2}{R}{W}', typeLine: 'Legendary Creature — Human Soldier', rules: 'Haste\nWhenever Vessa attacks, other attacking creatures you control get +1/+0 until end of turn.', power: '4', toughness: '3' } },
+  { key: 'legendary-artifact', name: 'Legendary artifact', spec: { name: 'The Gilded Orrery', manaCost: '{3}', typeLine: 'Legendary Artifact', rules: '{T}: Add two mana of any one color. Spend this mana only to cast legendary spells.\nAt the beginning of your upkeep, scry 1.' } },
+  { key: 'legendary-equipment', name: 'Legendary equipment', spec: { name: 'Duskfang, Blade of Kings', manaCost: '{2}', typeLine: 'Legendary Artifact — Equipment', rules: 'Equipped creature gets +2/+1 and has lifelink.\nWhenever equipped creature deals combat damage to a player, draw a card.\nEquip {3}' } },
+  { key: 'legendary-vehicle', name: 'Legendary vehicle', spec: { name: 'The Stormchaser', manaCost: '{4}', typeLine: 'Legendary Artifact — Vehicle', rules: 'Flying, haste\nWhenever The Stormchaser attacks, it deals 1 damage to each opponent.\nCrew 2', power: '5', toughness: '4' } },
+  { key: 'legendary-artifact-creature', name: 'Legendary artifact creature', spec: { name: 'Ironforged Colossus', manaCost: '{6}', typeLine: 'Legendary Artifact Creature — Golem', rules: 'Trample\nOther artifact creatures you control get +1/+1.', power: '6', toughness: '6' } },
+  { key: 'legendary-enchantment', name: 'Legendary enchantment', spec: { name: 'The Endless Archive', manaCost: '{2}{U}', typeLine: 'Legendary Enchantment', rules: 'At the beginning of your upkeep, look at the top two cards of your library. Put one into your hand and the other into your graveyard.' } },
+  { key: 'legendary-enchantment-creature', name: 'Legendary enchantment creature', spec: { name: 'Ilyra, Dreaming Goddess', manaCost: '{2}{W}{U}', typeLine: 'Legendary Enchantment Creature — God', rules: 'Indestructible\nWhenever another enchantment you control enters, scry 2.', power: '4', toughness: '5' } },
+  { key: 'legendary-sorcery', name: 'Legendary sorcery', spec: { name: 'Vessa\'s Last Charge', manaCost: '{3}{R}{W}', typeLine: 'Legendary Sorcery', rules: '{i}(You may cast a legendary sorcery only if you control a legendary creature or planeswalker.){/i}\nCreatures you control get +3/+0 and gain double strike until end of turn.' } },
+  { key: 'legendary-land', name: 'Legendary land', spec: { name: 'Highspire Citadel', typeLine: 'Legendary Land', rules: '{T}: Add {C}.\n{1}, {T}: Add one mana of any color.' } },
+];
+
+// One preset per type in another frame style. keep: ids already used by older presets.
+function styled(prefix, label, category, keep = {}, autoFrame = prefix === 'borderless' ? 'Borderless' : undefined) {
+  return TYPES.map((t) => ({ id: keep[t.key] || `${prefix}-${t.key}`, name: `${label} ${t.name.toLowerCase()}`, category, autoFrame, spec: t.spec }));
+}
+
 module.exports = [
   // ------------------------------------------------------------ everyday types
-  { id: 'creature', name: 'Creature', category: 'Common types', spec: { name: 'Grovewatch Ranger', manaCost: '{1}{G}', typeLine: 'Creature — Elf Ranger', rules: 'Reach\nWhen this creature enters, look at the top card of your library. You may put it into your graveyard.', power: '2', toughness: '2' } },
-  { id: 'legendary-creature', name: 'Legendary creature', category: 'Common types', spec: { name: 'Vessa, Ember Captain', manaCost: '{2}{R}{W}', typeLine: 'Legendary Creature — Human Soldier', rules: 'Haste\nWhenever Vessa attacks, other attacking creatures you control get +1/+0 until end of turn.', power: '4', toughness: '3' } },
-  { id: 'instant', name: 'Instant', category: 'Common types', spec: { name: 'Quick Refrain', manaCost: '{1}{U}', typeLine: 'Instant', rules: 'Counter target spell unless its controller pays {2}.\nDraw a card.' } },
-  { id: 'sorcery', name: 'Sorcery', category: 'Common types', spec: { name: 'Cinder Surge', manaCost: '{2}{R}', typeLine: 'Sorcery', rules: 'Cinder Surge deals 3 damage to any target. If you control a Wizard, it deals 4 damage instead.' } },
-  { id: 'enchantment', name: 'Enchantment', category: 'Common types', spec: { name: 'Whispering Pact', manaCost: '{1}{B}', typeLine: 'Enchantment', rules: 'At the beginning of your end step, each opponent loses 1 life and you gain 1 life.' } },
-  { id: 'aura', name: 'Aura', category: 'Common types', spec: { name: 'Gift of Wings', manaCost: '{W}', typeLine: 'Enchantment — Aura', rules: 'Enchant creature\nEnchanted creature gets +1/+1 and has flying.' } },
-  { id: 'artifact', name: 'Artifact', category: 'Common types', spec: { name: 'Wayfinder Lantern', manaCost: '{2}', typeLine: 'Artifact', rules: '{T}: Add one mana of any color.\n{2}, {T}, Sacrifice this artifact: Draw a card.' } },
-  { id: 'equipment', name: 'Equipment', category: 'Common types', spec: { name: 'Runed Gauntlet', manaCost: '{1}', typeLine: 'Artifact — Equipment', rules: 'Equipped creature gets +2/+0.\nEquip {2}' } },
-  { id: 'vehicle', name: 'Vehicle', category: 'Common types', spec: { name: 'Skyreach Skiff', manaCost: '{3}', typeLine: 'Artifact — Vehicle', rules: 'Flying\nCrew 1', power: '3', toughness: '3' } },
-  { id: 'artifact-creature', name: 'Artifact creature', category: 'Common types', spec: { name: 'Clockwork Sentinel', manaCost: '{4}', typeLine: 'Artifact Creature — Construct', rules: 'Vigilance', power: '3', toughness: '4' } },
-  { id: 'enchantment-creature', name: 'Enchantment creature', category: 'Common types', spec: { name: 'Starborn Stag', manaCost: '{2}{G}{W}', typeLine: 'Enchantment Creature — Elk', rules: 'Whenever another enchantment you control enters, put a +1/+1 counter on this creature.', power: '3', toughness: '3' } },
-  { id: 'land', name: 'Land', category: 'Common types', spec: { name: 'Mistfall Grotto', typeLine: 'Land', rules: 'This land enters tapped.\n{T}: Add {U} or {B}.' } },
+  ...TYPES.filter((t) => !/^legendary-/.test(t.key)).map((t) => ({ id: t.key, name: t.name, category: 'Common types', spec: t.spec })),
   { id: 'basic-land', name: 'Basic land', category: 'Common types', spec: { name: 'Forest', typeLine: 'Basic Land — Forest', rules: '({T}: Add {G}.)' } },
   { id: 'kindred', name: 'Kindred spell', category: 'Common types', spec: { name: 'Pack Tactics', manaCost: '{1}{G}', typeLine: 'Kindred Instant — Wolf', rules: 'Target creature you control fights target creature you don\'t control.' } },
+  ...TYPES.filter((t) => /^legendary-/.test(t.key)).map((t) => ({ id: t.key, name: t.name, category: 'Legendary', spec: t.spec })),
 
-  // ------------------------------------------------------------ full art & borderless
-  // Same auto-frame specs, built with a different Card Conjurer frame style (autoFrame).
-  { id: 'full-art-legendary-creature', name: 'Full-art legendary creature', category: 'Full art & borderless', autoFrame: 'FullArtNew', spec: { name: 'Vessa, Ember Captain', manaCost: '{2}{R}{W}', typeLine: 'Legendary Creature — Human Soldier', rules: 'Haste\nWhenever Vessa attacks, other attacking creatures you control get +1/+0 until end of turn.', power: '4', toughness: '3' } },
-  { id: 'full-art-creature', name: 'Full-art creature', category: 'Full art & borderless', autoFrame: 'FullArtNew', spec: { name: 'Grovewatch Ranger', manaCost: '{1}{G}', typeLine: 'Creature — Elf Ranger', rules: 'Reach\nWhen this creature enters, look at the top card of your library. You may put it into your graveyard.', power: '2', toughness: '2' } },
-  { id: 'full-art-spell', name: 'Full-art instant', category: 'Full art & borderless', autoFrame: 'FullArtNew', spec: { name: 'Quick Refrain', manaCost: '{1}{U}', typeLine: 'Instant', rules: 'Counter target spell unless its controller pays {2}.\nDraw a card.' } },
-  { id: 'borderless-legendary-creature', name: 'Borderless legendary creature', category: 'Full art & borderless', autoFrame: 'Borderless', spec: { name: 'Thessaly, Tide Oracle', manaCost: '{1}{U}{U}', typeLine: 'Legendary Creature — Merfolk Wizard', rules: 'Flying\nWhenever you cast an instant or sorcery spell, scry 1.', power: '2', toughness: '3' } },
-  { id: 'borderless-creature', name: 'Borderless creature', category: 'Full art & borderless', autoFrame: 'Borderless', spec: { name: 'Ashmaw Prowler', manaCost: '{2}{B}', typeLine: 'Creature — Cat Horror', rules: 'Menace\nWhen this creature dies, each opponent loses 2 life.', power: '3', toughness: '2' } },
-  { id: 'borderless-spell', name: 'Borderless sorcery', category: 'Full art & borderless', autoFrame: 'Borderless', spec: { name: 'Cinder Surge', manaCost: '{2}{R}', typeLine: 'Sorcery', rules: 'Cinder Surge deals 3 damage to any target. If you control a Wizard, it deals 4 damage instead.' } },
-  { id: 'borderless-land', name: 'Borderless land', category: 'Full art & borderless', autoFrame: 'Borderless', spec: { name: 'Mistfall Grotto', typeLine: 'Land', rules: 'This land enters tapped.\n{T}: Add {U} or {B}.' } },
-  { id: 'extended-art-legendary-creature', name: 'Extended-art legendary creature', category: 'Full art & borderless', autoFrame: 'M15BoxTopper', spec: { name: 'Orin, Warden of Roots', manaCost: '{3}{G}{G}', typeLine: 'Legendary Creature — Treefolk Druid', rules: 'Vigilance, reach\nLands you control have "{T}: Add one mana of any color."', power: '5', toughness: '6' } },
-  { id: 'extended-art-creature', name: 'Extended-art creature', category: 'Full art & borderless', autoFrame: 'M15BoxTopper', spec: { name: 'Clockwork Sentinel', manaCost: '{4}', typeLine: 'Artifact Creature — Construct', rules: 'Vigilance', power: '3', toughness: '4' } },
+  // ------------------------------------------------------------ borderless, extended art, full art
+  // Every common type again, built with a different Card Conjurer frame style (autoFrame).
+  ...styled('borderless', 'Borderless', 'Borderless', { 'legendary-creature': 'borderless-legendary-creature', creature: 'borderless-creature', sorcery: 'borderless-spell', land: 'borderless-land' }),
   {
-    id: 'borderless-planeswalker', name: 'Borderless planeswalker', category: 'Full art & borderless',
+    id: 'borderless-planeswalker', name: 'Borderless planeswalker', category: 'Borderless',
     pack: { group: 'Planeswalker', pack: 'PlaneswalkerBorderless', frames: ['Red Frame'] },
     text: { title: 'Kaela, Storm Herald', mana: '{2}{R}{R}', type: 'Legendary Planeswalker — Kaela', ability0: 'Kaela deals 1 damage to each opponent.', ability1: 'Discard a card, then draw two cards.', ability2: 'You get an emblem with "Whenever you cast an instant or sorcery spell, copy it."', loyalty: '4' },
     patch: { planeswalker: { abilities: ['+1', '−2', '−7', '0'] } },
   },
+  ...styled('extended-art', 'Extended-art', 'Extended art', { 'legendary-creature': 'extended-art-legendary-creature', creature: 'extended-art-creature' }, 'M15BoxTopper'),
+  ...styled('full-art', 'Full-art', 'Full art', { 'legendary-creature': 'full-art-legendary-creature', creature: 'full-art-creature', instant: 'full-art-spell' }, 'FullArtNew'),
   {
-    id: 'full-art-basic-land', name: 'Full-art basic land', category: 'Full art & borderless',
+    id: 'full-art-basic-land', name: 'Full-art basic land', category: 'Full art',
     pack: { group: 'Textless-4', pack: 'TextlessBasics2022', frames: ['Green Frame', 'Green Mana Symbol'] },
     text: { title: 'Forest', type: 'Basic Land — Forest' },
   },
