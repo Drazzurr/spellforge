@@ -5,7 +5,9 @@
  * Also writes preview PNGs to --previews <dir> for checking by eye (not committed:
  * they contain Card Conjurer frame art).
  *
- *   node web/build.js && node web/scripts/build-presets.js [--previews dir] [--only id,id]
+ *   node web/build.js && node web/scripts/build-presets.js [--previews dir] [--only id,id] [--out file]
+ * --out writes somewhere else (presets not in --only are still copied from src/presets/presets.json),
+ * so several --only runs can render in parallel and be merged afterwards.
  * Needs Playwright with Chromium, and network access to GitHub (to fetch Card Conjurer).
  */
 const fs = require('node:fs');
@@ -106,8 +108,9 @@ function rarityFor(card) {
   await page.goto(origin + BASE);
   await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 30000 });
 
-  const outFile = path.join(__dirname, '..', '..', 'src', 'presets', 'presets.json');
-  const existing = fs.existsSync(outFile) ? JSON.parse(fs.readFileSync(outFile, 'utf8')).presets : [];
+  const outFile = opt('--out') ? path.resolve(opt('--out')) : path.join(__dirname, '..', '..', 'src', 'presets', 'presets.json');
+  const baseFile = path.join(__dirname, '..', '..', 'src', 'presets', 'presets.json');
+  const existing = fs.existsSync(baseFile) ? JSON.parse(fs.readFileSync(baseFile, 'utf8')).presets : [];
   const presets = [];
   if (previews) fs.mkdirSync(previews, { recursive: true });
   for (const def of defs) {
