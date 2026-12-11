@@ -242,6 +242,71 @@
     })());
   }
 
+  // Old versions (history) and deleted cards (trash) each hold a full copy of the card, art
+  // included. The editor keeps 20 versions per card, but saves made from Home (rename,
+  // collections, sync, auto-save) were never trimmed and the trash was never emptied, so
+  // storage only grew. Once a day: 20 newest versions per card, deleted cards for 30 days.
+  const HISTORY_KEEP = 20;
+  const TRASH_DAYS = 30;
+  async function tidyStorage() {
+    try {
+      if (Date.now() - Number(localStorage.getItem('sf-tidy-at') || 0) < 864e5) return;
+      localStorage.setItem('sf-tidy-at', String(Date.now()));
+    } catch {
+      return;
+    }
+    const cutoff = Date.now() - TRASH_DAYS * 864e5;
+    await tx(['history', 'trash'], 'readwrite', (t) => {
+      const perKey = new Map();
+      const h = t.objectStore('history').openCursor(null, 'prev'); // newest first
+      h.onsuccess = () => {
+        const cur = h.result;
+        if (!cur) return;
+        const n = (perKey.get(cur.value?.key) || 0) + 1;
+        perKey.set(cur.value?.key, n);
+        if (n > HISTORY_KEEP) cur.delete();
+        cur.continue();
+      };
+      const tr = t.objectStore('trash').openCursor();
+      tr.onsuccess = () => {
+        const cur = tr.result;
+        if (!cur) return;
+        if ((cur.value?.deletedAt || 0) < cutoff) cur.delete();
+        cur.continue();
+      };
+    });
+  }
+
+  /** Settings › Recently deleted: puts a deleted card back in the library. */
+  async function restoreDeleted() {
+    const rows = [];
+    await tx(['trash'], 'readonly', (t) => {
+      const c = t.objectStore('trash').openCursor(null, 'prev');
+      c.onsuccess = () => {
+        const cur = c.result;
+        if (!cur || rows.length >= 8) return;
+        if (!rows.some((r) => r.value.key === cur.value?.key)) rows.push({ id: cur.primaryKey, value: cur.value });
+        cur.continue();
+      };
+    });
+    if (!rows.length) return void dash.ask('Nothing deleted recently', [{ id: 'ok', label: 'OK', primary: true }], `Deleted cards are kept here for ${TRASH_DAYS} days.`);
+    const pick = await dash.ask('Restore a deleted card', [...rows.map((r) => ({ id: String(r.id), label: `${r.value.key} · ${core.ago(r.value.deletedAt)}` })), { id: '', label: 'Cancel' }], `The most recently deleted cards. Deleted cards are kept for ${TRASH_DAYS} days.`);
+    const row = rows.find((r) => String(r.id) === pick);
+    if (!row) return;
+    try {
+      const keys = new Set(await tx(['cards'], 'readonly', (t) => t.objectStore('cards').getAllKeys()));
+      const key = keys.has(row.value.key) ? core.freeName(row.value.key, (k) => keys.has(k)) : row.value.key;
+      let json = row.value.json;
+      if (key !== row.value.key) json = JSON.stringify({ ...JSON.parse(json), sfKey: key }); // same card, saved under a free name
+      await putJson(key, json, { touch: true });
+      await tx(['trash'], 'readwrite', (t) => t.objectStore('trash').delete(row.id));
+      dash.toast(`Restored "${key}".`);
+      dash.refresh();
+    } catch (err) {
+      dash.toast(`Couldn't restore: ${err.message || err}`, true);
+    }
+  }
+
   /** Sync wrote a newer version of a card: the editor's resume copy follows, so it can't put the old one back. */
   async function syncWrote(key, json) {
     const rec = await tx(['state'], 'readonly', (t) => t.objectStore('state').get('autosave')).catch(() => null);
@@ -592,6 +657,7 @@
     settingsRows() {
       const rows = [];
       if (!standalone) rows.push({ icon: 'phone', label: 'Install on this phone', sub: 'Opens full screen, without the address bar', action: () => (deferredInstall ? deferredInstall.prompt() : dash.ask('Add to home screen', [{ id: 'ok', label: 'OK', primary: true }], 'In Chrome, tap ⋮ then "Add to Home screen" (or "Install app").')) });
+      rows.push({ icon: 'trash', label: 'Recently deleted', sub: `Restore a card deleted in the last ${TRASH_DAYS} days`, action: () => restoreDeleted() });
       rows.push({ icon: 'storage', label: 'Your cards stay on this phone', sub: 'Saved cards, templates and collections are kept in this browser\'s storage. Export .sfcard files to back them up.' });
       return rows;
     },
@@ -604,4 +670,5 @@
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && dash.refresh());
   navigator.serviceWorker?.addEventListener('controllerchange', () => !off.busy && off.index && refreshCached().then(notify, () => {}));
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  setTimeout(() => tidyStorage().catch((err) => console.warn('[spellforge] tidy', err)), 4000);
 })();

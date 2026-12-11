@@ -295,14 +295,6 @@
     persistPending,
     info: async () => ({ platform: 'web', base: BASE }),
   };
-  let initialCardJson = null;
-  document.addEventListener('spellforge:ready', async () => {
-    try {
-      initialCardJson = JSON.stringify(window.spellforge.getCard());
-    } catch {}
-  });
-
-
   // Keep the library across browser storage clean-ups where the phone allows it.
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 })();
