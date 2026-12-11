@@ -122,30 +122,72 @@
   }
   const setOf = (json) => /"sfSet":\{"id":"([^"\\]{1,80})"/.exec(String(json))?.[1] || null;
 
+  // Small per-card summary (state 'meta:<name>') written with every save, so Home reads a
+  // few KB per card instead of every card with its uploaded art.
+  const metaOf = (key, json, savedAt, createdAt) => ({ key: `meta:${key}`, savedAt, createdAt, set: setOf(json), size: json.length });
+  // Old versions live in the state store as 'hist:<name>\0<time>', so one card's versions
+  // can be found (and trimmed) without reading every other card's.
+  const histKey = (key, savedAt) => `hist:${key}\u0000${String(savedAt || 0).padStart(15, '0')}`;
+  const HISTORY_KEEP = 20;
+  function addHistory(state, key, json, savedAt) {
+    state.put({ key: histKey(key, savedAt), card: key, json, savedAt });
+    const r = state.getAllKeys(IDBKeyRange.bound(`hist:${key}\u0000`, `hist:${key}\u0000\uffff`));
+    r.onsuccess = () => r.result.slice(0, Math.max(0, r.result.length - HISTORY_KEEP)).forEach((k) => state.delete(k));
+  }
+
   async function list() {
     await autoSave().catch((err) => console.warn('[spellforge] auto-save', err));
-    const [cards, thumbs] = await Promise.all([
-      tx(['cards'], 'readonly', (t) => t.objectStore('cards').getAll()),
+    const [keys, metas, thumbs] = await Promise.all([
+      tx(['cards'], 'readonly', (t) => t.objectStore('cards').getAllKeys()),
+      tx(['state'], 'readonly', (t) => t.objectStore('state').getAll(IDBKeyRange.bound('meta:', 'meta:\uffff'))),
       tx(['state'], 'readonly', (t) => t.objectStore('state').getAll(IDBKeyRange.bound('thumb:', 'thumb:\uffff'))),
     ]);
     const pics = new Map((thumbs || []).map((t) => [t.key.slice(6), t.dataUrl]));
-    // Card details are only read again (json kept) when the cached index is out of date.
+    const meta = new Map((metas || []).map((m) => [m.key.slice(5), m]));
+    // Card details are only read again (json kept) when the cached index is out of date,
+    // or the card has no summary yet (saved by an older version of the app).
     const idx = window.SpellforgeStudio.metaIndex();
-    return (cards || []).map((c) => {
-      const fresh = idx[c.key] && idx[c.key].u === (c.savedAt || 0);
-      return { key: c.key, createdAt: c.createdAt || c.savedAt || 0, updatedAt: c.savedAt || 0, thumb: pics.get(c.key) || null, set: setOf(c.json), json: fresh ? undefined : c.json };
-    });
+    const need = (keys || []).filter((k) => !meta.has(k) || !(idx[k] && idx[k].u === (meta.get(k).savedAt || 0)));
+    const jsons = new Map();
+    if (need.length) {
+      await tx(['cards', 'state'], 'readwrite', (t) => {
+        const state = t.objectStore('state');
+        for (const k of need) {
+          t.objectStore('cards').get(k).onsuccess = (e) => {
+            const c = e.target.result;
+            if (!c) return;
+            jsons.set(k, c.json);
+            const m = meta.get(k);
+            if (!m || m.savedAt !== (c.savedAt || 0) || m.set !== setOf(c.json)) {
+              const fresh = metaOf(k, c.json, c.savedAt || 0, c.createdAt || c.savedAt || 0);
+              meta.set(k, fresh);
+              state.put(fresh);
+            }
+          };
+        }
+      });
+    }
+    return (keys || [])
+      .filter((k) => meta.has(k))
+      .map((k) => {
+        const m = meta.get(k);
+        return { key: k, createdAt: m.createdAt || m.savedAt || 0, updatedAt: m.savedAt || 0, thumb: pics.get(k) || null, set: m.set, json: jsons.get(k) };
+      });
   }
   const getJson = (key) => tx(['cards'], 'readonly', (t) => t.objectStore('cards').get(key)).then((c) => (c ? c.json : null));
   async function putJson(key, json, { touch = true, createdAt } = {}) {
-    await tx(['cards', 'history'], 'readwrite', (t) => {
+    await tx(['cards', 'state'], 'readwrite', (t) => {
       const cards = t.objectStore('cards');
+      const state = t.objectStore('state');
       const r = cards.get(key);
       r.onsuccess = () => {
         const old = r.result;
         const now = Date.now();
-        if (old && old.json !== json && touch) t.objectStore('history').add({ key, json: old.json, savedAt: old.savedAt });
-        cards.put({ key, json, savedAt: touch || !old ? now : old.savedAt, createdAt: old?.createdAt || createdAt || now });
+        if (old && old.json !== json && touch) addHistory(state, key, old.json, old.savedAt);
+        const savedAt = touch || !old ? now : old.savedAt;
+        const made = old?.createdAt || createdAt || now;
+        cards.put({ key, json, savedAt, createdAt: made });
+        state.put(metaOf(key, json, savedAt, made));
       };
     });
   }
@@ -155,6 +197,7 @@
       if (!rename && json != null) t.objectStore('trash').add({ key, json, deletedAt: Date.now() });
       t.objectStore('cards').delete(key);
       t.objectStore('state').delete(`thumb:${key}`);
+      t.objectStore('state').delete(`meta:${key}`);
     });
   }
   const copyThumb = (from, to, dataUrl) => tx(['state'], 'readwrite', (t) => t.objectStore('state').put({ key: `thumb:${to}`, dataUrl }));
@@ -181,8 +224,12 @@
       const c = await tx(['cards'], 'readonly', (t) => t.objectStore('cards').get(own)).catch(() => null);
       if (c && (c.json === rec.json || strip(c.json) === strip(rec.json))) return null;
     } else {
-      const saved = await tx(['cards'], 'readonly', (t) => t.objectStore('cards').getAll()).catch(() => []);
-      if ((saved || []).some((c) => c.json === rec.json)) return null;
+      // Only cards of exactly the same length can be the same card: read just those.
+      const metas = (await tx(['state'], 'readonly', (t) => t.objectStore('state').getAll(IDBKeyRange.bound('meta:', 'meta:\uffff'))).catch(() => [])) || [];
+      const keys = new Set((await tx(['cards'], 'readonly', (t) => t.objectStore('cards').getAllKeys()).catch(() => [])) || []);
+      const size = new Map(metas.map((m) => [m.key.slice(5), m.size]));
+      const maybe = [...keys].filter((k) => !size.has(k) || size.get(k) === rec.json.length);
+      for (const k of maybe) if ((await getJson(k).catch(() => null)) === rec.json) return null;
     }
     return { name: rec.name || '' };
   }
@@ -246,7 +293,6 @@
   // included. The editor keeps 20 versions per card, but saves made from Home (rename,
   // collections, sync, auto-save) were never trimmed and the trash was never emptied, so
   // storage only grew. Once a day: 20 newest versions per card, deleted cards for 30 days.
-  const HISTORY_KEEP = 20;
   const TRASH_DAYS = 30;
   async function tidyStorage() {
     try {
@@ -256,17 +302,24 @@
       return;
     }
     const cutoff = Date.now() - TRASH_DAYS * 864e5;
-    await tx(['history', 'trash'], 'readwrite', (t) => {
-      const perKey = new Map();
-      const h = t.objectStore('history').openCursor(null, 'prev'); // newest first
-      h.onsuccess = () => {
-        const cur = h.result;
-        if (!cur) return;
-        const n = (perKey.get(cur.value?.key) || 0) + 1;
-        perKey.set(cur.value?.key, n);
-        if (n > HISTORY_KEEP) cur.delete();
-        cur.continue();
-      };
+    // Versions saved by older copies of the app sit in the 'history' store: move the newest
+    // 20 per card to the new place once, then empty it. Read in small steps, so it never
+    // holds many cards' art in memory at once.
+    let moved = 0;
+    for (;;) {
+      const batch = await tx(['history'], 'readonly', (t) => t.objectStore('history').getAll(null, 8));
+      if (!batch?.length) break;
+      const keys = await tx(['history'], 'readonly', (t) => t.objectStore('history').getAllKeys(null, 8));
+      await tx(['history', 'state'], 'readwrite', (t) => {
+        const state = t.objectStore('state');
+        for (const h of batch) if (h?.key != null && h.json != null) addHistory(state, h.key, h.json, h.savedAt);
+        for (const k of keys) t.objectStore('history').delete(k);
+      });
+      moved += batch.length;
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    if (moved) console.info(`[spellforge] moved ${moved} old versions`);
+    await tx(['trash'], 'readwrite', (t) => {
       const tr = t.objectStore('trash').openCursor();
       tr.onsuccess = () => {
         const cur = tr.result;

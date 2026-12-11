@@ -1389,6 +1389,7 @@
         // Collection changes made on the Home screen since this was auto-saved.
         const key = window.card?.sfKey;
         if (key && libraryHas(key)) {
+          await libraryLoad([key]);
           try {
             const saved = JSON.parse(window.localStorage.getItem(key));
             if (saved.sfSet) window.card.sfSet = saved.sfSet;
@@ -1426,6 +1427,7 @@
     try {
       keys = JSON.parse(window.localStorage.getItem('cardKeys')) || [];
     } catch {}
+    await libraryLoad(keys);
     keys = keys.filter((k) => k !== TEMP_KEY);
     if (!keys.length) return notify('No saved cards found to download.', 3);
 
@@ -1511,6 +1513,10 @@
   // name without a word, so two different cards that shared a name (two new cards from the
   // same card type, say) silently overwrote each other. Each card now remembers which
   // library entry it came from (card.sfKey); saving over a *different* card asks first.
+  /** Phone: makes sure these library cards have been read (the editor reads most of them later). */
+  function libraryLoad(keys) {
+    return host.libraryLoad ? host.libraryLoad(keys) : Promise.resolve();
+  }
   const libraryHas = (key) => {
     try {
       return (JSON.parse(window.localStorage.getItem('cardKeys')) || []).includes(key);
@@ -1656,6 +1662,7 @@
    */
   async function makeMissingThumbs(keys, onProgress) {
     if (!keys.length || !host.librarySetThumb) return 0;
+    await libraryLoad(keys);
     flushDraw();
     const current = cardJSON();
     const currentKey = window.card.sfKey;
@@ -1691,6 +1698,7 @@
    * you had. Auto-save is paused meanwhile.
    */
   async function forEachLibraryCard(keys, fn, { onProgress } = {}) {
+    await libraryLoad(keys);
     flushDraw();
     const current = cardJSON();
     const currentKey = window.card.sfKey;
@@ -1736,6 +1744,7 @@
    * you have open is one of them, it is saved first and reopened afterwards with the changes.
    */
   async function editLibraryCards(keys, fn, { onProgress } = {}) {
+    await libraryLoad(keys);
     flushDraw();
     const currentKey = window.card.sfKey;
     const touchesCurrent = !!currentKey && keys.includes(currentKey) && libraryHas(currentKey);
@@ -1881,6 +1890,7 @@
   }
   /** Copies a library card under a free name ("Name (2)"). Returns the new name. */
   async function duplicateInLibrary(key) {
+    await libraryLoad([key]);
     const json = window.localStorage.getItem(key);
     if (!json) throw new Error(`"${key}" is not in your library`);
     const copy = freeName(key.replace(/ \(\d+\)$/, ''));
@@ -1898,6 +1908,7 @@
 
   /** Opens a library card and remembers it as the card's library entry. */
   async function openFromLibrary(key, { makeThumb = false } = {}) {
+    await libraryLoad([key]);
     const json = window.localStorage.getItem(key);
     if (!json) throw new Error(`"${key}" is not in your library`);
     await loadCardObject(json);
@@ -2095,6 +2106,7 @@
     makeMissingThumbs,
     duplicateInLibrary,
     forEachLibraryCard,
+    libraryLoad,
     editLibraryCards,
     inBatch,
     storeCurrent,
@@ -2180,8 +2192,12 @@
   (async () => {
     await warmFonts();
     const start = Date.now();
-    while (!window.card.version && Date.now() - start < 15000) await sleep(200);
-    await whenIdle();
+    while (!window.card.version && Date.now() - start < 15000) await sleep(30);
+    // Opening a card: Card Conjurer's default card is never drawn (holdDraws), so don't wait
+    // for its pictures to load and settle, only for its scripts. The opened card's own load
+    // waits for everything it needs.
+    if (holdDraws) while (render.scripts > 0 && Date.now() - start < 15000) await sleep(30);
+    else await whenIdle();
   })().then(async () => {
     releaseDraws();
     takeSnapshot();

@@ -83,7 +83,7 @@ self.addEventListener('fetch', (event) => {
   rel = rel.startsWith(BASE) ? rel.slice(BASE.length) : rel.replace(/^\//, '');
   const top = rel.split('/')[0];
   if (rel === '' || rel === 'index.html' || top === '__spellforge' || SHELL_FILES.includes(rel)) {
-    if (rel === '__spellforge/library-snapshot.js') return event.respondWith(librarySnapshot());
+    if (rel === '__spellforge/library-snapshot.js') return event.respondWith(librarySnapshot(url.searchParams.get('open')));
     if (rel === '__spellforge/cc-fonts.css') return event.respondWith(fontsCss());
     return event.respondWith(shell(rel || 'index.html'));
   }
@@ -213,7 +213,7 @@ async function cardConjurer(rel, req) {
     };
     html = (await part('shell-head.html')) + html + (await part('shell-tail.html'));
   }
-  return new Response(injectIntoHtml(html), { headers: { 'content-type': MIME.html, 'cache-control': 'no-store' } });
+  return new Response(injectIntoHtml(html, new URL(req.url).searchParams.get('open')), { headers: { 'content-type': MIME.html, 'cache-control': 'no-store' } });
 }
 
 /** The card fonts' @font-face rules from Card Conjurer's stylesheet, with absolute URLs. */
@@ -225,7 +225,7 @@ async function fontsCss() {
   return new Response(out, { headers: { 'content-type': MIME.css } });
 }
 
-function injectIntoHtml(html) {
+function injectIntoHtml(html, openKey) {
   const b = BASE;
   html = html.replace(/<link[^>]+rel=["']manifest["'][^>]*>/gi, '');
   html = html.replace(/<meta[^>]+name=["']viewport["'][^>]*>/gi, '');
@@ -233,7 +233,7 @@ function injectIntoHtml(html) {
     `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">` +
     `<meta name="theme-color" content="#14161c"><link rel="manifest" href="${b}manifest.webmanifest">` +
     `<script>window.__SF_BASE__=${JSON.stringify(b)};</script>` +
-    `<script src="${b}__spellforge/library-snapshot.js"></script>` +
+    `<script src="${b}__spellforge/library-snapshot.js${openKey ? `?open=${encodeURIComponent(openKey)}` : ''}"></script>` +
     `<script src="${b}__spellforge/host.js"></script>` +
     `<script src="${b}__spellforge/bridge-early.js"></script>`;
   const body = `<link rel="stylesheet" href="${b}__spellforge/bridge.css"><link rel="stylesheet" href="${b}__spellforge/host.css"><script defer src="${b}__spellforge/bridge.js"></script>`;
@@ -263,19 +263,38 @@ function openDb() {
   });
 }
 
-async function librarySnapshot() {
-  let cards = [];
+// Every card's name, but the text only of the card being opened, the auto-saved card and small
+// cards. Big cards (uploaded art) are read by the editor itself later, when it is idle.
+const SNAPSHOT_SMALL = 64 * 1024;
+async function librarySnapshot(openKey) {
+  let data = [];
   try {
     const db = await openDb();
-    cards = await new Promise((resolve, reject) => {
-      const q = db.transaction('cards').objectStore('cards').getAll();
-      q.onsuccess = () => resolve(q.result);
-      q.onerror = () => reject(q.error);
-    });
+    const get = (store, q, how = 'get') =>
+      new Promise((resolve, reject) => {
+        const r = db.transaction(store).objectStore(store)[how](q);
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      });
+    const [keys, metas, autosave] = await Promise.all([get('cards', undefined, 'getAllKeys'), get('state', IDBKeyRange.bound('meta:', 'meta:\uffff'), 'getAll'), get('state', 'autosave').catch(() => null)]);
+    const meta = new Map(metas.map((m) => [m.key.slice(5), m]));
+    let autoKey = null;
+    try {
+      autoKey = autosave?.json ? JSON.parse(autosave.json)?.sfKey : null;
+    } catch {}
+    const want = new Set([openKey, autoKey].filter(Boolean));
+    const rows = await Promise.all(
+      keys.map(async (key) => {
+        const m = meta.get(key);
+        const full = !m || m.size <= SNAPSHOT_SMALL || want.has(key);
+        const c = full ? await get('cards', key) : null;
+        return { key, createdAt: m?.createdAt ?? c?.createdAt ?? 0, json: full ? (c?.json ?? null) : null };
+      }),
+    );
     db.close();
+    rows.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    data = rows.map((r) => [r.key, r.json]);
   } catch {}
-  cards.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-  const data = cards.map((c) => [c.key, c.json]);
   const js = `window.__sfLibrary=${JSON.stringify(data).replace(/</g, '\\u003c')};`;
   return new Response(js, { headers: { 'content-type': MIME.js, 'cache-control': 'no-store' } });
 }
