@@ -1,0 +1,343 @@
+/*
+ * Spellforge phone app service worker.
+ *
+ * Serves two kinds of files:
+ *  - Spellforge's own app shell (this site): cached on install, works offline.
+ *  - Card Conjurer's files: never hosted by us. They are fetched straight from
+ *    the upstream GitHub repository at a pinned commit the first time they are
+ *    needed, then kept in the phone's cache so the app works offline afterwards.
+ *
+ * Card Conjurer pages are htmx fragments that its own server wraps with
+ * globalHTML/header.html + footer.html; we do the same here, and inject the
+ * Spellforge bridge scripts plus a snapshot of the card library.
+ */
+const CC_REF = '__CC_REF__';
+const CC_STYLE = '__CC_STYLE__';
+const SHELL_VERSION = '__SHELL_VERSION__';
+const SHELL_FILES = __SHELL_FILES__;
+const SHELL_CACHE = `sf-shell-${SHELL_VERSION}`;
+const CC_CACHE = `sf-cc-${CC_REF.slice(0, 12)}`;
+const SOURCES = [
+  `https://raw.githubusercontent.com/joshbirnholz/cardconjurer/${CC_REF}/`,
+  `https://cdn.jsdelivr.net/gh/joshbirnholz/cardconjurer@${CC_REF}/`,
+];
+// Top-level folders of the Card Conjurer repository that the card creator uses. Nothing
+// else from the site is ever loaded: other pages redirect to the creator.
+const CC_ROOTS = new Set(['creator', 'css', 'js', 'img', 'fonts']);
+const SITE_PAGES = new Set(['print', 'gallery', 'converter', 'phyrexian', 'theme', 'legal', 'about', 'tutorial', 'askurza']);
+const JSZIP_CDN = /^https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/jszip\/[^/]+\/jszip(\.min)?\.js$/;
+
+const MIME = {
+  html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', ico: 'image/x-icon',
+  ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8', mp3: 'audio/mpeg',
+};
+const mimeOf = (p) => MIME[(p.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
+
+const BASE = new URL(self.registration.scope).pathname; // "/" or "/repo-name/"
+// Extra assets from openly licensed community projects (src/assets/extras.js): fetched from
+// their pinned upstream address the first time they are used, then kept for offline use.
+importScripts('__spellforge/extras.js');
+const EXTRAS = self.SpellforgeExtras;
+const EXTRAS_CACHE = 'sf-extras';
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(SHELL_CACHE);
+      await cache.addAll(SHELL_FILES.map((f) => BASE + f));
+      await self.skipWaiting();
+    })(),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      for (const key of await caches.keys()) {
+        if (key.startsWith('sf-shell-') && key !== SHELL_CACHE) await caches.delete(key);
+      }
+      await self.clients.claim();
+      // An app update: Home screens still showing the previous version reload into this one.
+      // (Editor pages are left alone so nothing being edited is interrupted; they update next time they open.)
+      for (const c of await self.clients.matchAll({ type: 'window' })) {
+        const path = new URL(c.url).pathname;
+        if ((path === BASE || path === `${BASE}index.html`) && 'navigate' in c) c.navigate(c.url).catch(() => {});
+      }
+    })(),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) {
+    if (JSZIP_CDN.test(req.url)) event.respondWith(shell('__spellforge/vendor/jszip.min.js'));
+    // Set-code watermarks: Card Conjurer asks an unpinned CDN every time; use the cached copy.
+    const kr = EXTRAS.KEYRUNE_CDN.exec(req.url);
+    if (kr) event.respondWith(extraFile(`sfx/keyrune/${kr[1]}`));
+    return; // everything else external (Scryfall, fonts...) goes to the network as usual
+  }
+  let rel = decodeURIComponent(url.pathname);
+  rel = rel.startsWith(BASE) ? rel.slice(BASE.length) : rel.replace(/^\//, '');
+  const top = rel.split('/')[0];
+  if (rel === '' || rel === 'index.html' || top === '__spellforge' || SHELL_FILES.includes(rel)) {
+    if (rel === '__spellforge/library-snapshot.js') return event.respondWith(librarySnapshot());
+    if (rel === '__spellforge/cc-fonts.css') return event.respondWith(fontsCss());
+    return event.respondWith(shell(rel || 'index.html'));
+  }
+  if (top === 'sfx') event.respondWith(extraFile(rel));
+  else if (CC_ROOTS.has(top)) event.respondWith(cardConjurer(rel, req));
+  else if (SITE_PAGES.has(top) && req.mode === 'navigate') event.respondWith(Response.redirect(`${BASE}creator/`, 302));
+});
+
+async function shell(rel) {
+  const hit = await caches.match(BASE + rel, { cacheName: SHELL_CACHE });
+  return hit || fetch(BASE + rel);
+}
+
+// ------------------------------------------------------------------ extra assets
+function extraType(buf, rel) {
+  const b = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+  if (b[0] === 0x89 && b[1] === 0x50) return 'image/png';
+  if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg';
+  return mimeOf(rel);
+}
+function extraLooksRight(buf, rel) {
+  if (/\.svg$/i.test(rel)) return /<svg[\s>]/i.test(new TextDecoder().decode(buf.slice(0, 4096)));
+  const b = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+  return (b[0] === 0x89 && b[1] === 0x50) || (b[0] === 0xff && b[1] === 0xd8);
+}
+async function extraFile(rel) {
+  if (rel === 'sfx/catalog.json') return new Response(JSON.stringify(EXTRAS.catalog()), { headers: { 'content-type': MIME.json } });
+  const urls = EXTRAS.urlsFor(rel);
+  if (!urls.length) return new Response('Not found', { status: 404 });
+  const key = `${self.location.origin}/__extras/${rel.slice(4)}`;
+  const cache = await caches.open(EXTRAS_CACHE);
+  const hit = await cache.match(key);
+  if (hit) return hit;
+  if (inflight.has(key)) return (await inflight.get(key)).clone();
+  const p = (async () => {
+    let last = 'no mirror answered';
+    for (const u of urls) {
+      try {
+        const res = await fetch(u, { mode: 'cors' });
+        if (!res.ok) {
+          last = `HTTP ${res.status}`;
+          continue;
+        }
+        const body = await res.arrayBuffer();
+        if (!extraLooksRight(body, rel)) {
+          last = 'unexpected content';
+          continue;
+        }
+        const out = new Response(body, { headers: { 'content-type': extraType(body, rel), 'access-control-allow-origin': '*' } });
+        try {
+          await cache.put(key, out.clone());
+        } catch (err) {
+          console.warn('[spellforge] could not cache', rel, err);
+        }
+        return out;
+      } catch (err) {
+        last = err && err.message;
+      }
+    }
+    return new Response(`Offline and not downloaded yet: ${rel} (${last})`, { status: 504 });
+  })();
+  inflight.set(key, p);
+  try {
+    return (await p).clone();
+  } finally {
+    inflight.delete(key);
+  }
+}
+
+// ------------------------------------------------------------------ Card Conjurer files
+const inflight = new Map();
+
+/** Returns the raw upstream file (from cache, else downloaded and cached). */
+let ccCachePromise = null;
+const ccCache = () => (ccCachePromise = ccCachePromise || caches.open(CC_CACHE));
+async function ccFile(rel) {
+  const key = `${self.location.origin}/__cc/${rel}`;
+  const cache = await ccCache();
+  const hit = await cache.match(key);
+  if (hit) return hit;
+  if (inflight.has(rel)) return (await inflight.get(rel)).clone();
+  const p = (async () => {
+    let lastErr = null;
+    for (const src of SOURCES) {
+      try {
+        const res = await fetch(src + rel.split('/').map(encodeURIComponent).join('/'), { mode: 'cors' });
+        if (res.status === 404) return new Response('Not found', { status: 404 });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const body = await res.arrayBuffer();
+        const out = new Response(body, { headers: { 'content-type': mimeOf(rel), 'x-sf-size': String(body.byteLength) } });
+        // A full phone (quota exceeded) must not stop the file being used right now.
+        try {
+          await cache.put(key, out.clone());
+        } catch (err) {
+          console.warn('[spellforge] could not cache', rel, err);
+        }
+        return out;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    return new Response(`Offline and not downloaded yet: ${rel} (${lastErr && lastErr.message})`, { status: 504 });
+  })();
+  inflight.set(rel, p);
+  try {
+    return (await p).clone();
+  } finally {
+    inflight.delete(rel);
+  }
+}
+
+async function cardConjurer(rel, req) {
+  // Folder URLs ("/creator", "/creator/") mean the folder's index.html.
+  let file = rel;
+  if (file.endsWith('/') || !/\.[a-z0-9]+$/i.test(file.split('/').pop())) file = file.replace(/\/?$/, '/index.html');
+  const res = await ccFile(file);
+  if (file.endsWith('.html') && !/^creator\//.test(file)) return Response.redirect(`${BASE}creator/`, 302);
+  if (!file.endsWith('.html') || !res.ok) return res;
+  let html = await res.text();
+  // htmx in-page navigation asks for the bare fragment.
+  if (req.headers.get('hx-request')) return new Response(html, { headers: { 'content-type': MIME.html } });
+  if (!/<html[\s>]/i.test(html)) {
+    // Spellforge's own page shell instead of the site's header, menu and footer.
+    const part = async (f) => {
+      const r = await shell(`__spellforge/${f}`);
+      return r.ok ? r.text() : '';
+    };
+    html = (await part('shell-head.html')) + html + (await part('shell-tail.html'));
+  }
+  return new Response(injectIntoHtml(html), { headers: { 'content-type': MIME.html, 'cache-control': 'no-store' } });
+}
+
+/** The card fonts' @font-face rules from Card Conjurer's stylesheet, with absolute URLs. */
+async function fontsCss() {
+  const res = await ccFile(CC_STYLE);
+  const css = res.ok ? await res.text() : '';
+  const blocks = css.match(/@font-face\s*{[^}]*}/g) || [];
+  const out = blocks.map((b) => b.replace(/url\((['"]?)\.\.\/fonts\//g, `url($1${BASE}fonts/`)).join('\n');
+  return new Response(out, { headers: { 'content-type': MIME.css } });
+}
+
+function injectIntoHtml(html) {
+  const b = BASE;
+  html = html.replace(/<link[^>]+rel=["']manifest["'][^>]*>/gi, '');
+  html = html.replace(/<meta[^>]+name=["']viewport["'][^>]*>/gi, '');
+  const head =
+    `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">` +
+    `<meta name="theme-color" content="#14161c"><link rel="manifest" href="${b}manifest.webmanifest">` +
+    `<script>window.__SF_BASE__=${JSON.stringify(b)};</script>` +
+    `<script src="${b}__spellforge/library-snapshot.js"></script>` +
+    `<script src="${b}__spellforge/host.js"></script>` +
+    `<script src="${b}__spellforge/bridge-early.js"></script>`;
+  const body = `<link rel="stylesheet" href="${b}__spellforge/bridge.css"><link rel="stylesheet" href="${b}__spellforge/host.css"><script defer src="${b}__spellforge/bridge.js"></script>`;
+  // The shell refers to its files from the site root; on GitHub Pages the app lives in a sub-folder.
+  if (b !== '/') html = html.replace(/(href|src)="\/__spellforge\//g, `$1="${b}__spellforge/`).replace(/src="\/js\//g, `src="${b}js/`);
+  const headAt = html.search(/<head[^>]*>/i);
+  if (headAt >= 0) {
+    const end = html.indexOf('>', headAt) + 1;
+    html = html.slice(0, end) + head + html.slice(end);
+  } else html = head + html;
+  const bodyEnd = html.lastIndexOf('</body>');
+  return bodyEnd >= 0 ? html.slice(0, bodyEnd) + body + html.slice(bodyEnd) : html + body;
+}
+
+// ------------------------------------------------------------------ card library snapshot
+// Card Conjurer reads saved cards synchronously (localStorage). The library lives in
+// IndexedDB (no 5 MB cap), so the page gets a synchronous snapshot as a script.
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open('spellforge', 1);
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      for (const s of ['cards', 'history', 'trash', 'state']) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, s === 'history' || s === 'trash' ? { autoIncrement: true } : { keyPath: 'key' });
+    };
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+async function librarySnapshot() {
+  let cards = [];
+  try {
+    const db = await openDb();
+    cards = await new Promise((resolve, reject) => {
+      const q = db.transaction('cards').objectStore('cards').getAll();
+      q.onsuccess = () => resolve(q.result);
+      q.onerror = () => reject(q.error);
+    });
+    db.close();
+  } catch {}
+  cards.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const data = cards.map((c) => [c.key, c.json]);
+  const js = `window.__sfLibrary=${JSON.stringify(data).replace(/</g, '\\u003c')};`;
+  return new Response(js, { headers: { 'content-type': MIME.js, 'cache-control': 'no-store' } });
+}
+
+// ------------------------------------------------------------------ messages from the app pages
+// The launcher drives offline downloads in small batches, one message each, because the
+// browser stops a service worker whose single event runs for more than a few minutes.
+self.addEventListener('message', (event) => {
+  const { id, type, files } = event.data || {};
+  const reply = (msg) => event.source && event.source.postMessage({ id, ...msg });
+  if (type === 'prefetch') {
+    event.waitUntil(prefetch(files || [], (done, bytes) => reply({ type: 'progress', done, bytes })).then((r) => reply({ type: 'done', ...r })));
+  } else if (type === 'cached') {
+    event.waitUntil(cachedPaths().then((paths) => reply({ type: 'cached', paths }), (err) => reply({ type: 'error', message: String(err && err.message) })));
+  } else if (type === 'clear-cc') {
+    ccCachePromise = null;
+    event.waitUntil(Promise.all([caches.delete(CC_CACHE), caches.delete(EXTRAS_CACHE)]).then(() => reply({ type: 'cleared' })));
+  } else if (type === 'ping') {
+    reply({ type: 'pong', version: SHELL_VERSION });
+  }
+});
+
+async function cachedPaths() {
+  const cache = await ccCache();
+  const prefix = `${self.location.origin}/__cc/`;
+  // Cache keys come back as URLs, so "fonts/Gill Sans.otf" reads "fonts/Gill%20Sans.otf".
+  // Decode them, or files with spaces in their names never count as downloaded.
+  return (await cache.keys()).map((r) => {
+    const raw = r.url.slice(prefix.length);
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  });
+}
+
+/** Downloads one batch. Returns how it went per file so the launcher can report it. */
+async function prefetch(files, onProgress) {
+  const cache = await ccCache();
+  const todo = files.slice();
+  let done = 0;
+  let bytes = 0;
+  const missing = []; // not in Card Conjurer's repository (404): retrying will not help
+  const failed = []; // network or storage trouble: worth another try
+  let last = 0;
+  const worker = async () => {
+    while (todo.length) {
+      const [p, size] = todo.shift();
+      const res = await ccFile(p);
+      if (res.status === 404) missing.push(p);
+      else if (!res.ok) failed.push(p);
+      // ccFile hands the file back even when the phone's storage refused it.
+      else if (await cache.match(`${self.location.origin}/__cc/${p}`)) bytes += size || 0;
+      else failed.push(p);
+      done++;
+      if (Date.now() - last > 400) {
+        last = Date.now();
+        onProgress(done, bytes);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return { done, bytes, missing, failed };
+}

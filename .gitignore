@@ -4,3 +4,6 @@ dist
 /packs/
 /out/
 .DS_Store
+/cardconjurer/
+src/main/update-config.json
+web/dist/

@@ -1,0 +1,70 @@
+name: Build Windows app
+
+# Every push to the desktop branches publishes a new release; installed copies of
+# Spellforge find it on their next launch and update themselves.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, phase1-desktop-shell]
+  pull_request:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+      - name: Set version
+        shell: bash
+        run: |
+          VERSION="0.2.${{ github.run_number }}"
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Add the update key (read-only token for this repo's releases)
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SPELLFORGE_UPDATE_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "No SPELLFORGE_UPDATE_TOKEN secret: updates will only work while the repository is public."
+          else
+            node -e "require('fs').writeFileSync('src/main/update-config.json', JSON.stringify({ token: process.env.TOKEN }))"
+          fi
+
+      - name: Build installer and portable exe
+        run: npx electron-builder --win nsis portable --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Spellforge-windows
+          path: |
+            dist/*.exe
+          retention-days: 30
+
+      - name: Publish release (pushes only)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" \
+            dist/Spellforge-Setup-$VERSION.exe dist/Spellforge-Setup-$VERSION.exe.blockmap dist/latest.yml \
+            dist/Spellforge-Portable-$VERSION.exe \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Spellforge $VERSION for Windows" --notes-file .github/release-notes.md

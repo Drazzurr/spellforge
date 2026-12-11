@@ -1,0 +1,6 @@
+/* Phone launcher page: the dashboard fills the screen (styles in __spellforge/dash.css). */
+html, body { margin: 0; height: 100%; background: #141419; overscroll-behavior: none; }
+body { touch-action: manipulation; }
+#app { position: fixed; inset: 0; }
+body.loading #app { opacity: 0; }
+#app { transition: opacity .12s ease-out; }

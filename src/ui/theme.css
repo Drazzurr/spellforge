@@ -1,0 +1,53 @@
+/*
+ * Spellforge theme: one set of tokens for every screen (Home dashboard, editor, dialogs).
+ * Dark charcoal with a muted gold accent; solid surfaces, subtle borders, no glow.
+ */
+@font-face {
+  font-family: "Manrope";
+  src: url("fonts/manrope.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+:root {
+  --sf-bg: #141419;
+  --sf-surface: #202128;
+  --sf-raised: #24242c;
+  --sf-raised-2: #2b2b34;
+  --sf-border: #3c3d46;
+  --sf-border-soft: #2c2d35;
+  --sf-accent: #d7ab58;
+  --sf-accent-hover: #e2bb70;
+  --sf-accent-soft: #d7ab581f;
+  --sf-on-accent: #1c170e;
+  --sf-text: #f5f5f7;
+  --sf-text-2: #a1a1aa;
+  --sf-text-3: #9696a0;
+  --sf-danger: #e68179;
+  --sf-success: #8fcf9c;
+  --sf-font-head: "Manrope", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --sf-font: system-ui, "Segoe UI Variable Text", "Segoe UI", -apple-system, Roboto, "Helvetica Neue", sans-serif;
+  /* 4/8 spacing */
+  --sf-s1: 4px; --sf-s2: 8px; --sf-s3: 12px; --sf-s4: 16px; --sf-s5: 20px; --sf-s6: 24px;
+  --sf-r-sm: 10px;
+  --sf-r: 14px;
+  --sf-r-lg: 20px;
+  --sf-tap: 48px;
+  --sf-nav-h: 68px;
+  --sf-ease: cubic-bezier(.2, .7, .2, 1);
+  --sf-fast: 140ms;
+  /* Aliases used by the editor and library threads (same values). */
+  --sf-muted: var(--sf-text-3);
+  --sf-radius: 12px;
+  --sf-radius-lg: 18px;
+  --sf-touch: var(--sf-tap);
+  --sf-font-ui: var(--sf-font);
+  color-scheme: dark;
+}
+/* Settings > Larger text: everything sized in rem grows with it. */
+html.sf-large-text { font-size: 112.5%; }
+/* Settings > Reduce motion, or the system setting. */
+html.sf-reduce-motion *, html.sf-reduce-motion *::before, html.sf-reduce-motion *::after { transition-duration: 0s !important; animation-duration: 0s !important; scroll-behavior: auto !important; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; scroll-behavior: auto !important; }
+}
