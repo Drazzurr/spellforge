@@ -227,6 +227,18 @@ const POOL_PER_SIZE = 8;
  * @param {(msg:string)=>void} [opts.warn]  default warning sink (console.warn)
  * @param {typeof fetch} [opts.fetch]
  */
+/** Lower-case spellings of a built-in asset path to try when the path as saved is missing. */
+export function caseVariants(path) {
+  if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) return [];
+  const out = [];
+  const cut = path.lastIndexOf('/');
+  const file = path.slice(0, cut + 1) + path.slice(cut + 1).toLowerCase();
+  if (file !== path) out.push(file);
+  const all = path.toLowerCase();
+  if (all !== path && all !== file) out.push(all);
+  return out;
+}
+
 export function createAssets(opts = {}) {
   const resolveAsset = typeof opts.resolveAsset === 'function' ? opts.resolveAsset : (p) => p;
   const fontCssPath = opts.fontCssPath || '/css/style-9.css';
@@ -281,6 +293,19 @@ export function createAssets(opts = {}) {
   }
 
   /**
+   * Card Conjurer's own auto-frame asks for some frame files with upper-case names
+   * (e.g. /img/frames/etched/regular/holo/W.png) that exist only in lower case. On Windows the
+   * desktop app found them because its disk ignores case, so saved cards keep those names: when a
+   * built-in path fails, try it again with the file name, then the whole path, in lower case.
+   */
+  function withCaseFallback(path, key, load) {
+    const first = load(key);
+    const tries = caseVariants(path).map(url).filter((u) => u && u !== key);
+    if (!tries.length) return first;
+    return tries.reduce((p, u) => p.catch((err) => load(u).catch(() => { throw err; })), first);
+  }
+
+  /**
    * @param {string} path  a card path or URL
    * @param {((msg:string)=>void)|{warn?:Function}} [w]
    * @returns {Promise<HTMLImageElement|ImageBitmap|null>}
@@ -298,7 +323,7 @@ export function createAssets(opts = {}) {
       entry = { promise: null, value: undefined, settled: false, error: '', path: normalizePath(path, normOpts) };
       const e = entry;
       const loader = typeof Image !== 'undefined' ? loadImageElement : loadImageBitmap;
-      e.promise = loader(key).then(
+      e.promise = withCaseFallback(e.path, key, loader).then(
         (img) => {
           e.value = img;
           e.settled = true;
@@ -343,9 +368,12 @@ export function createAssets(opts = {}) {
 
   /** Text of an asset (used for SVG frames that are reshaped). Not cached here. */
   async function text(path) {
-    const res = await doFetch(url(path));
-    if (!res.ok) throw new Error(`HTTP ${res.status} for ${shortName(path)}`);
-    return res.text();
+    const get = async (u) => {
+      const res = await doFetch(u);
+      if (!res.ok) throw new Error(`HTTP ${res.status} for ${shortName(path)}`);
+      return res.text();
+    };
+    return withCaseFallback(normalizePath(path, normOpts), url(path), get);
   }
 
   // ---------------------------------------------------------------- fonts
