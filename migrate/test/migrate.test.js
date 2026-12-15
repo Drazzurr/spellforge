@@ -216,3 +216,39 @@ test('studio-store and host code are the live versions (guards the seeding)', as
   assert.equal(typeof globalThis.SpellforgeStudio.saveTemplate, 'function');
   await sleep(0);
 });
+
+test('a card deleted in the old app after copying moves to the new trash too (unless edited in the new app)', async () => {
+  const M = fresh();
+  await seedLibrary();
+  const a = await migrateNow(M);
+  assert.equal(a.report.status, 'done');
+  // Edit one card in the new app, then delete it and another card in the old app.
+  const kept = await a.target.get('cards', 'Test Card 3');
+  await a.target.put('cards', { ...kept, raw: '{"edited":"in new app"}', editedAt: Date.now() + 5 });
+  a.target.close();
+  const host = await openEditor();
+  host.libraryRemove('Test Card 2');
+  host.libraryRemove('Test Card 3');
+  await host.flush();
+  const b = await migrateNow(M);
+  assert.equal(b.report.status, 'done', JSON.stringify(b.report.verify.missing));
+  assert.equal(await b.target.get('cards', 'Test Card 2'), undefined, 'deleted in the old app: not current any more');
+  assert.ok((await b.target.all('trash')).some((t) => t.key === 'Test Card 2'), '...but kept in the trash');
+  assert.equal((await b.target.get('cards', 'Test Card 3')).raw, '{"edited":"in new app"}', 'edited in the new app: stays');
+  assert.equal(b.report.stats.followedDeletes, 1);
+  b.target.close();
+});
+
+test('a card missing from the old storage is never removed without a matching deleted copy', async () => {
+  let M = fresh();
+  await seedLibrary();
+  const b = await M.backup.createBackup({ targetName: TARGET });
+  const text = await b.blob.text();
+  // New device: restore, then a launch run with no old app data at all.
+  M = fresh();
+  await M.backup.restoreBackup(text, { targetName: TARGET });
+  const { report, target } = await migrateNow(M);
+  assert.equal(report.status, 'done');
+  assert.equal((await target.all('cards')).length, 8);
+  target.close();
+});

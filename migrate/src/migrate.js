@@ -82,6 +82,21 @@
         }),
       all: (store) => run(store, 'readonly', (s) => s.getAll()),
       keys: (store) => run(store, 'readonly', (s) => s.getAllKeys()),
+      del: (store, id) => run(store, 'readwrite', (s) => void s.delete(id)),
+      /** Calls fn(record) for every record, one at a time (never the whole store in memory). */
+      each: (store, fn) =>
+        new Promise((resolve, reject) => {
+          const t = db.transaction(store, 'readonly');
+          const c = t.objectStore(store).openCursor();
+          c.onsuccess = () => {
+            const cur = c.result;
+            if (!cur) return;
+            fn(cur.value);
+            cur.continue();
+          };
+          t.oncomplete = () => resolve();
+          t.onerror = () => reject(t.error);
+        }),
       close: () => db.close(),
     };
   }
@@ -196,7 +211,7 @@
    * Returns the report that is also stored as meta 'run'.
    */
   async function run({ source, target: T, converter = null, onProgress = () => {}, now = Date.now(), label = 'old app', metaKey = 'run' }) {
-    const stats = { cards: 0, updated: 0, unchanged: 0, conflicts: 0, rawOnly: 0, history: 0, derived: 0, trash: 0, templates: 0, frames: 0, fonts: 0, settings: 0, state: 0, looseCards: 0, journalVersions: 0, pendingDeletes: 0, errors: [] };
+    const stats = { cards: 0, updated: 0, unchanged: 0, conflicts: 0, rawOnly: 0, history: 0, derived: 0, followedDeletes: 0, trash: 0, templates: 0, frames: 0, fonts: 0, settings: 0, state: 0, looseCards: 0, journalVersions: 0, pendingDeletes: 0, errors: [] };
     const prev = (await T.get('meta', metaKey).catch(() => null)) || null;
     const report = { key: metaKey, migrationVersion: MIGRATION_VERSION, status: 'running', startedAt: now, finishedAt: null, runs: ((prev && prev.runs) || 0) + 1, firstRunAt: (prev && prev.firstRunAt) || now, label, stats, converter: converter ? { id: converter.id, version: converter.version } : null };
     await T.put('meta', report);
@@ -299,13 +314,29 @@
       }
     });
 
+    // A card deleted in the old app after it was copied: the deleted copy is in the old
+    // trash and the old app has no card by that name any more. If the new storage still has
+    // exactly that text as the current card (not edited in the new app since), it moves to the
+    // new app's trash too, so it doesn't come back. Only on that exact evidence, never just
+    // because a card is missing from the old storage.
+    const cardsReadFully = () => !stats.errors.some((e) => e.phase === 'cards');
+    async function followDelete(key, raw) {
+      if (seenKeys.has(key) || !cardsReadFully()) return;
+      const cur = await T.get('cards', key);
+      if (!cur || cur.raw !== raw || (cur.editedAt && cur.editedAt > (cur.migratedAt || 0))) return;
+      await T.del('cards', key);
+      stats.followedDeletes++;
+    }
+
     await step('trash', async () => {
       for await (const batch of source.readStore('spellforge', 'trash')) {
         for (const { key: pk, value } of batch) {
           const raw = value && typeof value.json === 'string' ? value.json : null;
           await putIfNew(T, 'trash', { id: `spellforge/trash/${pk}`, key: value && value.key, raw, rawRecord: raw == null ? value : undefined, deletedAt: (value && value.deletedAt) || 0, source: { db: 'spellforge', store: 'trash', pk, fingerprint: raw != null ? fingerprint(raw) : null } }, stats, 'trash');
+          if (raw != null && typeof value.key === 'string') await followDelete(value.key, raw);
         }
       }
+      for (const o of journal) if (o && o.t === 'rm' && typeof o.key === 'string' && typeof o.json === 'string') await followDelete(o.key, o.json);
     });
 
     await step('state', async () => {
@@ -394,9 +425,9 @@
       if (!cardRaws.has(key)) cardRaws.set(key, new Set());
       cardRaws.get(key).add(fingerprint(raw));
     };
-    for (const c of await T.all('cards')) add(c.key, c.raw);
-    for (const h of await T.all('history')) add(h.key, h.raw);
-    for (const t of await T.all('trash')) add(t.key, t.raw);
+    // One record at a time: a library with big uploaded art can be hundreds of MB.
+    const each = T.each ? (s, fn) => T.each(s, fn) : async (s, fn) => (await T.all(s)).forEach(fn);
+    for (const s of ['cards', 'history', 'trash']) await each(s, (r) => add(r.key, r.raw));
     const has = (key, raw) => cardRaws.has(key) && cardRaws.get(key).has(fingerprint(raw));
 
     for await (const batch of source.readStore('spellforge', 'cards'))

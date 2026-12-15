@@ -162,7 +162,9 @@ test('every item made with the live app reaches the test version; the live app i
   await page.goto('/live/index.html');
   await page.waitForFunction(() => window.SpellforgeStudio);
   const after = JSON.parse(await page.evaluate(dumpLive));
-  for (const s of ['cards', 'history', 'trash']) expect(after.idb.spellforge[s]).toEqual(old.idb.spellforge[s]);
+  // (Opening Home makes the live app save its own auto-save as a card: that's the live app's
+  // normal behaviour. Every card it had is still there, unchanged.)
+  for (const s of ['cards', 'history', 'trash']) for (const row of old.idb.spellforge[s]) expect(after.idb.spellforge[s]).toContainEqual(row);
 
   // Backup from the test version.
   await page.goto('/test/check.html');
