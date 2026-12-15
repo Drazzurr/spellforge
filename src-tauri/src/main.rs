@@ -476,7 +476,14 @@ fn after_start(app: &AppHandle, copy_pending: bool) {
     let p = &state.paths;
     if copy_pending {
         let copying = CopyingDone;
-        let report = migrate::copy_library_once(&state.old_library_dir, &state.library_dir, &p.user_data.join("imported-from-electron.json"));
+        // A panic in the copy must not leave the editor on the placeholder library: the library
+        // is always reopened from disk below, whatever the copy did. No report is written, so the
+        // next start finishes the copy.
+        let report = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| migrate::copy_library_once(&state.old_library_dir, &state.library_dir, &p.user_data.join("imported-from-electron.json"))))
+            .unwrap_or_else(|_| {
+                log(p, "library import stopped by an internal error; it will be finished on the next start");
+                None
+            });
         match Library::open(&state.library_dir) {
             Ok(lib) => *state.library.lock().unwrap_or_else(|e| e.into_inner()) = lib,
             Err(e) => log(p, &format!("library open after import failed: {e}")),
