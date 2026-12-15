@@ -99,7 +99,7 @@ if (!fs.existsSync(wasm) || fs.readFileSync(wasm).subarray(0, 4).toString('latin
 // The migration (reads the live app's storage, writes only spellforge-next) and its page.
 const migrateDir = path.join(own, 'migrate');
 fs.mkdirSync(migrateDir, { recursive: true });
-for (const f of ['codec.js', 'legacy-web.js', 'migrate.js', 'backup.js', 'autorun.js']) fs.copyFileSync(path.join(root, 'migrate', 'src', f), path.join(migrateDir, f));
+for (const f of ['codec.js', 'legacy-web.js', 'migrate.js', 'zip.js', 'backup.js', 'autorun.js']) fs.copyFileSync(path.join(root, 'migrate', 'src', f), path.join(migrateDir, f));
 fs.copyFileSync(path.join(root, 'migrate', 'page', 'check.html'), path.join(migrateDir, 'check.html'));
 fs.copyFileSync(path.join(src, 'migrate-runner.html'), path.join(migrateDir, 'runner.html'));
 

@@ -298,11 +298,42 @@ async function runBase(base) {
       await new Promise((r) => (f.onload = r));
       await new Promise((r) => setTimeout(r, 1500));
       const d = f.contentDocument;
-      const out = { buttons: [...d.querySelectorAll('button')].map((b) => b.textContent.trim()), status: d.querySelector('.sf-migrate-status')?.textContent || '' };
+      const out = { buttons: [...d.querySelectorAll('button')].map((b) => b.textContent.trim()), status: d.querySelector('.sf-migrate-status')?.textContent || '', accept: d.querySelector('.sf-migrate-restore input[type=file]')?.accept || '' };
       f.remove();
       return out;
     });
     check('Settings panel has Copy again and Delete this version\'s copy', panel.buttons.includes('Copy again') && panel.buttons.includes("Delete this version's copy") && panel.buttons.includes('Back up everything'), `${panel.buttons.join(' | ')}; "${panel.status.slice(0, 120)}"`);
+    check('the restore picker accepts .zip and .sfbackup files', /\.zip\b/.test(panel.accept) && /\.sfbackup\b/.test(panel.accept), panel.accept);
+
+    // A zip backup as the current app makes it (Settings > Backup: README.txt plus the .sfbackup
+    // inside) restores in the test version. Restoring writes only spellforge-next, add-only.
+    const zipRestore = await page.evaluate(async () => {
+      const f = document.createElement('iframe');
+      f.src = '__spellforge/migrate/runner.html';
+      document.body.appendChild(f);
+      await new Promise((r) => (f.onload = r));
+      const w = f.contentWindow;
+      const M = w.SpellforgeMigrate;
+      const out = { zipLoaded: !!(M && M.zip) };
+      try {
+        const text = await (await M.backup.createBackup({ app: 'spellforge-web' })).blob.text();
+        const sink = M.zip.blobSink();
+        const zw = M.zip.createWriter(sink);
+        await zw.add('README.txt', 'Spellforge backup');
+        await zw.add('Spellforge backup 2026-12-15.sfbackup', text);
+        await zw.finish();
+        const zip = new w.File([sink.blob()], 'Spellforge backup 2026-12-15.zip', { type: 'application/zip' });
+        const res = await M.restoreFile(zip, { targetName: 'spellforge-next' });
+        out.status = res.report.status;
+        out.missing = (res.report.verify && res.report.verify.missing) || null;
+      } catch (err) {
+        out.error = String((err && err.message) || err);
+      }
+      f.remove();
+      out.listed = (await window.SpellforgeNextStore.list()).map((r) => r.key);
+      return out;
+    });
+    check('a zip backup from the current app restores in the test version', zipRestore.zipLoaded && zipRestore.status === 'done' && CARDS.slice(0, 3).every((k) => zipRestore.listed.includes(k)), zipRestore.error || `status ${zipRestore.status}${zipRestore.missing ? `, missing ${JSON.stringify(zipRestore.missing).slice(0, 200)}` : ''}`);
 
     // 4. The editor (new editor on the new engine) with a migrated card.
     const ed = await ctx.newPage();
