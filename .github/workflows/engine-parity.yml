@@ -26,9 +26,4 @@ jobs:
         npx playwright install --with-deps chromium
         node --version
         node -e "console.log('playwright', require('playwright/package.json').version)"
-      # png-stats prints text statistics (no pictures) of the two cards whose references were drawn
-      # by a Card Conjurer draw that threw on a missing frame image, to see what the references hold.
-      engine-command: >-
-        node engine/tools/render-jobs.js {jobs} {out} --jobs 4 --warm-timing;
-        node engine/dev/png-stats.js "$(dirname "$GITHUB_WORKSPACE")" style-etched.png style-m15eighthub.png creature.png;
-        node engine/dev/png-stats.js "${RUNNER_TEMP:-/tmp}" style-etched.png style-m15eighthub.png creature.png
+      engine-command: node engine/tools/render-jobs.js {jobs} {out} --jobs 4 --warm-timing
