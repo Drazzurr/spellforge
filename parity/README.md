@@ -17,7 +17,8 @@ See [ENGINE-INTERFACE.md](ENGINE-INTERFACE.md) for what the engine must provide.
 node parity/parity.js list                       # the cards and what each covers
 node parity/parity.js capture                    # draw the references (needs Playwright + Chromium)
 node parity/parity.js compare --engine <engine>  # score an engine, write parity/out/report
-node parity/parity.js selftest                   # today's app against itself: the noise floor
+node parity/parity.js selftest                   # today's app against itself: must all match
+node parity/parity.js mutationtest               # 100 cards with one wrong letter, comma, number or name: must all fail
 node --test parity/test/*.test.js                # the tool's own tests (no browser needed)
 ```
 
@@ -27,17 +28,29 @@ here is part of the app's build or its dependencies.
 
 ## Where the reference images live
 
-They contain Card Conjurer's frame art, which isn't ours to publish, so **they are never
-committed or uploaded**. The only pictures that leave the cache are the small ones in a
-report (the cards that differ), kept with the run for 7 days and visible only to people
-with access to this private repository. GitHub Actions keeps the references in its cache,
-keyed by everything that can change them (presets, samples, art, app code, Card Conjurer
+They show Card Conjurer's frames (Wizards of the Coast's card frames) and this repository is
+public, so **card pictures are never committed and never uploaded as artifacts**. Reports made
+in GitHub Actions are text only (`PARITY_PICTURES=0`): which cards differ, where and by how
+much. Run `compare` locally to see the pictures. GitHub Actions keeps the references in its
+cache, which only this repository's workflows can read, keyed by everything that can change them (presets, samples, art, app code, Card Conjurer
 commit, Playwright version), and redraws them when any of that changes. What is committed:
 
 - `fixtures/samples.js`, `fixtures/assets/art/` (original abstract art, made by `make-art.js`);
 - `fixtures/cards/*.json`: each sample as the saved card the app built from it, so both
   engines get exactly the same input;
-- `golden-manifest.json`: a fingerprint (SHA-256 and a perceptual hash) of every reference.
+- nothing else: the sample cards as built by the app, and the references' fingerprints
+  (SHA-256 and a perceptual hash, in `capture.json`), are kept in the cache with the pictures.
+
+## How the check is checked
+
+Every push to a `parity/` branch runs, in GitHub Actions:
+
+1. the tool's own tests;
+2. the self-test: today's app draws all 171 cards again, and all must match;
+3. the noise test: today's app draws them with different font hinting, a stand-in for a
+   different text rasterizer (informational: it shows how much harmless noise the limits see);
+4. the mutation test: 100 cards drawn with one small text change each (a letter in the rules
+   text, a missing comma, a power/toughness digit, a letter of the name), and every one must fail.
 
 ## What isn't covered
 

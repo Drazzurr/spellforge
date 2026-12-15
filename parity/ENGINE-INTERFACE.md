@@ -98,5 +98,6 @@ Defaults (change per card in `parity/thresholds.json` with a reason):
   anti-aliasing and half-pixel offsets only leave thin patches with no solid pixels;
 - the same size as the reference.
 
-Each failing card in the report shows the reference, the new picture and a difference
+In GitHub Actions the report is text only (this repository is public and the pictures show
+card frames); run `compare` on your own machine to see them. There, each failing card in the report shows the reference, the new picture and a difference
 picture (red = real differences, amber = edge shifts), with which areas differ, by how much, and the largest patch.
