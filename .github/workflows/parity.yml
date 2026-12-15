@@ -133,6 +133,10 @@ jobs:
           path: parity/.golden
           key: ${{ steps.key.outputs.key }}
 
+      # A blank reference would make the comparison ask the new engine to draw nothing.
+      - name: Check every reference is a real picture
+        run: node parity/parity.js inspect
+
       - name: Self-test (today's app against itself)
         timeout-minutes: 40
         if: inputs.selftest || (github.event_name == 'push' && inputs.engine-command == '')

@@ -16,6 +16,9 @@
  *   node parity/parity.js mutationtest [--per 25]
  *        Draw cards with one small text change each (a letter, a comma, power/toughness, the
  *        name) and compare with the unchanged references: every one must fail.
+ *   node parity/parity.js inspect  [--golden parity/.golden]
+ *        Check the references themselves: every card must have a real picture (not a blank
+ *        canvas), unless fixtures/known-broken.json says why today's app draws it wrong.
  *   node parity/parity.js list     [--only ids]
  *
  * <engine> is one of:
@@ -114,6 +117,23 @@ async function main() {
         for (const x of m.missed.slice(0, 10)) annotate('error', `Missed change: ${x.key}`, `${JSON.stringify(x.mutation.from).slice(0, 150)} -> ${JSON.stringify(x.mutation.to).slice(0, 150)}; largest patch ${x.metrics?.largestBlob} px, ${x.metrics?.largestCore} solid`);
       } catch {}
       return code;
+    }
+    case 'inspect': {
+      const { inspectGolden } = require('./lib/inspect');
+      const { rows } = inspectGolden(golden);
+      const pct = (v) => `${(100 * v).toFixed(1)}%`;
+      let bad = 0;
+      for (const r of rows) {
+        if (r.status === 'ok') continue;
+        const line = `${r.status.padEnd(14)} ${r.key}: ${r.opaque === undefined ? r.note : `${pct(r.opaque)} opaque, ${pct(r.transparent)} transparent`}${r.missingAssets?.length ? `; files not found: ${r.missingAssets.join(', ')}` : ''}${r.note && r.opaque !== undefined ? ` (${r.note})` : ''}`;
+        console.log(line);
+        if (r.status === 'blank' || r.status === 'listed-but-ok' || r.status === 'missing') {
+          bad++;
+          annotate('error', r.status === 'blank' ? `Blank reference: ${r.key}` : r.status === 'missing' ? `No reference: ${r.key}` : `Listed as broken but draws fine: ${r.key}`, line);
+        } else annotate('warning', `Known broken in today's app: ${r.key}`, line);
+      }
+      console.log(`references checked: ${rows.length}, ok ${rows.filter((r) => r.status === 'ok').length}, known broken ${rows.filter((r) => r.status === 'known-broken').length}, problems ${bad}`);
+      return bad ? 1 : 0;
     }
     case 'list': {
       const { fixtures: list } = require('./lib/fixtures').load({ only: opt('--only') });
