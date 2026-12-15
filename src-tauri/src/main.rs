@@ -3,13 +3,16 @@
 //! cc:// protocol, keeps the card library on disk, and answers the page's host calls.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod automation;
 mod ccmanager;
 mod idb;
 mod ldb;
 mod library;
 mod migrate;
+mod native;
 mod protocol;
 mod tts;
+mod updater;
 
 use library::{write_atomic, Library};
 use serde_json::{json, Map, Value};
@@ -58,6 +61,8 @@ pub struct AppState {
     pub zoom: Mutex<f64>,
     pub closing: AtomicBool,
     pub menu: Menu<tauri::Wry>,
+    /// Running --render / --selftest / --bench / --screenshot.
+    pub automation: bool,
 }
 
 // ------------------------------------------------------------------ config.json
@@ -280,18 +285,7 @@ pub fn on_menu(app: &AppHandle, id: &str) {
                         go_to(&app, &editor_url());
                     }
                 }
-                "updates" => {
-                    let open = message(
-                        &app,
-                        MessageDialogKind::Info,
-                        "This test build doesn't update itself yet.",
-                        "New builds are on GitHub. Open the downloads page?",
-                        Some(("Open downloads", "Close")),
-                    );
-                    if open {
-                        let _ = tauri_plugin_opener::open_url("https://github.com/Drazzurr/spellforge/releases", None::<&str>);
-                    }
-                }
+                "updates" => updater::check_now(&app),
                 _ => {}
             });
         }
@@ -408,6 +402,7 @@ pub fn close_now(app: &AppHandle) {
         return;
     }
     write_config(&state.paths, json!({ "lastCleanExit": library::now_iso() }));
+    updater::on_exit();
     app.exit(0);
 }
 
@@ -423,14 +418,28 @@ fn test_script() -> String {
 }
 
 fn main() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    let args = automation::Args::parse(std::env::args().skip(1));
+    let cli = args.cli();
+    if args.automated() {
+        native::attach_console();
+    }
+    if let Some(d) = &args.cc_dir {
+        // cc_dir() looks here first, as the old app's --cc-dir did.
+        std::env::set_var("SPELLFORGE_CC_DIR", std::path::absolute(d).unwrap_or_else(|_| d.into()));
+    }
+    let mut builder = tauri::Builder::default();
+    // One copy of the editor at a time, so two windows never write the same library files
+    // (the command-line modes may run beside it, as before).
+    if !cli {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = main_window(app) {
                 let _ = w.unminimize();
                 let _ = w.show();
                 let _ = w.set_focus();
             }
-        }))
+        }));
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .register_asynchronous_uri_scheme_protocol("cc", |ctx, request, responder| {
@@ -440,89 +449,119 @@ fn main() {
                 responder.respond(res);
             });
         })
-        .setup(|app| {
+        .setup(move |app| {
+            let started = std::time::Instant::now();
             let handle = app.handle().clone();
             let path = app.path();
             let roaming = path.config_dir()?; // %APPDATA% on Windows
             let documents = path.document_dir().unwrap_or_else(|_| path.home_dir().unwrap_or_default().join("Documents"));
             let pictures = path.picture_dir().unwrap_or_else(|_| documents.clone());
-            let paths = Paths { user_data: roaming.join("Spellforge Test"), old_user_data: roaming.join("Spellforge"), documents, pictures };
+            let user_data = args.user_data.as_ref().map(|d| std::path::absolute(d).unwrap_or_else(|_| d.into())).unwrap_or_else(|| roaming.join("Spellforge Test"));
+            let paths = Paths { user_data, old_user_data: roaming.join("Spellforge"), documents, pictures };
             std::fs::create_dir_all(&paths.user_data)?;
+            {
+                let p = paths.clone();
+                let default_hook = std::panic::take_hook();
+                std::panic::set_hook(Box::new(move |info| {
+                    log(&p, &format!("panic: {info}"));
+                    default_hook(info);
+                }));
+            }
 
             let old_cfg = read_json(&paths.old_user_data.join("config.json"));
             let old_library_dir = old_cfg.get("libraryDir").and_then(|v| v.as_str()).map(PathBuf::from).unwrap_or_else(|| paths.documents.join("Spellforge").join("Library"));
-            let library_dir = read_config(&paths).get("libraryDir").and_then(|v| v.as_str()).map(PathBuf::from).unwrap_or_else(|| paths.documents.join("Spellforge Test").join("Library"));
+            let library_dir = match &args.library_dir {
+                Some(d) => std::path::absolute(d).unwrap_or_else(|_| d.into()),
+                None => read_config(&paths).get("libraryDir").and_then(|v| v.as_str()).map(PathBuf::from).unwrap_or_else(|| paths.documents.join("Spellforge Test").join("Library")),
+            };
 
-            // First run: copy the old app's cards and auto-saved card (the old folders are only read).
-            let report = migrate::copy_library_once(&old_library_dir, &library_dir, &paths.user_data.join("imported-from-electron.json"));
-            if let Some(r) = &report {
-                log(&paths, &format!("library import: {r}"));
-                if r["found"] == true && r["ok"] != true {
-                    let detail = format!("Spellforge couldn't copy every card from {}. Nothing was changed there, and it will try again next time. Details are in Help > Open Log Folder.", old_library_dir.display());
-                    let h = handle.clone();
-                    std::thread::spawn(move || {
-                        std::thread::sleep(std::time::Duration::from_secs(2));
-                        message(&h, MessageDialogKind::Warning, "Some cards weren't copied from the old Spellforge.", &detail, None);
-                    });
+            let mut start_url = if cc_dir(&paths).is_some() { editor_url() } else { setup_url() };
+            let mut previous_clean_exit = None;
+            let mut startup_recovery = None;
+            if !cli {
+                // First run: copy the old app's cards and auto-saved card (the old folders are only read).
+                let report = migrate::copy_library_once(&old_library_dir, &library_dir, &paths.user_data.join("imported-from-electron.json"));
+                if let Some(r) = &report {
+                    log(&paths, &format!("library import: {r}"));
+                    if r["found"] == true && r["ok"] != true {
+                        let detail = format!("Spellforge couldn't copy every card from {}. Nothing was changed there, and it will try again next time. Details are in Help > Open Log Folder.", old_library_dir.display());
+                        let h = handle.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_secs(2));
+                            message(&h, MessageDialogKind::Warning, "Some cards weren't copied from the old Spellforge.", &detail, None);
+                        });
+                    }
                 }
-            }
-            let new_autosave = autosave_file(&paths);
-            let old_autosave = paths.old_user_data.join("autosave").join("current.json");
-            if !new_autosave.exists() && old_autosave.exists() {
-                let _ = std::fs::create_dir_all(new_autosave.parent().unwrap());
-                let _ = std::fs::copy(&old_autosave, &new_autosave);
-            }
-            if !config_path(&paths).exists() {
-                if let Some(d) = old_cfg.get("lastExportDir") {
-                    write_config(&paths, json!({ "lastExportDir": d }));
+                let new_autosave = autosave_file(&paths);
+                let old_autosave = paths.old_user_data.join("autosave").join("current.json");
+                if !new_autosave.exists() && old_autosave.exists() {
+                    let _ = std::fs::create_dir_all(new_autosave.parent().unwrap());
+                    let _ = std::fs::copy(&old_autosave, &new_autosave);
+                }
+                if !config_path(&paths).exists() {
+                    if let Some(d) = old_cfg.get("lastExportDir") {
+                        write_config(&paths, json!({ "lastExportDir": d }));
+                    }
                 }
             }
 
             let library = Library::open(&library_dir)?;
-            if read_config(&paths).get("importedHistory").is_none() && old_library_dir.join("history").exists() && library_dir != old_library_dir {
-                let p = paths.clone();
-                migrate::copy_history_later(old_library_dir.clone(), library_dir.clone(), move |r| {
-                    let p = &p;
-                    log(p, &format!("history import: {r:?}"));
-                    if let Ok(n) = r {
-                        write_config(p, json!({ "importedHistory": { "at": library::now_iso(), "files": n } }));
-                    }
-                });
+            if !cli {
+                if read_config(&paths).get("importedHistory").is_none() && old_library_dir.join("history").exists() && library_dir != old_library_dir {
+                    let p = paths.clone();
+                    migrate::copy_history_later(old_library_dir.clone(), library_dir.clone(), move |r| {
+                        let p = &p;
+                        log(p, &format!("history import: {r:?}"));
+                        if let Ok(n) = r {
+                            write_config(p, json!({ "importedHistory": { "at": library::now_iso(), "files": n } }));
+                        }
+                    });
+                }
+                previous_clean_exit = read_config(&paths).get("lastCleanExit").and_then(|v| v.as_str()).map(String::from);
+                startup_recovery = std::fs::read_to_string(autosave_file(&paths)).ok().and_then(|t| serde_json::from_str(&t).ok());
+                write_config(&paths, json!({ "lastCleanExit": null }));
+                // First run: bring over the old app's frames, fonts, templates, decks and settings.
+                let old_browser_data = paths.old_user_data.join("Local Storage").exists() || paths.old_user_data.join("IndexedDB").exists();
+                if old_browser_data && read_config(&paths).get("importedBrowserData").is_none() {
+                    start_url = format!("{}/__spellforge/import.html?next={}", origin(), percent_encoding::utf8_percent_encode(&start_url, percent_encoding::NON_ALPHANUMERIC));
+                }
+            } else if start_url == editor_url() {
+                start_url = format!("{}?automation", editor_url());
             }
-            let previous_clean_exit = read_config(&paths).get("lastCleanExit").and_then(|v| v.as_str()).map(String::from);
-            let startup_recovery = std::fs::read_to_string(autosave_file(&paths)).ok().and_then(|t| serde_json::from_str(&t).ok());
-            write_config(&paths, json!({ "lastCleanExit": null }));
-            let mut start_url = if cc_dir(&paths).is_some() { editor_url() } else { setup_url() };
-            // First run: bring over the old app's frames, fonts, templates, decks and settings.
-            let old_browser_data = paths.old_user_data.join("Local Storage").exists() || paths.old_user_data.join("IndexedDB").exists();
-            if old_browser_data && read_config(&paths).get("importedBrowserData").is_none() {
-                start_url = format!("{}/__spellforge/import.html?next={}", origin(), percent_encoding::utf8_percent_encode(&start_url, percent_encoding::NON_ALPHANUMERIC));
-            }
-            let zoom = read_config(&paths).get("zoom").and_then(|v| v.as_f64()).filter(|z| (0.3..=3.0).contains(z)).unwrap_or(1.0);
+            let has_cc = cc_dir(&paths).is_some();
+            let zoom = if cli { 1.0 } else { read_config(&paths).get("zoom").and_then(|v| v.as_f64()).filter(|z| (0.3..=3.0).contains(z)).unwrap_or(1.0) };
             let menu = build_menu(&handle)?;
             app.on_menu_event(|app, e| on_menu(app, e.id().as_ref()));
             app.manage(AppState {
                 paths,
                 library: Mutex::new(library),
-                library_dir,
+                library_dir: library_dir.clone(),
                 old_library_dir,
                 startup_recovery: Mutex::new(startup_recovery),
                 previous_clean_exit,
                 zoom: Mutex::new(zoom),
                 closing: AtomicBool::new(false),
                 menu,
+                automation: args.automated(),
             });
 
-            let window = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(start_url.parse().unwrap()))
+            let mut wb = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(start_url.parse().unwrap()))
                 .title("Spellforge Test")
-                .inner_size(1500.0, 950.0)
-                .min_inner_size(900.0, 600.0)
                 .theme(Some(tauri::Theme::Dark))
                 .background_color(tauri::window::Color(0x14, 0x14, 0x19, 0xff))
                 .initialization_script(HOST_JS)
                 .initialization_script(&test_script())
-                .disable_drag_drop_handler() // let Card Conjurer's own image drop work
-                .build()?;
+                .disable_drag_drop_handler(); // let Card Conjurer's own image drop work
+            wb = if cli {
+                // Drawn but out of sight, so the page keeps running at full speed (a hidden web
+                // view may pause drawing, which the renderer needs).
+                wb.inner_size(1400.0, 1000.0).position(-12000.0, -12000.0).skip_taskbar(true).focused(false).decorations(false)
+            } else {
+                // No system title bar: the page's top bar is the title bar, with our own window
+                // buttons (host.js), as in the old app.
+                wb.inner_size(1500.0, 950.0).min_inner_size(900.0, 600.0).decorations(false).shadow(true)
+            };
+            let window = wb.build()?;
             if zoom != 1.0 {
                 let _ = window.set_zoom(zoom);
             }
@@ -535,6 +574,31 @@ fn main() {
                     }
                 }
             });
+            if args.automated() {
+                let h = handle.clone();
+                let args = args.clone();
+                std::thread::spawn(move || {
+                    let w = main_window(&h).expect("window");
+                    let code = if args.selftest {
+                        automation::run_selftest(&w, has_cc, &library_dir)
+                    } else if args.bench {
+                        automation::run_bench(&w, has_cc, started)
+                    } else if args.render.is_some() {
+                        automation::run_render(&w, &args, has_cc)
+                    } else {
+                        automation::run_screenshot(&w, args.screenshot.as_deref().unwrap_or("screenshot.png"))
+                    };
+                    if !cli {
+                        let st = h.state::<AppState>();
+                        write_config(&st.paths, json!({ "lastCleanExit": library::now_iso() }));
+                    }
+                    h.state::<AppState>().closing.store(true, Ordering::SeqCst);
+                    h.exit(code);
+                });
+            } else {
+                native::install_watchdog(&handle, &window);
+                updater::init(&handle);
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

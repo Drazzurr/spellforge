@@ -272,7 +272,7 @@ fn extra_file(rel: &str, p: &Paths) -> Res {
 }
 
 /// One shared HTTP client (connection reuse across the many small extra files).
-fn http() -> reqwest::Client {
+pub fn http() -> reqwest::Client {
     static C: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     C.get_or_init(|| reqwest::Client::builder().user_agent("spellforge-desktop").build().unwrap_or_default()).clone()
 }
@@ -471,6 +471,32 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
                 let app = app.clone();
                 let _ = app.clone().run_on_main_thread(move || crate::on_menu(&app, &id));
             }
+            Ok(Value::Null)
+        }
+        // ---- our own title bar (host.js): window buttons and dragging
+        "window" => {
+            let Some(w) = &window else { return Ok(Value::Null) };
+            match s(&b(), "action").as_str() {
+                "drag" => w.start_dragging().map_err(|x| x.to_string())?,
+                "minimize" => w.minimize().map_err(|x| x.to_string())?,
+                "toggle-maximize" => {
+                    if w.is_maximized().unwrap_or(false) {
+                        w.unmaximize().map_err(|x| x.to_string())?
+                    } else {
+                        w.maximize().map_err(|x| x.to_string())?
+                    }
+                }
+                "close" => {
+                    let app = app.clone();
+                    std::thread::spawn(move || crate::request_close(&app));
+                }
+                _ => {}
+            }
+            Ok(json!({ "maximized": w.is_maximized().unwrap_or(false), "fullscreen": w.is_fullscreen().unwrap_or(false) }))
+        }
+        // ---- results of --render / --selftest / --bench / --screenshot (automation.rs)
+        "automation-result" if state.automation => {
+            crate::automation::deliver(b());
             Ok(Value::Null)
         }
         "close-ready" => {

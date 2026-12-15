@@ -55,7 +55,38 @@ jobs:
           mkdir out
           cp "src-tauri/target/release/bundle/nsis/Spellforge Test_${VERSION}_x64-setup.exe" "out/Spellforge-Test-Setup-$VERSION.exe"
           cp src-tauri/target/release/spellforge-test.exe "out/Spellforge-Test-Portable-$VERSION.exe"
+          # The test app's updater only installs a download that matches this checksum.
+          (cd out && sha256sum "Spellforge-Test-Setup-$VERSION.exe" | cut -d' ' -f1 > "Spellforge-Test-Setup-$VERSION.exe.sha256")
           ls -la out
+
+      # The real app on Windows' own web engine (WebView2): the self test, a rendered card and a
+      # screenshot, using the Card Conjurer files the editor needs (not the 4.5 GB of art).
+      - name: Card Conjurer for the smoke test
+        shell: bash
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/joshbirnholz/cardconjurer.git "$RUNNER_TEMP/cc"
+          cd "$RUNNER_TEMP/cc"
+          git sparse-checkout set --no-cone /creator/ /js/ /css/ /fonts/ /img/blank.png '/img/frames/m15/*.png' /img/frames/m15/regular/
+          git checkout 50961f62af7f3bb5a0f1980e241dfe8254962f35
+      - name: Smoke test on WebView2
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -o pipefail
+          APP=src-tauri/target/release/spellforge-test.exe
+          T="$RUNNER_TEMP/smoke"
+          mkdir -p "$T"
+          echo '{ "name": "Smoke Golem", "manaCost": "{3}", "typeLine": "Artifact Creature - Golem", "rules": "Vigilance", "power": "3", "toughness": "3" }' > "$T/card.json"
+          "$APP" --selftest --cc-dir "$RUNNER_TEMP/cc" --user-data "$T/ud1" --library-dir "$T/lib1" | tee "$T/selftest.txt"
+          "$APP" --render "$T/card.json" --out "$T/card.png" --cc-dir "$RUNNER_TEMP/cc" --user-data "$T/ud2" --library-dir "$T/lib2" | tee "$T/render.txt"
+          SPELLFORGE_SHOT_SIZE=1500x950 "$APP" --screenshot "$T/editor.png" --cc-dir "$RUNNER_TEMP/cc" --user-data "$T/ud3" --library-dir "$T/lib3" | tee "$T/shot.txt"
+          ls -la "$T"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-test
+          path: ${{ runner.temp }}/smoke/*.*
+          retention-days: 14
 
       - uses: actions/upload-artifact@v4
         with:
@@ -68,7 +99,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "test-v$VERSION" out/*.exe \
+          gh release create "test-v$VERSION" out/*.exe out/*.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "Spellforge Test $VERSION (Tauri test build)" \
             --notes "Test version of the Rust (Tauri) desktop app. It installs as its own app, Spellforge Test, next to your normal Spellforge, and copies your cards, frames, fonts, templates, decks and settings on first start without changing the normal app."

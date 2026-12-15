@@ -28,6 +28,15 @@ percent-encoding = "2"
 mime_guess = "2"
 include_dir = "0.7"
 snap = "1"
+sha2 = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_System_Console", "Win32_System_Com", "Win32_UI_Shell"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "3.1", features = ["v2_40"] }
+cairo = { version = "0.22", package = "cairo-rs", features = ["png"] }
 
 [profile.release]
 codegen-units = 1

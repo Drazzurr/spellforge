@@ -175,6 +175,80 @@
     return realXhrOpen.call(this, method, offline(u), ...rest);
   };
 
+
+  // ------------------------------------------------------------------ title bar
+  // Like the old app, the window has no system title bar: the page's own top bar is the title
+  // bar (drag it to move the window, double-click to maximize) and the window buttons sit at
+  // its right end in the app's colours (60 px tall over the editor, 40 px over other pages).
+  function installTitleBar() {
+    if (document.getElementById('sf-winctl') || !document.body) return;
+    const editor = location.pathname.startsWith('/creator');
+    const h = editor ? 60 : 40;
+    const css = document.createElement('style');
+    css.textContent = `
+      #sf-winctl { position: fixed; top: 0; right: 0; height: ${h}px; display: flex; z-index: 2147483647; background: #141419; }
+      #sf-winctl button { width: 46px; height: 100%; border: 0; margin: 0; padding: 0; background: transparent; color: #f5f5f7; display: grid; place-items: center; cursor: default; border-radius: 0; box-shadow: none; outline: none; }
+      #sf-winctl button:hover { background: rgba(255,255,255,0.1); }
+      #sf-winctl button.sf-close:hover { background: #c42b1c; color: #fff; }
+      #sf-winctl svg { width: 10px; height: 10px; stroke: currentColor; fill: none; stroke-width: 1; shape-rendering: crispEdges; }
+      body.sf-titlebar .sf-top { padding-right: 148px !important; }`;
+    document.head.appendChild(css);
+    const bar = document.createElement('div');
+    bar.id = 'sf-winctl';
+    const icons = {
+      min: '<path d="M0 5.5h10"/>',
+      max: '<rect x="0.5" y="0.5" width="9" height="9"/>',
+      restore: '<rect x="0.5" y="2.5" width="7" height="7"/><path d="M2.5 2.5v-2h7v7h-2"/>',
+      close: '<path d="M0 0l10 10M10 0L0 10" shape-rendering="geometricPrecision"/>',
+    };
+    const btn = (action, label, cls) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.title = label;
+      b.setAttribute('aria-label', label);
+      if (cls) b.className = cls;
+      b.innerHTML = `<svg viewBox="0 0 10 10">${icons[action === 'toggle-maximize' ? 'max' : action === 'minimize' ? 'min' : 'close']}</svg>`;
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        call('window', { action }).then(syncMax).catch(() => {});
+      });
+      bar.appendChild(b);
+      return b;
+    };
+    btn('minimize', 'Minimize');
+    const maxBtn = btn('toggle-maximize', 'Maximize');
+    btn('close', 'Close', 'sf-close');
+    document.body.appendChild(bar);
+    const syncMax = () =>
+      call('window', { action: 'state' })
+        .then((st) => {
+          maxBtn.title = st.maximized ? 'Restore' : 'Maximize';
+          maxBtn.querySelector('svg').innerHTML = st.maximized ? icons.restore : icons.max;
+        })
+        .catch(() => {});
+    syncMax();
+    window.addEventListener('resize', () => setTimeout(syncMax, 50));
+
+    const interactive = (t) => !!t?.closest?.('button, a, input, select, textarea, label, summary, [role=button], [contenteditable=""], [contenteditable="true"], .sf-menu, #sf-winctl');
+    document.addEventListener(
+      'mousedown',
+      (e) => {
+        if (e.button !== 0 || e.clientY >= h || interactive(e.target)) return;
+        if (editor && !e.target?.closest?.('.sf-top')) return;
+        if (e.detail === 2) {
+          call('window', { action: 'toggle-maximize' }).then(syncMax).catch(() => {});
+          return;
+        }
+        try {
+          syncCall('window', { action: 'drag' });
+        } catch {}
+      },
+      true,
+    );
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', installTitleBar);
+  else installTitleBar();
+
   // ------------------------------------------------------------------ the host API
   window.spellforgeHost = {
     // file-backed card library (sync, used by the localStorage shim in bridge-early.js)
