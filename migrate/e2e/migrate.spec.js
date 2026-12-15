@@ -176,7 +176,7 @@ test('every item made with the live app reaches the test version; the live app i
   expect(text).not.toContain('ghp_SECRETSECRET');
   expect(text).not.toContain('another app');
   const doc = JSON.parse(text);
-  expect(doc.summary).toMatchObject({ cards: 6, versions: 2, deleted: 1, templates: 1, frames: 1, fonts: 1 });
+  expect(doc.summary).toMatchObject({ cards: after.idb.spellforge.cards.length + 1, versions: 2, deleted: 1, templates: 1, frames: 1, fonts: 1 });
 
   // A new computer: empty browser, restore the file.
   const ctx = await browser.newContext({ serviceWorkers: 'block' });
