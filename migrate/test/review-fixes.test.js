@@ -373,3 +373,40 @@ test('B2: the restore reads the file a line at a time', async () => {
   assert.equal(res.report.status, 'done');
   assert.ok(longest < text.length / 2, 'no line holds the whole backup');
 });
+
+// ---------------------------------------------------------------- zip backups from the current app
+async function zipOf(M, files) {
+  const sink = M.zip.blobSink();
+  const w = M.zip.createWriter(sink);
+  for (const [name, data] of files) await w.add(name, data);
+  await w.finish();
+  return sink.blob();
+}
+
+test('a zip from the current app (Settings > Backup) restores like the .sfbackup inside it', async () => {
+  let M = fresh();
+  const { names } = await seedLibrary();
+  const text = await (await M.backup.createBackup({ app: 'spellforge-web' })).blob.text();
+  const zip = await zipOf(M, [['README.txt', 'Spellforge backup'], ['Spellforge backup 2026-12-15.sfbackup', text]]);
+  M = fresh();
+  const res = await M.backup.restoreBackup(zip, { targetName: TARGET });
+  assert.equal(res.report.status, 'done', JSON.stringify(res.report.verify && res.report.verify.missing));
+  await withTarget(M, async (T) => {
+    for (const n of names) assert.ok(await T.get('cards', n), n);
+  });
+  // Through the Settings restore too (a File is a Blob).
+  M = fresh();
+  const r2 = await M.restoreFile(zip, { targetName: TARGET });
+  assert.equal(r2.report.status, 'done');
+});
+
+test('a zip without a backup in it, or a damaged one, is refused with a clear message', async () => {
+  let M = fresh();
+  await seedLibrary();
+  const text = await (await M.backup.createBackup()).blob.text();
+  const empty = await zipOf(M, [['notes.txt', 'nothing here']]);
+  M = fresh();
+  await assert.rejects(M.backup.restoreBackup(empty, { targetName: TARGET }), /no Spellforge backup/);
+  const good = new Uint8Array(await (await zipOf(M, [['b.sfbackup', text]])).arrayBuffer());
+  await assert.rejects(M.backup.restoreBackup(new Blob([good.slice(0, good.length - 40)]), { targetName: TARGET }), /damaged|cut short/);
+});

@@ -55,6 +55,7 @@ speed update starts putting new versions in `hist:` rows next to the old `histor
 | `src/codec.js` | Turns any stored value (including binary) into JSON and back; fingerprints. |
 | `src/legacy-web.js` | Reads the old web storage, read-only. Also reads a backup's snapshot. |
 | `src/migrate.js` | The migration: `run`, `verify`, `reconvert`, `libraryView`. |
+| `src/zip.js` | Streaming zip reader and writer (shared with the current app's zip export). |
 | `src/backup.js` | Full backup file (`.sfbackup`), add-only restore, ask the browser to keep storage. |
 | `src/autorun.js` | Browser hook-up: `start()` on launch, `panel(el)` for Settings. |
 | `src/desktop-library.js` | Reads the desktop app's library folder (read-only). |
@@ -69,7 +70,7 @@ speed update starts putting new versions in `hist:` rows next to the old `histor
 node migrate/build.js web-test/dist/__migrate
 ```
 
-Load `codec.js`, `legacy-web.js`, `migrate.js`, `backup.js`, `autorun.js` in that order, then:
+Load `codec.js`, `legacy-web.js`, `migrate.js`, `zip.js`, `backup.js`, `autorun.js` in that order, then:
 
 ```js
 SpellforgeMigrate.start({ targetName: 'spellforge-next', converter: SpellforgeEngine.converter });
@@ -100,6 +101,8 @@ Values use `codec.js`. A card text of 2 KB or more that is already in the new ap
 written once; the old app's row then has `ref` (the text's fingerprint) and `json: null`. A
 file without the `end` line is refused as cut short before its old part is restored.
 Version 1 files (one JSON document) still restore. The desktop command writes the same format.
+A zip holding a `.sfbackup` (what the current app's Settings > Backup exports) restores too:
+`zip.js` reads the first `.sfbackup` inside it as a stream and checks its CRC-32.
 
 ### What the engine provides
 

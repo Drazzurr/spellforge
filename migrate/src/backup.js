@@ -267,6 +267,15 @@
    * A re-readable line source over a backup: a string, a Blob/File, or { lines() } (any object
    * whose lines() returns a fresh async iterator of lines, e.g. a file read with Node).
    */
+  /** The backup's bytes: the file itself, or, for a zip, the first .sfbackup file inside it (needs zip.js). */
+  async function blobBytes(blob) {
+    const Z = NS.zip;
+    if (!Z || !(await Z.isZip(blob))) return blob.stream();
+    const entry = await Z.findBackup(blob);
+    if (!entry) throw new Error('This zip file has no Spellforge backup in it.');
+    return Z.openEntry(blob, entry);
+  }
+
   function lineSource(input) {
     if (input && typeof input.lines === 'function') return input;
     if (typeof input === 'string')
@@ -280,7 +289,7 @@
     if (typeof Blob !== 'undefined' && input instanceof Blob)
       return {
         async *lines() {
-          const reader = input.stream().pipeThrough(new TextDecoderStream()).getReader();
+          const reader = (await blobBytes(input)).pipeThrough(new TextDecoderStream()).getReader();
           const state = { carry: '' };
           try {
             for (;;) {
