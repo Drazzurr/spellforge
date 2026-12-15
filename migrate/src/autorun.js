@@ -199,7 +199,7 @@
       <div class="sf-migrate">
         <p class="sf-migrate-status">Checking…</p>
         <button type="button" data-act="backup">Back up everything</button>
-        <label class="sf-migrate-restore"><span>Restore from a backup</span><input type="file" accept=".sfbackup,application/json,application/x-ndjson" hidden></label>
+        <label class="sf-migrate-restore"><span>Restore from a backup</span><input type="file" accept=".sfbackup,.zip,application/json,application/x-ndjson,application/zip" hidden></label>
         <button type="button" data-act="copy">Copy again</button>
         <button type="button" data-act="delete">Delete this version's copy</button>
         <p class="sf-migrate-note" aria-live="polite"></p>

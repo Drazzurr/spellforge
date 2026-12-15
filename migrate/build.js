@@ -1,7 +1,7 @@
 'use strict';
 /**
  * Copies the migration into a web build: node migrate/build.js <folder>
- * Writes codec.js, legacy-web.js, migrate.js, backup.js, autorun.js and check.html there.
+ * Writes codec.js, legacy-web.js, migrate.js, zip.js, backup.js, autorun.js and check.html there.
  * Load the five scripts in that order, then call SpellforgeMigrate.start() on launch and
  * SpellforgeMigrate.panel(element) in Settings. check.html is a standalone status page.
  */
@@ -14,7 +14,7 @@ if (!out) {
   process.exit(1);
 }
 fs.mkdirSync(out, { recursive: true });
-const FILES = ['codec.js', 'legacy-web.js', 'migrate.js', 'backup.js', 'autorun.js'];
+const FILES = ['codec.js', 'legacy-web.js', 'migrate.js', 'zip.js', 'backup.js', 'autorun.js'];
 for (const f of FILES) fs.copyFileSync(path.join(__dirname, 'src', f), path.join(out, f));
 fs.copyFileSync(path.join(__dirname, 'page', 'check.html'), path.join(out, 'check.html'));
 console.log(`migration copied to ${out}: ${FILES.length} scripts and check.html`);
