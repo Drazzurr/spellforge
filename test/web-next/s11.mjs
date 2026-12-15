@@ -221,12 +221,15 @@ async function runBase(base) {
   const markerUrl = `${O}/__cc/${MARKER_PATH}`;
   try {
     // 1. The live app first: its worker installs and takes the page.
+    // (The live worker reloads its launcher when it activates, so this page may navigate meanwhile.)
     let page = await ctx.newPage();
     await page.goto(`${O}${LIVE}`);
-    await page.waitForFunction(() => window.SpellforgeDash && navigator.serviceWorker, null, { timeout: 30000 });
-    await page.evaluate(() => navigator.serviceWorker.ready);
-    await page.reload();
-    await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 });
+    await waitFor(page, () => !!navigator.serviceWorker.controller && !!window.SpellforgeDash, null, 45000, 'the live worker');
+    await sleep(3000);
+    await page.close();
+    page = await ctx.newPage();
+    await page.goto(`${O}${LIVE}`);
+    await waitFor(page, () => !!navigator.serviceWorker.controller && !!window.SpellforgeDash, null, 30000, 'the live launcher');
     const liveCtl = await page.evaluate(() => navigator.serviceWorker.controller.scriptURL);
     check('live app is controlled by its own worker', liveCtl === `${O}${LIVE}sw.js`, liveCtl);
     const seeded = await page.evaluate(seedLive, { live: LIVE, cards: CARDS, markerUrl, markerBody: MARKER_BODY });
@@ -235,7 +238,7 @@ async function runBase(base) {
     // The live launcher opens with that data (it may tidy its own storage now, before the snapshot).
     page = await ctx.newPage();
     await page.goto(`${O}${LIVE}`);
-    await page.waitForFunction(() => window.SpellforgeDash && !document.body.classList.contains('loading'), null, { timeout: 30000 });
+    await waitFor(page, () => !!window.SpellforgeDash && !document.body.classList.contains('loading'), null, 30000, 'the live launcher with the seeded data');
     await sleep(2500);
     await page.close();
 
@@ -254,7 +257,7 @@ async function runBase(base) {
     const report = await waitFor(page, () => window.__sfnMigration && window.__sfnMigration.last && JSON.parse(JSON.stringify(window.__sfnMigration.last)), null, 120000, 'the migration report');
     check('migration ran and checked itself', report.status === 'done', `status ${report.status}${report.error ? `, ${report.error}` : ''}${report.stats ? `, stats ${JSON.stringify(report.stats)}` : ''}`);
     await waitFor(page, () => navigator.serviceWorker.ready.then(() => true), null, 30000, 'the test version worker');
-    await page.reload();
+    await page.goto(`${O}${base}`);
     await waitFor(page, () => !!navigator.serviceWorker.controller && !!window.SpellforgeDash, null, 30000, 'a controlled launcher');
     await waitFor(page, () => localStorage.getItem('sf-favorites') != null, null, 30000, 'settings from the live app');
     const ctl = await page.evaluate(async () => ({ script: navigator.serviceWorker.controller.scriptURL, scope: (await navigator.serviceWorker.getRegistration(location.href))?.scope }));
@@ -350,7 +353,7 @@ async function runBase(base) {
     // 7. The live app still loads, with its worker and its cards.
     page = await ctx.newPage();
     await page.goto(`${O}${LIVE}`);
-    await page.waitForFunction(() => window.SpellforgeDash && !document.body.classList.contains('loading') && navigator.serviceWorker.controller, null, { timeout: 30000 });
+    await waitFor(page, () => !!window.SpellforgeDash && !document.body.classList.contains('loading') && !!navigator.serviceWorker.controller, null, 30000, 'the live launcher afterwards');
     const liveAgain = await page.evaluate(async () => {
       const reqP = (r) => new Promise((res, rej) => ((r.onsuccess = () => res(r.result)), (r.onerror = () => rej(r.error))));
       const db = await reqP(indexedDB.open('spellforge'));
