@@ -201,6 +201,7 @@
     const css = document.createElement('style');
     css.textContent = `
       #sf-winctl { position: fixed; top: 0; right: 0; height: ${h}px; display: flex; z-index: 2147483647; background: #141419; }
+      #sf-winctl, #sf-winctl * { -webkit-app-region: no-drag; app-region: no-drag; }
       #sf-winctl button { width: 46px; height: 100%; border: 0; margin: 0; padding: 0; background: transparent; color: #f5f5f7; display: grid; place-items: center; cursor: default; border-radius: 0; box-shadow: none; outline: none; }
       #sf-winctl button:hover { background: rgba(255,255,255,0.1); }
       #sf-winctl button.sf-close:hover { background: #c42b1c; color: #fff; }
