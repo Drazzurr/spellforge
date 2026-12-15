@@ -549,8 +549,9 @@ export function installCompat(ctx, win = window) {
         const faces = c.sfDFC && c.sfDFC.other && c.sfFace ? [c, c.sfDFC.other] : [c];
         for (const face of faces) {
           const label = faces.length > 1 ? `${cardName(faces[0])} (${face === c ? c.sfFace.side || 'front' : face.sfFace?.side || 'back'})` : cardName(c) || key;
-          const blob = await engine.renderPNG(prepareOpenedCard(JSON.parse(serializeCard(face))), { options: opts.options, grayscaleArt: opts.grayscaleArt });
-          zip.file(fileName(label), blob);
+          const { png, warnings } = await engine.renderPNG(prepareOpenedCard(JSON.parse(serializeCard(face))), { options: opts.options, grayscaleArt: opts.grayscaleArt });
+          if (warnings && warnings.length) console.warn(`[spellforge editor] "${label}":`, warnings.join('; '));
+          zip.file(fileName(label), png);
         }
       } catch (e) {
         failed++;
