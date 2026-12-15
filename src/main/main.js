@@ -512,7 +512,8 @@ app.whenReady().then(async () => {
   }
   writeConfig({ lastCleanExit: null });
   // Where this app keeps things, for the new Spellforge's desktop backup command.
-  require('./browser-backup').writePaths(app, libraryDir(), log);
+  // Only for the library the app normally uses (configured or default), never a one-off --library folder.
+  require('./browser-backup').writePaths(app, libraryDir(), log, { fromCommandLine: !!args.libraryDir });
   buildMenu();
   createMainWindow();
   updater.init(() => mainWindow);

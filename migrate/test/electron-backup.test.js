@@ -197,6 +197,18 @@ test('only the newest 3 daily files are kept, and only those files are touched; 
   ]);
 });
 
+test('paths.json is left alone when a launch uses a library folder from the command line', () => {
+  const docs = docsDir();
+  const app = appFor(docs);
+  const normal = path.join(docs, 'Spellforge', 'Library');
+  const file = bb.writePaths(app, normal);
+  const before = fs.readFileSync(file, 'utf8');
+  const logs = [];
+  assert.equal(bb.writePaths(app, path.join(docs, 'Scratch Library'), (m) => logs.push(m), { fromCommandLine: true }), null);
+  assert.equal(fs.readFileSync(file, 'utf8'), before, 'still names the normal library');
+  assert.match(logs.join('\n'), /command line/);
+});
+
 test('paths.json points at the documents, library and backups folders', () => {
   const docs = docsDir();
   const app = appFor(docs);

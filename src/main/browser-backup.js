@@ -329,8 +329,14 @@ async function run(webContents, app, log = () => {}, deps = {}) {
 /**
  * Writes <userData>/paths.json = { documents, library, backups, writtenAt } so tools outside
  * the app (the migration's desktop backup command) can find these folders. Atomic; never throws.
+ * Not written when this launch uses a library folder given on the command line (a one-off
+ * folder, e.g. for testing): paths.json keeps naming the library the app normally uses.
  */
-function writePaths(app, libraryDir, log = () => {}) {
+function writePaths(app, libraryDir, log = () => {}, { fromCommandLine = false } = {}) {
+  if (fromCommandLine) {
+    log('paths.json not updated: this launch uses a library folder from the command line');
+    return null;
+  }
   try {
     const file = path.join(app.getPath('userData'), 'paths.json');
     fs.mkdirSync(path.dirname(file), { recursive: true });
