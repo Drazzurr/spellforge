@@ -42,7 +42,7 @@ export function stationDefaults() {
 }
 
 /** Filled in for any of these keys that is missing or empty. */
-function fillDefaults(st) {
+export function fillStationDefaults(st) {
   const d = {
     badgeValues: ['', '', ''],
     badgeSettings: { fontSize: 0.025, width: 162, height: 162 },
@@ -103,7 +103,7 @@ export function stationState(card, mode = 'load') {
   const text = card.text || {};
   const g = geometry(card);
   const st = card.station ? JSON.parse(JSON.stringify(card.station)) : stationDefaults();
-  fillDefaults(st);
+  fillStationDefaults(st);
   const sq = st.squares;
   if (!sq || !sq[1] || !sq[2] || !st.ptSettings || typeof st.badgeValues !== 'object') return null;
 
@@ -299,4 +299,5 @@ export function stationLayout(card, mode) {
   };
 }
 
-export const _test = { fillDefaults, imageLetter, colorKeyFromMana };
+/** @deprecated tests only; use the named exports. */
+export const _test = { fillDefaults: fillStationDefaults, imageLetter, colorKeyFromMana };
