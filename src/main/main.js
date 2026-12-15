@@ -93,8 +93,17 @@ function createMainWindow() {
     }
     return { action: 'allow' };
   });
-  if (ccDir()) mainWindow.loadURL(`${protocolMod.ORIGIN}/creator/`);
-  else mainWindow.loadFile(path.join(__dirname, '..', 'setup', 'setup.html'));
+  if (ccDir()) {
+    mainWindow.loadURL(`${protocolMod.ORIGIN}/creator/`);
+    // Once a day, copy the editor's own browser storage (frames, fonts, templates, decks,
+    // favorites, settings) to Documents\Spellforge\Backups for the new Spellforge. Read-only.
+    if (!args.screenshot)
+      mainWindow.webContents.once('did-finish-load', () =>
+        setTimeout(() => {
+          if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.getURL().startsWith(protocolMod.ORIGIN)) require('./browser-backup').run(mainWindow.webContents, app, log);
+        }, 8000),
+      );
+  } else mainWindow.loadFile(path.join(__dirname, '..', 'setup', 'setup.html'));
   if (process.env.SPELLFORGE_DEBUG) mainWindow.webContents.on('console-message', (e) => console.log('[page]', e.message));
   if (args.screenshot) {
     // Smoke test: wait for the page (and the bridge, if Card Conjurer loaded), save a screenshot, quit.
