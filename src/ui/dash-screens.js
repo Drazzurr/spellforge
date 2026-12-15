@@ -568,6 +568,25 @@
     };
 
     // ---- settings
+    const BACKUP_FILES = ['sfm-codec.js', 'sfm-legacy-web.js', 'sfm-zip.js', 'sfm-backup.js', 'backup-zip.js'];
+    let backupLoading = null;
+    const loadBackup = () =>
+      window.SpellforgeBackupZip
+        ? Promise.resolve()
+        : (backupLoading ||= (async () => {
+            const base = A.platform === 'web' ? '__spellforge/' : '/__spellforge/';
+            for (const f of BACKUP_FILES)
+              await new Promise((resolve, reject) => {
+                const sc = document.createElement('script');
+                sc.src = base + f;
+                sc.onload = resolve;
+                sc.onerror = () => reject(new Error(`could not load ${f}`));
+                document.head.append(sc);
+              });
+          })().catch((err) => {
+            backupLoading = null;
+            throw err;
+          }));
     screens.settings = () => {
       const page = h('div', { class: 'sf-d-page' });
       page.append(header('Settings'));
@@ -590,6 +609,23 @@
       };
       const chev = () => h('span', { html: svg('chevron', 'sf-d-chev') });
       page.append(group('Offline and storage', row('offline', 'Offline assets', A.platform === 'web' ? 'Download frames ahead of time, see storage used' : 'Card Conjurer files on this PC', chev(), () => go('offline'))));
+      // Settings > Backup: everything in one zip file, and back (backup-zip.js, loaded when used).
+      const backup = (what) => async () => {
+        try {
+          await loadBackup();
+          if (what === 'export') await window.SpellforgeBackupZip.exportBackup(ctx);
+          else await window.SpellforgeBackupZip.pickAndImport(ctx);
+        } catch (err) {
+          toast(`Backup: ${err.message || err}`, true);
+        }
+      };
+      page.append(
+        group(
+          'Backup',
+          row('exports', 'Export backup', `Save every card, version, template, frame style, font, deck and setting in one zip file`, chev(), backup('export')),
+          row('import', 'Import backup', 'Load a backup zip from this or another device. Only adds; nothing here is changed', chev(), backup('import')),
+        ),
+      );
       const tRow = (ic, label, sub, key) => {
         const sw = toggle(key, label);
         const l = h('label', { class: 'sf-d-setrow' });
