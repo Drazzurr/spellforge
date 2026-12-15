@@ -13,6 +13,7 @@
  * (bottom-info.js, with its own rotate/translate/zoom), corner cut.
  */
 import { normalizeCard } from './card-model.js';
+import { withPtBaseline } from './pt-baseline.js';
 import { isBlankPath, makeCanvas } from './assets.js';
 import { composeFrames, frameGeometry, prePTIndex } from './frames.js';
 import * as textModule from './text/index.js';
@@ -350,6 +351,7 @@ function drawGuidelines(gctx, card, env) {
  * @param {boolean} [opts.guidelines=false]
  * @param {object} [opts.options]  editor switches passed to text and bottom-info as env.options:
  *        { hideReminderText, italicizeReminderText, copyright, collectorInfo }
+ * @param {boolean} [opts.ptBaseline=true]  in 'load' mode, lower a default P/T box that lacks sfPtBaseline
  * @param {'load'|'saved'} [opts.layoutMode]  layout extras mode (engine/layouts/index.js); default: its own default
  * @param {boolean} [opts.roundedCorners=true]  corner cut unless card.noCorners or margins
  * @param {boolean} [opts.grayscaleArt]  draw the art in grey (also card.artGrayscale)
@@ -363,6 +365,10 @@ export async function renderCard(input, opts = {}) {
   const assets = opts.assets;
   if (!assets) throw new Error('renderCard: opts.assets is required');
   let card = normalizeCard(input);
+  // 'load' mode draws a saved card as the old app showed it after opening it, which lowered the
+  // default P/T box of a card that had not had Spellforge's P/T fix yet (engine/pt-baseline.js).
+  // The editor ('saved') applies the fix to the card itself when it opens one.
+  if (opts.ptBaseline !== false && (opts.layoutMode || layoutsModule.layoutOptions?.mode) !== 'saved') card = withPtBaseline(card);
   const signal = opts.signal;
   abortIfNeeded(signal);
 

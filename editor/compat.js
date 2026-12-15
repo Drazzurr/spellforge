@@ -186,6 +186,8 @@ export function prepareOpenedCard(card) {
   if (!card.sfEngine && card.watermarkLeft === 'none' && typeof card.watermarkSource === 'string' && !isBlankPath(card.watermarkSource)) {
     card.watermarkLeft = '#b79d58';
   }
+  // The old app lowered the default P/T box of every card it opened that lacked the mark.
+  lowerDefaultPT(card);
   try {
     settleLayoutData(card);
   } catch (e) {

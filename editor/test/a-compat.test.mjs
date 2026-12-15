@@ -163,6 +163,14 @@ test('opening an old card with a watermark and no left colour shows it White, as
   assert.equal(ours.watermarkLeft, 'none', 'saved by the new editor: as saved');
 });
 
+test('opening a card lowers its default P/T box once, as the old app did on every card it opened', () => {
+  const box = { text: '2/2', x: 0.7928, y: 0.902, width: 0.1367, height: 0.0372, size: 0.0372, font: 'belerenbsc', oneLine: true, align: 'center' };
+  const c = prepareOpenedCard({ version: 'm15Regular', text: { pt: { ...box } } });
+  assert.equal(c.text.pt.y, 0.905);
+  assert.equal(c.text.pt.sfPtBaseline, 1);
+  assert.equal(prepareOpenedCard(c).text.pt.y, 0.905, 'opened again: not lowered twice');
+});
+
 test('art compaction applies to big uploads and pasted blobs only', () => {
   assert.equal(needsCompacting('blob:https://x/1'), true);
   assert.equal(needsCompacting('data:image/png;base64,' + 'A'.repeat(ART_KEEP_CHARS)), true);

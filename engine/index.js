@@ -9,6 +9,7 @@ import { createAssets } from './assets.js';
 import { renderCard, makeEnv } from './render.js';
 import { layoutTextBox } from './text/index.js';
 import { normalizeCard } from './card-model.js';
+import { withPtBaseline } from './pt-baseline.js';
 import { getLayout, clearLayoutCaches, layoutOptions } from './layouts/index.js';
 import { withText } from './layouts/common.js';
 
@@ -62,7 +63,8 @@ export function createEngine(opts = {}) {
     await assets.ready();
     const warnings = [];
     const warn = (m) => warnings.push(String(m));
-    const c = normalizeCard(card);
+    const c0 = normalizeCard(card);
+    const c = renderOpts.ptBaseline !== false && (modeOf(renderOpts) || layoutOptions.mode) !== 'saved' ? withPtBaseline(c0) : c0;
     let text = c.text || {};
     try {
       const l = getLayout(c, { mode: modeOf(renderOpts) });
@@ -74,7 +76,7 @@ export function createEngine(opts = {}) {
     if (typeof box === 'string') target = text[box] || null;
     else if (box && typeof box === 'object') {
       // a box object of the saved card: the same key where the layout moved it
-      const key = Object.keys(c.text || {}).find((k) => c.text[k] === box);
+      const key = Object.keys(c0.text || {}).find((k) => c0.text[k] === box);
       target = key != null && text[key] ? text[key] : box;
     }
     if (!target) return null;

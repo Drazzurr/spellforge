@@ -8,6 +8,7 @@
  */
 
 import { settleLayoutData } from './layout-data.js';
+import { lowerDefaultPT } from '../pt-baseline.js';
 
 const STANDARD_W = 2010;
 const STANDARD_H = 2814;
@@ -170,20 +171,8 @@ function loadText(card, boxes, replace, saved, fixes) {
   card.text = next;
 }
 
-/** Spellforge's power/toughness baseline fix: the default P/T box sits 0.003 lower. */
-export function lowerDefaultPT(card) {
-  for (const [k, box] of Object.entries(card.text || {})) {
-    if (!/^pt\d*$/.test(k) || !box || box.sfPtBaseline) continue;
-    if (box.font !== 'belerenbsc' || !box.oneLine) continue;
-    const rot = Number(box.rotation || 0);
-    if (rot !== 0 && rot !== 180) continue;
-    if (!(box.height >= 0.035 && box.height <= 0.047) || !(box.width <= 0.17)) continue;
-    if (typeof box.y !== 'number' || Math.abs(box.y * 1e4 - Math.round(box.y * 1e4)) > 1e-9) continue;
-    box.y = Math.round((box.y + (rot === 180 ? -0.003 : 0.003)) * 1e6) / 1e6;
-    box.sfPtBaseline = 1;
-  }
-  return card;
-}
+/** Spellforge's power/toughness baseline fix: the default P/T box sits 0.003 lower (engine/pt-baseline.js). */
+export { lowerDefaultPT };
 
 /** Resolves what to apply: a catalog pack, its version, or { catalog, pack }. */
 function versionOf(v) {
