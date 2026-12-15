@@ -121,6 +121,9 @@
       const report = doc.legacy ? await NS.migrate.run({ source: NS.legacyWeb.fromSnapshot(doc.legacy), target, converter, label: 'backup file', metaKey: 'run:backup' }) : null;
       // 2. The new app's part is merged record by record.
       const merged = { added: 0, kept: 0, same: 0 };
+      // Same item if the saved content matches (bookkeeping like migratedAt differs per device).
+      const content = (r) => JSON.stringify(r.raw ?? r.rawRecord ?? r.value ?? r);
+      const sameContent = (a, b) => content(a) === content(b);
       if (doc.next && doc.next.stores) {
         for (const [store, rows] of Object.entries(doc.next.stores)) {
           if (store === 'meta' || !NS.migrate.TARGET_STORES[store]) continue;
@@ -132,7 +135,7 @@
             if (!have) {
               await target.put(store, rec);
               merged.added++;
-            } else if (JSON.stringify(have) === JSON.stringify(rec) || (have.raw != null && have.raw === rec.raw && store === 'cards')) {
+            } else if (sameContent(have, rec)) {
               merged.same++;
             } else if (store === 'cards') {
               // Both have this card with different text: keep ours, file the backup's as a version.
