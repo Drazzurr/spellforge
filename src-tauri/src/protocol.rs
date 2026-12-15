@@ -394,9 +394,16 @@ static BACKUPS: LazyLock<Mutex<crate::backup::Sessions>> = std::sync::LazyLock::
 fn v_or(v: &Value, k: &str, fallback: &str) -> String {
     v[k].as_str().filter(|x| !x.is_empty()).unwrap_or(fallback).to_string()
 }
-fn body_json(body: &[u8]) -> Value {
-    serde_json::from_slice(body).unwrap_or(Value::Null)
+/// A host call's JSON body. An empty body is Null; a body that doesn't parse is an error, so a
+/// write never goes ahead with empty text in place of what the page sent.
+fn body_json(body: &[u8]) -> Result<Value, String> {
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Ok(Value::Null);
+    }
+    serde_json::from_slice(body).map_err(|e| format!("Spellforge couldn't read what the page sent ({e}), so nothing was changed."))
 }
+/// Host calls whose body is raw bytes, not JSON.
+const RAW_BODY: &[&str] = &["backup-save-chunk", "save-png"];
 fn query_param(query: &str, key: &str) -> Option<String> {
     url::form_urlencoded::parse(query.as_bytes()).find(|(k, _)| k == key).map(|(_, v)| v.into_owned())
 }
@@ -410,7 +417,8 @@ fn b64(v: &Value) -> Option<Vec<u8>> {
 fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, String> {
     let state = app.state::<AppState>();
     let p = &state.paths;
-    let b = || body_json(body);
+    let parsed = if RAW_BODY.contains(&name) { Value::Null } else { body_json(body)? };
+    let b = || parsed.clone();
     let e = |e: std::io::Error| e.to_string();
     let window = crate::main_window(app);
     match name {
@@ -751,6 +759,14 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_body_that_does_not_parse_is_an_error_not_null() {
+        assert_eq!(body_json(b"").unwrap(), Value::Null);
+        assert_eq!(body_json(b"{\"key\":\"a\"}").unwrap()["key"], "a");
+        // What JSON.stringify writes for an unpaired surrogate: serde_json refuses it.
+        assert!(body_json(br#"{"key":"x","value":"Half \ud83d"}"#).is_err());
+    }
 
     #[test]
     fn injects_bridge_scripts() {

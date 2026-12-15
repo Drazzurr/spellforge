@@ -338,6 +338,10 @@ pub fn run_selftest(w: &WebviewWindow, has_cc: bool, library_dir: &Path) -> i32 
     );
     check("backup import brings a deleted card back", bk["back"] == json!(true) && bk["cards"].as_f64().unwrap_or(0.0) >= 1.0, "");
     check("importing the same backup again adds nothing", bk["again"] == json!(0), "");
+    // Half of a split emoji (an unpaired surrogate) in a card's text is saved as U+FFFD, not
+    // dropped: the page sends well-formed JSON and the app refuses a body it can't read.
+    let half = j(r#"(() => { const k = 'Selftest Half'; const ok = spellforgeHost.librarySet(k, '{"t":"Half \ud83d"}'); const got = spellforgeHost.libraryGet(k); spellforgeHost.libraryRemove(k); return { ok: ok !== false, got }; })()"#);
+    check("text with half an emoji is saved, not lost", half["ok"] == json!(true) && half["got"] == json!("{\"t\":\"Half \u{fffd}\"}"), &half.to_string());
     j("localStorage.removeItem('Selftest Golem')");
     let trash = std::fs::read_dir(library_dir.join("trash")).map(|d| d.count()).unwrap_or(0);
     check("delete moves card to trash", !file.exists() && trash >= 1, "");

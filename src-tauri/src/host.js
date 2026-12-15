@@ -13,11 +13,15 @@
   if (!local) return;
 
   const url = (name) => `/__host/${name}`;
+  // JSON.stringify writes half of a split emoji (an unpaired surrogate) as \udXXXX, which the
+  // app's JSON reader refuses; such halves become U+FFFD, as they do in any UTF-8 text.
+  const wellFormed = (k, v) => (typeof v === 'string' && typeof v.isWellFormed === 'function' && !v.isWellFormed() ? v.toWellFormed() : v);
+  const toText = (body) => JSON.stringify(body ?? {}, wellFormed);
   function syncCall(name, body) {
     const x = new XMLHttpRequest();
     x.open('POST', url(name), false);
     x.setRequestHeader('content-type', 'application/json');
-    x.send(JSON.stringify(body ?? {}));
+    x.send(toText(body));
     if (x.status !== 200) throw new Error(x.responseText || `Spellforge host error ${x.status}`);
     return JSON.parse(x.responseText);
   }
@@ -25,7 +29,7 @@
     const res = await fetch(url(name), {
       method: 'POST',
       headers: raw ? { 'content-type': 'application/octet-stream' } : { 'content-type': 'application/json' },
-      body: raw || JSON.stringify(body ?? {}),
+      body: raw || toText(body),
     });
     const text = await res.text();
     if (!res.ok) throw new Error(text || `Spellforge host error ${res.status}`);
@@ -37,7 +41,7 @@
     try {
       return syncCall(name, body);
     } catch (err) {
-      const text = JSON.stringify(body);
+      const text = toText(body);
       if (document.visibilityState === 'hidden' || window.__sfLeaving) {
         try {
           fetch(url(name), { method: 'POST', headers: { 'content-type': 'application/json' }, body: text, keepalive: true }).catch(() => {});
@@ -87,7 +91,7 @@
         try {
           let message = a.map((x) => (typeof x === 'string' ? x : (() => { try { return JSON.stringify(x); } catch { return String(x); } })())).join(' ');
           if (message.length > 2000) message = message.slice(0, 2000) + ` … (${message.length} characters)`;
-          fetch(url('console'), { method: 'POST', body: JSON.stringify({ level, message }) }).catch(() => {});
+          fetch(url('console'), { method: 'POST', body: toText({ level, message }) }).catch(() => {});
         } catch {}
       };
     }

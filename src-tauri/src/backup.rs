@@ -536,6 +536,9 @@ impl Sessions {
     }
     /// "<final>.part-<pid>", opened for writing.
     pub fn begin_save(&mut self, final_path: PathBuf) -> std::io::Result<u64> {
+        if let Some(dir) = final_path.parent() {
+            sweep_stale_parts(dir, std::process::id(), std::time::Duration::from_secs(600));
+        }
         let tmp = PathBuf::from(format!("{}.part-{}", final_path.display(), std::process::id()));
         let file = fs::File::create(&tmp)?;
         self.seq += 1;
@@ -563,6 +566,24 @@ impl Sessions {
         let ids: Vec<u64> = self.saves.keys().copied().collect();
         for id in ids {
             self.abort(id);
+        }
+    }
+}
+
+/// Removes unfinished backups ("<name>.zip.part-<pid>") that an earlier run of the app left
+/// behind when it was closed mid-export: another process's, untouched for at least `idle`.
+fn sweep_stale_parts(dir: &Path, own_pid: u32, idle: std::time::Duration) {
+    let Ok(list) = fs::read_dir(dir) else { return };
+    for e in list.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some((stem, pid)) = name.rsplit_once(".part-") else { continue };
+        let Ok(pid) = pid.parse::<u32>() else { continue };
+        if pid == own_pid || !stem.to_ascii_lowercase().ends_with(".zip") {
+            continue;
+        }
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age >= idle);
+        if old && e.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = fs::remove_file(e.path());
         }
     }
 }
@@ -677,5 +698,23 @@ mod tests {
         assert!(!d.join("b.zip").exists());
         assert_eq!(fs::read_dir(&d).unwrap().count(), 0, "the .part file is removed");
         assert_eq!(clean_file_name("a:b?.zip"), "ab.zip");
+    }
+
+    #[test]
+    fn stale_part_files_from_another_run_are_swept() {
+        let d = std::env::temp_dir().join(format!("sf-sweep-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let other = d.join("Spellforge backup 2026-12-15.zip.part-1");
+        let mine = d.join(format!("Spellforge backup 2026-12-15.zip.part-{}", std::process::id()));
+        let unrelated = d.join("notes.txt.part-1");
+        for f in [&other, &mine, &unrelated] {
+            fs::write(f, b"x").unwrap();
+        }
+        sweep_stale_parts(&d, std::process::id(), std::time::Duration::from_secs(3600));
+        assert!(other.exists(), "a recent file is left alone");
+        sweep_stale_parts(&d, std::process::id(), std::time::Duration::ZERO);
+        assert!(!other.exists() && mine.exists() && unrelated.exists());
+        let _ = fs::remove_dir_all(&d);
     }
 }
