@@ -98,6 +98,7 @@ jobs:
           npx playwright install --with-deps chromium
 
       - name: Draw reference images with today's app
+        timeout-minutes: 40
         if: steps.cache.outputs.cache-hit != 'true' || inputs.resolve
         run: node parity/parity.js capture --out parity/.golden --jobs 4 ${{ inputs.resolve && '--resolve' || '' }}
 
@@ -122,6 +123,7 @@ jobs:
             parity/.golden/capture.json
 
       - name: Self-test (today's app against itself)
+        timeout-minutes: 40
         if: inputs.selftest || github.event_name == 'push'
         run: node parity/parity.js selftest --jobs 4
 

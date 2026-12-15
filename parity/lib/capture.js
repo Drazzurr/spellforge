@@ -174,6 +174,14 @@ async function exportOnce(page, fresh) {
   }, fresh);
 }
 
+/** Rejects when p takes longer than ms; the caller closes the page, which ends the stuck call. */
+function within(ms, what, p) {
+  let timer;
+  p.catch(() => {});
+  return Promise.race([p, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} took over ${Math.round(ms / 1000)} s`)), ms); })]).finally(() => clearTimeout(timer));
+}
+const CARD_MS = Number(process.env.PARITY_CARD_TIMEOUT_MS || 180000);
+
 const pngOf = (dataUrl) => Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
@@ -240,7 +248,7 @@ async function capture(opts) {
     await pool(toBuild, async (f) => {
       const { page, errors } = await openEditor();
       try {
-        const r = await build(page, f, presetCards);
+        const r = await within(CARD_MS, 'building the card', build(page, f, presetCards));
         f.card = r.card;
         f.autoFrame = r.autoFrame;
         fixtures.saveResolved(f.id, r.autoFrame, r.card, out);
@@ -249,24 +257,24 @@ async function capture(opts) {
         log(`FAIL build ${f.id}: ${e.message.split('\n')[0]}`);
         results[f.key] = { key: f.key, error: `build failed: ${e.message.split('\n')[0]}` };
       } finally {
-        await page.close();
+        await page.close().catch(() => {});
       }
     });
 
-    await pool(list.filter((f) => f.card), async (f) => {
+    const drawList = list.filter((f) => f.card);
+    let done = 0;
+    await pool(drawList, async (f) => {
       const t = Date.now();
       const { page, errors } = await openEditor();
       try {
-        const info = await draw(page, f);
-        const a = pngOf(await exportOnce(page, false));
-        const b = pngOf(await exportOnce(page, true));
-        let final = b;
-        let stable = a.equals(b);
-        if (!stable) {
+        const { info, final, stable } = await within(CARD_MS, 'drawing the card', (async () => {
+          const info = await draw(page, f);
+          const a = pngOf(await exportOnce(page, false));
+          const b = pngOf(await exportOnce(page, true));
+          if (a.equals(b)) return { info, final: b, stable: true };
           const c = pngOf(await exportOnce(page, true));
-          stable = c.equals(b) ? 'settled' : false;
-          final = c;
-        }
+          return { info, final: c, stable: c.equals(b) ? 'settled' : false };
+        })());
         fs.writeFileSync(path.join(out, `${f.key}.png`), final);
         const img = png.decode(final);
         results[f.key] = { key: f.key, file: `${f.key}.png`, width: img.width, height: img.height, sha256: sha(final), dhash: dhash(img), stable, ms: Date.now() - t, title: info.title, pageErrors: errors.slice(0, 5) };
@@ -275,8 +283,10 @@ async function capture(opts) {
         results[f.key] = { key: f.key, error: e.message.split('\n')[0] };
         log(`FAIL ${f.key}: ${e.message.split('\n')[0]}`);
       } finally {
-        await page.close();
+        await page.close().catch(() => {});
       }
+      done++;
+      if (done % 25 === 0) log(`${done}/${drawList.length} cards drawn`);
     });
   } finally {
     await browser.close();

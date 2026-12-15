@@ -10,18 +10,33 @@ const { loadThresholds, forCard } = require('./verdict');
 const { writeReport } = require('./report');
 
 function pool(size) {
-  const workers = Array.from({ length: size }, () => new Worker(path.join(__dirname, 'compare-worker.js')));
+  const spawn = () => new Worker(path.join(__dirname, 'compare-worker.js'));
+  const workers = Array.from({ length: size }, spawn);
   const idle = [...workers];
   const queue = [];
   const pump = () => {
     while (idle.length && queue.length) {
       const w = idle.pop();
       const { task, resolve } = queue.shift();
-      w.once('message', (m) => {
-        idle.push(w);
+      // A worker that dies (out of memory, say) answers with an error instead of never answering.
+      const done = (m, replace) => {
+        w.off('message', onMessage);
+        w.off('error', onError);
+        w.off('exit', onExit);
+        if (replace) {
+          const fresh = spawn();
+          workers[workers.indexOf(w)] = fresh;
+          idle.push(fresh);
+        } else idle.push(w);
         resolve(m);
         pump();
-      });
+      };
+      const onMessage = (m) => done(m, false);
+      const onError = (e) => done({ key: task.key, error: `comparison crashed: ${e.message}` }, true);
+      const onExit = (code) => done({ key: task.key, error: `comparison stopped (exit ${code})` }, true);
+      w.on('message', onMessage);
+      w.once('error', onError);
+      w.once('exit', onExit);
       w.postMessage(task);
     }
   };
@@ -30,7 +45,7 @@ function pool(size) {
       queue.push({ task, resolve });
       pump();
     }),
-    close: () => Promise.all(workers.map((w) => w.terminate())),
+    close: () => Promise.all(workers.map((w) => { w.removeAllListeners('exit'); return w.terminate(); })),
   };
 }
 
@@ -58,7 +73,8 @@ async function runCompare(opts) {
   fs.rmSync(opts.report, { recursive: true, force: true });
   const picDir = path.join(opts.report, 'img');
   fs.mkdirSync(picDir, { recursive: true });
-  const p = pool(Math.max(1, Math.min(os.cpus().length, 8)));
+  // Two full-size cards and their working copies take a few hundred MB per worker.
+  const p = pool(Math.max(1, Math.min(os.cpus().length, 8, Math.floor(os.totalmem() / 1.5e9) || 1)));
   const t1 = Date.now();
   const rows = await Promise.all(list.map(async (f) => {
     const row = { key: f.key, id: f.id, kind: f.kind, name: f.name, category: f.category, covers: f.covers, side: f.side };
