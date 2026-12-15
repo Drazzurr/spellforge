@@ -98,6 +98,30 @@
     true,
   );
 
+  // Like the old app: no browser menu or back/forward navigation that could leave the editor
+  // (the old app had neither). Text boxes keep their cut/copy/paste menu.
+  const editable = (t) => !!t?.closest?.('input, textarea, [contenteditable=""], [contenteditable="true"]');
+  document.addEventListener('contextmenu', (e) => {
+    if (!e.defaultPrevented && !editable(e.target)) e.preventDefault();
+  });
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      const nav = (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) || e.key === 'BrowserBack' || e.key === 'BrowserForward';
+      if (nav) e.preventDefault();
+      if (e.key === 'F5') {
+        e.preventDefault();
+        call('menu-action', { id: 'reload' }).catch(() => {});
+      }
+    },
+    true,
+  );
+  for (const type of ['mouseup', 'mousedown', 'auxclick']) {
+    window.addEventListener(type, (e) => {
+      if (e.button === 3 || e.button === 4) e.preventDefault();
+    }, true);
+  }
+
   // Web links open in the real browser, as they did in the old app.
   const openOutside = (href) => {
     if (/^https?:/i.test(String(href))) {

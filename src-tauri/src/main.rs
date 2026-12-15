@@ -38,6 +38,7 @@ pub fn setup_url() -> String {
     format!("{}/__setup/setup.html", origin())
 }
 
+#[derive(Clone)]
 pub struct Paths {
     /// This test app's settings, auto-save, logs, extras: %APPDATA%\Spellforge Test
     pub user_data: PathBuf,
@@ -70,6 +71,9 @@ pub fn read_config(p: &Paths) -> Map<String, Value> {
     read_json(&config_path(p))
 }
 pub fn write_config(p: &Paths, patch: Value) {
+    // One writer at a time, so two settings changed together both stick.
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut cfg = read_config(p);
     if let Some(obj) = patch.as_object() {
         for (k, v) in obj {
@@ -475,6 +479,16 @@ fn main() {
             }
 
             let library = Library::open(&library_dir)?;
+            if read_config(&paths).get("importedHistory").is_none() && old_library_dir.join("history").exists() && library_dir != old_library_dir {
+                let p = paths.clone();
+                migrate::copy_history_later(old_library_dir.clone(), library_dir.clone(), move |r| {
+                    let p = &p;
+                    log(p, &format!("history import: {r:?}"));
+                    if let Ok(n) = r {
+                        write_config(p, json!({ "importedHistory": { "at": library::now_iso(), "files": n } }));
+                    }
+                });
+            }
             let previous_clean_exit = read_config(&paths).get("lastCleanExit").and_then(|v| v.as_str()).map(String::from);
             let startup_recovery = std::fs::read_to_string(autosave_file(&paths)).ok().and_then(|t| serde_json::from_str(&t).ok());
             write_config(&paths, json!({ "lastCleanExit": null }));

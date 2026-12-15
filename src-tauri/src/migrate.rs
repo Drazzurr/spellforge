@@ -2,24 +2,31 @@
 //! folders: everything is copied, the originals are only read.
 //!
 //!  - Card library (Documents/Spellforge/Library or the folder in the old config.json):
-//!    every card, its history, the trash and the previews are copied.
+//!    every card, the trash and the previews are copied before the library opens; earlier
+//!    versions (history) right after, in the background.
 //!  - Auto-saved card (crash recovery).
 //!  - Settings the old app kept in its browser storage (decks, sets, favourites, tips...):
-//!    read from a copy of its "Local Storage" database and handed to the page once.
+//!    read from its "Local Storage" files and handed to the import page once (import.html).
+//!  - My frames, My fonts and templates (IndexedDB): see idb.rs and import.html.
 
 use crate::library::{read_index, write_atomic, Library};
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Copies a folder tree. Leftover temp files from interrupted writes are skipped.
+/// Copies a folder tree. Leftover temp files from interrupted writes are skipped, and so are
+/// top-level folders named in `skip`.
 pub fn copy_tree(from: &Path, to: &Path, count: &mut u64) -> std::io::Result<()> {
+    copy_tree_except(from, to, &[], count)
+}
+
+pub fn copy_tree_except(from: &Path, to: &Path, skip: &[&str], count: &mut u64) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
     for e in fs::read_dir(from)? {
         let e = e?;
         let name = e.file_name();
         let name_s = name.to_string_lossy();
-        if name_s.contains(".tmp-") {
+        if name_s.contains(".tmp-") || skip.contains(&name_s.as_ref()) {
             continue;
         }
         let src = e.path();
@@ -48,7 +55,9 @@ pub fn copy_library_once(old_dir: &Path, new_dir: &Path, report_file: &Path) -> 
     let staging = PathBuf::from(format!("{}.importing", new_dir.display()));
     let _ = fs::remove_dir_all(&staging);
     let mut files = 0;
-    let copied = copy_tree(old_dir, &staging, &mut files);
+    // Earlier versions (history/) can be large, so they are copied after the window opens
+    // (copy_history_later); everything else is copied before the library opens.
+    let mut copied = copy_tree_except(old_dir, &staging, &["history"], &mut files);
     // Check every card in the old index made it, byte for byte.
     let old_index = read_index(old_dir);
     let mut missing = Vec::new();
@@ -66,19 +75,16 @@ pub fn copy_library_once(old_dir: &Path, new_dir: &Path, report_file: &Path) -> 
             }
         }
     }
-    let ok = copied.is_ok() && missing.is_empty();
-    if ok {
-        if new_dir.exists() {
-            // A folder without library.json (an empty one we made): merge into it.
+    if copied.is_ok() && missing.is_empty() {
+        let moved = if new_dir.exists() { Err(()) } else { fs::rename(&staging, new_dir).map_err(|_| ()) };
+        if moved.is_err() {
+            // An empty folder we made earlier, or a rename across drives: copy instead.
             let mut n = 0;
-            let _ = copy_tree(&staging, new_dir, &mut n);
-            let _ = fs::remove_dir_all(&staging);
-        } else if fs::rename(&staging, new_dir).is_err() {
-            let mut n = 0;
-            let _ = copy_tree(&staging, new_dir, &mut n);
-            let _ = fs::remove_dir_all(&staging);
+            copied = copy_tree(&staging, new_dir, &mut n);
         }
     }
+    let _ = fs::remove_dir_all(&staging);
+    let ok = copied.is_ok() && missing.is_empty() && new_dir.join("library.json").exists() == old_dir.join("library.json").exists();
     let report = json!({
         "at": crate::library::now_iso(), "from": old_dir, "to": new_dir, "found": true, "ok": ok,
         "cards": cards, "files": files, "missing": missing, "error": copied.err().map(|e| e.to_string()),
@@ -87,6 +93,41 @@ pub fn copy_library_once(old_dir: &Path, new_dir: &Path, report_file: &Path) -> 
         let _ = write_atomic(report_file, serde_json::to_string_pretty(&report).unwrap().as_bytes());
     }
     Some(report)
+}
+
+/// Copies the old library's earlier card versions (history/) in the background, adding only
+/// files this library doesn't have yet.
+pub fn copy_history_later(old_dir: PathBuf, new_dir: PathBuf, done: impl FnOnce(Result<u64, String>) + Send + 'static) {
+    std::thread::spawn(move || {
+        let from = old_dir.join("history");
+        if !from.exists() {
+            return done(Ok(0));
+        }
+        let mut n = 0;
+        let r = copy_missing(&from, &new_dir.join("history"), &mut n).map(|_| n).map_err(|e| e.to_string());
+        done(r)
+    });
+}
+
+fn copy_missing(from: &Path, to: &Path, count: &mut u64) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for e in fs::read_dir(from)? {
+        let e = e?;
+        let name = e.file_name();
+        if name.to_string_lossy().contains(".tmp-") {
+            continue;
+        }
+        let dst = to.join(&name);
+        if e.file_type()?.is_dir() {
+            copy_missing(&e.path(), &dst, count)?;
+        } else if !dst.exists() {
+            let tmp = to.join(format!(".{}.copying", name.to_string_lossy()));
+            fs::copy(e.path(), &tmp)?;
+            fs::rename(&tmp, &dst)?;
+            *count += 1;
+        }
+    }
+    Ok(())
 }
 
 /// Adds cards that are in the old library but not in this one (made in the old app later).
@@ -195,7 +236,13 @@ mod tests {
         assert_eq!(walk(&old), before);
         let new = Library::open(&base.join("new")).unwrap();
         assert_eq!(new.keys(), vec!["A"]);
-        assert!(base.join("new/trash").exists() && base.join("new/history/A").exists());
+        assert!(base.join("new/trash").exists() && !base.join("new/history/A").exists());
+        let (tx, rx) = std::sync::mpsc::channel();
+        copy_history_later(old.clone(), base.join("new"), move |r| tx.send(r).unwrap());
+        assert_eq!(rx.recv().unwrap().unwrap(), walk(&old.join("history")).len() as u64);
+        let rel = |d: &Path| walk(d).into_iter().map(|(p, b)| (p.replace(&d.display().to_string(), ""), b)).collect::<Vec<_>>();
+        assert_eq!(rel(&old.join("history")), rel(&base.join("new/history")));
+        assert_eq!(walk(&old), before);
         // second run does nothing
         assert!(copy_library_once(&old, &base.join("new"), &base.join("report.json")).is_none());
         // cards made later in the old app come over on request, existing ones stay
