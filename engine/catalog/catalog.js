@@ -203,3 +203,19 @@ export function layersForFrame(packFrames, index, o = {}) {
   }
   return [layer, ...below];
 }
+
+/**
+ * A layer added from a pack takes the stretch that frames of the same folder on the card already
+ * have: in Card Conjurer the frames of a pack share one stretch list, so a frame added after an
+ * adjustment comes in adjusted. Changes `layers` in place.
+ */
+export function inheritStretch(card, layers) {
+  const dirOf = (src) => (typeof src === 'string' ? src.slice(0, src.lastIndexOf('/') + 1) : null);
+  for (const l of layers || []) {
+    if (!l || !Array.isArray(l.stretch) || !l.stretch.length) continue;
+    const dir = dirOf(l.src);
+    const peer = (card.frames || []).find((f) => f && f !== l && Array.isArray(f.stretch) && f.stretch.length === l.stretch.length && dirOf(f.src) === dir);
+    if (peer) l.stretch = l.stretch.map((e, i) => ({ ...e, change: Array.isArray(peer.stretch[i]?.change) ? peer.stretch[i].change.slice() : e.change }));
+  }
+  return layers;
+}

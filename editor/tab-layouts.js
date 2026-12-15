@@ -99,6 +99,7 @@ export const STRETCH = Object.freeze({
   },
   mysticalArchiveHorizontal: {
     match: 'Archive/jp/horizontal',
+    boxesFirst: true, // Card Conjurer sizes the text boxes before it looks for frames to stretch
     inputs: [
       { id: 'mah-change1', label: "Adjust the title bar's width:", min: 100, max: 1000, base: 270, step: 5, axis: 0, scale: 1500, entries: [0], box: ['title', 'width', 270 / 1500] },
       { id: 'mah-change2', label: "Adjust the type bar's width:", min: 150, max: 1000, base: 430, step: 5, axis: 0, scale: 1260, entries: [1, 2], box: ['type', 'width', 430 / 1500] },
@@ -129,19 +130,27 @@ export function stretchValues(card, kind) {
 }
 
 /**
- * Stretches the card's frames for one input. Returns false when the card has no frame to
- * stretch (then nothing changes, text box included, as before).
+ * Stretches the card's frames for one input. Returns false when nothing changed: the card has
+ * no frame to stretch (the Mystical Archive horizontal bars still size their text box then, as
+ * in Card Conjurer, which sizes the boxes before it looks for frames).
  */
 export function applyStretch(card, kind, index, value) {
   const def = STRETCH[kind].inputs[index];
   const n = Number(value);
   if (!def || !Number.isFinite(n)) return false;
   const frames = stretchFrames(card, kind);
-  if (!frames.length) return false;
   const change = stretchChange(def, n);
-  for (const f of frames) for (const e of def.entries) if (f.stretch[e]) f.stretch[e].change = change.slice();
   const [key, field, base] = def.box;
-  if (card.text && card.text[key]) card.text[key][field] = change[def.axis] + base;
+  const sizeBox = () => {
+    if (card.text && card.text[key]) card.text[key][field] = change[def.axis] + base;
+  };
+  if (!frames.length) {
+    if (!STRETCH[kind].boxesFirst || !(card.text && card.text[key])) return false;
+    sizeBox();
+    return true;
+  }
+  for (const f of frames) for (const e of def.entries) if (f.stretch[e]) f.stretch[e].change = change.slice();
+  sizeBox();
   return true;
 }
 
