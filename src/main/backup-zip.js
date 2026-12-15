@@ -14,7 +14,11 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { readDesktopLibrary } = require('./desktop-library');
+const zlib = require('node:zlib');
+const { readDesktopLibrary, loadRow } = require('./desktop-library');
+
+/** Most a batch of rows carries, so a big library never sits in memory at once. */
+const BATCH_BYTES = 8 * 1024 * 1024;
 
 const UI = path.join(__dirname, '..', 'ui');
 let migrate = null;
@@ -28,41 +32,117 @@ function backupModules() {
 }
 
 /**
- * Reads a finished backup file back: it must open, every line must be there with the end
- * line last, and the zip's check numbers must match. Returns the backup's summary.
+ * Reads a finished backup file back: the zip's table of contents must open, the backup inside
+ * must decompress with matching check numbers, and every line must be there with the end line
+ * last. Returns the backup's summary. Streams the file with Node's own zlib, a piece at a time,
+ * so a large backup is never held in memory.
  */
 async function verifyBackupFile(file) {
   if (typeof fs.openAsBlob !== 'function') return null; // older runtime: nothing to read it with
-  const M = backupModules();
-  const b = await M.backup.openBackup(await fs.openAsBlob(file));
-  let lines = 0;
-  let end = null;
-  for await (const line of b.source.lines()) {
-    lines++;
-    if (line.startsWith('{"t":"end"')) end = JSON.parse(line);
+  const Z = backupModules().zip;
+  const blob = await fs.openAsBlob(file);
+  const entry = await Z.findBackup(blob);
+  if (!entry || (entry.method !== 0 && entry.method !== 8) || entry.flags & 1) throw new Error(READ_BACK_FAILED);
+  const lh = Buffer.alloc(30);
+  const fd = fs.openSync(file, 'r');
+  try {
+    fs.readSync(fd, lh, 0, 30, entry.offset);
+  } finally {
+    fs.closeSync(fd);
   }
-  if (!end || end.lines !== lines) throw new Error('The saved file did not read back correctly. Try again, and keep the old backup until a new one works.');
+  if (lh.readUInt32LE(0) !== 0x04034b50) throw new Error(READ_BACK_FAILED);
+  const dataStart = entry.offset + 30 + lh.readUInt16LE(26) + lh.readUInt16LE(28);
+  const raw = fs.createReadStream(file, { start: dataStart, end: dataStart + entry.compressedSize - 1, highWaterMark: 1024 * 1024 });
+  const data = entry.method === 8 ? raw.pipe(zlib.createInflateRaw()) : raw;
+  raw.on('error', (err) => data.destroy(err));
+  let crc = 0;
+  let size = 0;
+  let lines = 0;
+  let tail = Buffer.alloc(0); // the bytes after the last line break seen so far
+  let last = ''; // the last whole line
+  for await (const chunk of data) {
+    crc = Z.crc32(chunk, crc);
+    size += chunk.length;
+    let from = 0;
+    for (let i = chunk.indexOf(10); i !== -1; i = chunk.indexOf(10, i + 1)) {
+      const line = Buffer.concat([tail, chunk.subarray(from, i)]);
+      tail = Buffer.alloc(0);
+      from = i + 1;
+      if (line.length) {
+        lines++;
+        if (line.length < 1 << 20) last = line.toString('utf8');
+        else last = '';
+      }
+    }
+    // A line longer than one piece is kept whole until its end only if it is short enough to be the end line.
+    const rest = chunk.subarray(from);
+    tail = tail.length + rest.length <= 1 << 20 ? Buffer.concat([tail, rest]) : Buffer.from('x');
+  }
+  if (tail.length) {
+    lines++;
+    last = tail.toString('utf8');
+  }
+  if (crc >>> 0 !== entry.crc >>> 0 || size !== entry.size) throw new Error(READ_BACK_FAILED);
+  let end = null;
+  try {
+    if (last.startsWith('{"t":"end"')) end = JSON.parse(last);
+  } catch {}
+  if (!end || end.lines !== lines) throw new Error(READ_BACK_FAILED);
   return end.summary || null;
 }
+const READ_BACK_FAILED = 'The saved file did not read back correctly. Try again, and keep the old backup until a new one works.';
 
 function registerBackupIpc({ ipcMain, dialog, BrowserWindow, getLibrary, libraryDir, userDataDir, backupsDir, log = () => {} }) {
   let seq = 0;
   const reads = new Map(); // id -> library snapshot (export)
   const saves = new Map(); // id -> { fd, tmp, final }
+  // A window closed or reloaded mid-backup: let go of its reads and remove its unfinished file.
+  const watched = new WeakSet();
+  const ownedBy = (e, id, map) => {
+    const wc = e && e.sender;
+    if (!wc || typeof wc.once !== 'function') return;
+    if (!watched.has(wc)) {
+      watched.add(wc);
+      wc.once('destroyed', () => {
+        for (const [rid, r] of reads) if (r.owner === wc) reads.delete(rid);
+        for (const [sid, sv] of saves) if (sv.owner === wc) dropSave(sid);
+      });
+    }
+    map.get(id).owner = wc;
+  };
 
-  ipcMain.handle('backup:library-open', () => {
-    const snap = readDesktopLibrary({ libraryDir: libraryDir(), userDataDir: userDataDir() });
+  ipcMain.handle('backup:library-open', (e) => {
+    // Lazy: only names and file paths are held here; each batch's files are read when asked for.
+    const snap = readDesktopLibrary({ libraryDir: libraryDir(), userDataDir: userDataDir(), lazy: true });
     const id = ++seq;
     reads.set(id, snap);
+    ownedBy(e, id, reads);
     const stores = {};
     for (const [s, st] of Object.entries(snap.idb.spellforge.stores)) stores[s] = { keyPath: st.keyPath, autoIncrement: st.autoIncrement, count: st.rows.length };
     return { id, stores, localStorage: snap.localStorage, problems: snap.problems, unreadable: snap.unreadable, transientCards: snap.transientCards };
   });
+  // { rows: [{ key, value }], next, problems }: from `start`, up to `count` rows or about
+  // BATCH_BYTES of content. A file that can no longer be read is left out and named in problems.
   ipcMain.handle('backup:library-rows', (_e, id, store, start, count) => {
     const snap = reads.get(id);
     const st = snap && snap.idb.spellforge.stores[store];
-    if (!st) return [];
-    return st.rows.slice(start, start + Math.min(200, Math.max(1, count))).map(({ key, value }) => ({ key, value }));
+    if (!st) return { rows: [], next: start, problems: [] };
+    const rows = [];
+    const problems = [];
+    const max = Math.min(200, Math.max(1, count));
+    let i = start;
+    let bytes = 0;
+    for (; i < st.rows.length && rows.length < max && bytes < BATCH_BYTES; i++) {
+      const r = st.rows[i];
+      try {
+        const row = loadRow(r);
+        bytes += (row.value && (row.value.json || row.value.dataUrl || '').length) || 0;
+        rows.push(row);
+      } catch (err) {
+        problems.push(`Could not read ${r.file || r.thumbFile} (${(err && err.code) || err.message}); it is not in this backup.`);
+      }
+    }
+    return { rows, next: i, problems };
   });
   ipcMain.handle('backup:library-close', (_e, id) => void reads.delete(id));
 
@@ -78,6 +158,7 @@ function registerBackupIpc({ ipcMain, dialog, BrowserWindow, getLibrary, library
     const fd = fs.openSync(tmp, 'w');
     const id = ++seq;
     saves.set(id, { fd, tmp, final });
+    ownedBy(e, id, saves);
     return { id, path: final };
   });
   ipcMain.handle('backup:save-chunk', (_e, id, bytes) => {

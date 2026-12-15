@@ -78,12 +78,18 @@
     if (page.wrapped) pageLegacy.ls.errors = [...(pageLegacy.ls.errors || []), { where: 'localStorage', message: 'The real localStorage could not be reached; settings were read through the editor wrapper.' }];
     const lib = await H.backupLibraryOpen();
     const enc = M().codec.encode;
+    // Files that couldn't be read when their batch was (after the backup's first line was written).
+    const lateProblems = [];
     const fromMain = (store) =>
       (async function* () {
         for (let i = 0; ; ) {
-          const rows = await H.backupLibraryRows(lib.id, store, i, 40);
-          if (!rows || !rows.length) return;
-          i += rows.length;
+          // { rows, next, problems }: the main process reads each batch's files when asked.
+          const got = await H.backupLibraryRows(lib.id, store, i, 40);
+          const rows = Array.isArray(got) ? got : (got && got.rows) || [];
+          if (got && got.problems) lateProblems.push(...got.problems);
+          const next = got && !Array.isArray(got) && got.next > i ? got.next : i + rows.length;
+          if (next === i) return;
+          i = next;
           for (const r of rows) yield { key: r.key, value: r.value, k: await enc(r.key), v: await enc(r.value) };
           onProgress?.();
         }
@@ -117,6 +123,7 @@
     if (lib.transientCards && lib.transientCards.length) ls.transientCards = lib.transientCards;
     return {
       ls,
+      lateProblems,
       dbs: [{ name: 'spellforge', version: 1, stores }, ...pageLegacy.dbs.filter((d) => d.name !== 'spellforge')],
       close() {
         pageLegacy.close();
@@ -289,8 +296,9 @@
       }
       studio()?.logExport?.({ name: dest.name, format: 'Backup (.zip)', count: summary?.cards || 0, bytes: res.blob ? res.blob.size : undefined, where: res.where, path: res.path });
       ui.close();
+      const late = legacy.lateProblems && legacy.lateProblems.length ? ` ${plural(legacy.lateProblems.length, 'file')} could not be read and ${legacy.lateProblems.length === 1 ? 'is' : 'are'} not in it: ${legacy.lateProblems.slice(0, 3).join(' ')}` : '';
       const where = res.download ? 'It is in your Downloads.' : res.where === 'file' ? `Saved as ${res.path}.` : `Saved as ${dest.name}.`;
-      await ctx.ask('Backup saved', [{ id: 'ok', label: 'OK', primary: true }], `${summary ? describe(summary) : 'Everything'}, plus collections, decks and settings. ${where} Keep it somewhere safe, like a USB stick or cloud drive. To bring it back: Settings > Backup > Import backup.`);
+      await ctx.ask('Backup saved', [{ id: 'ok', label: 'OK', primary: true }], `${summary ? describe(summary) : 'Everything'}, plus collections, decks and settings. ${where} Keep it somewhere safe, like a USB stick or cloud drive. To bring it back: Settings > Backup > Import backup.${late}`);
       return summary;
     } catch (err) {
       ui.close();

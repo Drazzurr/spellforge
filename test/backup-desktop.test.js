@@ -129,6 +129,11 @@ test('Windows app backup imports into the web app with everything', async () => 
   const checked = await verifyBackupFile(zip);
   assert.ok(checked, 'the main process re-read the saved zip');
   assert.equal(checked.cards, summary.cards);
+  // A damaged copy (one byte changed inside the compressed backup) fails the check.
+  const bad = Buffer.from(fs.readFileSync(zip));
+  bad[200] ^= 0xff;
+  fs.writeFileSync(path.join(root, 'bad.zip'), bad);
+  await assert.rejects(verifyBackupFile(path.join(root, 'bad.zip')));
 
   fresh(FILES);
   const ictx = ctxFor('web', ['go']);
@@ -172,4 +177,62 @@ test('web backup imports into the Windows app, keeping what is there', async () 
   await window.SpellforgeBackupZip.importBackup(ctxFor('desktop', ['go']), blob);
   assert.deepEqual(d.library.keys().sort(), ['Bolt', 'Bolt (2)', 'Shock']);
   assert.equal(fs.readdirSync(path.join(d.libraryDir, 'trash')).length, 1);
+});
+
+test('main process: the library is read a batch at a time, with the same rows as a full read', async () => {
+  const { readDesktopLibrary, loadRow } = require('../src/main/desktop-library');
+  const root = tmp();
+  const d = desktop(root, null);
+  const big = 'x'.repeat(3 * 1024 * 1024);
+  for (let i = 0; i < 6; i++) d.library.set(`Card ${i}`, card(`Card ${i}`, { art: big + i }));
+  d.library.set('Card 0', card('Card 0 again'));
+  d.library.set('Gone', card('Gone'));
+  d.library.remove('Gone');
+  const eager = readDesktopLibrary({ libraryDir: d.libraryDir, userDataDir: d.userDataDir });
+  const lazy = readDesktopLibrary({ libraryDir: d.libraryDir, userDataDir: d.userDataDir, lazy: true });
+  for (const s of ['cards', 'history', 'trash', 'state']) {
+    const full = eager.idb.spellforge.stores[s].rows.map(({ key, value }) => ({ key, value }));
+    assert.deepEqual(lazy.idb.spellforge.stores[s].rows.map(loadRow), full, s);
+    assert.ok(lazy.idb.spellforge.stores[s].rows.every((r) => !r.value.json), `${s} holds no content`);
+  }
+  // Batches stop at about 8 MB of content: Card 0 is small now, then 3 MB cards, three at most.
+  const lib = await d.host.backupLibraryOpen();
+  const sizes = [];
+  for (let i = 0; ; ) {
+    const got = await d.host.backupLibraryRows(lib.id, 'cards', i, 40);
+    if (got.next === i) break;
+    sizes.push(got.rows.length);
+    i = got.next;
+  }
+  assert.deepEqual(sizes, [4, 2]);
+  // A file removed after the list was made is left out and named, not a failed backup.
+  const lib2 = await d.host.backupLibraryOpen();
+  fs.rmSync(path.join(d.libraryDir, 'cards', d.library.index.cards['Card 1'].file));
+  const got = await d.host.backupLibraryRows(lib2.id, 'cards', 0, 40);
+  assert.deepEqual(got.rows.map((r) => r.key), ['Card 0', 'Card 2', 'Card 3', 'Card 4']);
+  assert.equal(got.problems.length, 1);
+});
+
+test('main process: a window closed mid-export leaves no unfinished file behind', async () => {
+  const root = tmp();
+  const out = path.join(root, 'b.zip');
+  const libraryDir = path.join(root, 'Library');
+  const handlers = {};
+  registerBackupIpc({
+    ipcMain: { handle: (name, fn) => (handlers[name] = fn) },
+    dialog: { showSaveDialog: async () => ({ canceled: false, filePath: out }) },
+    BrowserWindow: { fromWebContents: () => null },
+    getLibrary: () => new Library(libraryDir),
+    libraryDir: () => libraryDir,
+    userDataDir: () => root,
+    backupsDir: () => path.join(root, 'Backups'),
+  });
+  const listeners = {};
+  const sender = { once: (ev, fn) => (listeners[ev] = fn) };
+  const t = await handlers['backup:save-begin']({ sender }, 'b.zip');
+  await handlers['backup:save-chunk']({ sender }, t.id, new Uint8Array([1, 2, 3]));
+  assert.equal(fs.readdirSync(root).filter((f) => f.includes('.part-')).length, 1);
+  listeners.destroyed();
+  assert.equal(fs.readdirSync(root).filter((f) => f.includes('.part-')).length, 0);
+  await assert.rejects(async () => handlers['backup:save-chunk']({ sender }, t.id, new Uint8Array([1])));
 });

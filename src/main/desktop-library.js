@@ -53,6 +53,9 @@ function keyFromCard(json, fallback) {
  *   libraryDir       Documents/Spellforge/Library (or the folder set in config.json)
  *   userDataDir      %APPDATA%/Spellforge (auto-save, config); optional
  *   browserSnapshot  snapshot of the Electron page's browser storage; optional
+ *   lazy             keep file paths, not file contents: rows that came from a file carry
+ *                    `file` (and `thumbFile`) and a value without its content; loadRow(row)
+ *                    reads it. For big libraries, so the whole library is never in memory.
  * Returns a snapshot ({ format:'spellforge-snapshot', idb, localStorage, ... }) with plain
  * values; encode it with codec.encode for a backup file.
  *
@@ -61,7 +64,7 @@ function keyFromCard(json, fallback) {
  * snap.unreadable as { path, code, kind } and described in snap.problems; when that list is
  * not empty the snapshot is incomplete.
  */
-function readDesktopLibrary({ libraryDir, userDataDir = null, browserSnapshot = null }) {
+function readDesktopLibrary({ libraryDir, userDataDir = null, browserSnapshot = null, lazy = false }) {
   const cards = [];
   const history = [];
   const trash = [];
@@ -103,6 +106,13 @@ function readDesktopLibrary({ libraryDir, userDataDir = null, browserSnapshot = 
     }
     return value;
   };
+  // Lazy: the row keeps where its content is; the content (read above only to name the row) is let go.
+  const kept = (row, file) => {
+    if (!lazy) return row;
+    row.value.json = null;
+    row.file = file;
+    return row;
+  };
 
   let index = { cards: {} };
   const idxText = readFile(path.join(libraryDir, 'library.json'), 'index', 'the library index', { optional: true });
@@ -123,16 +133,23 @@ function readDesktopLibrary({ libraryDir, userDataDir = null, browserSnapshot = 
     const file = path.join(libraryDir, 'cards', e.file);
     let json = null;
     try {
-      json = fs.readFileSync(file, 'utf8');
+      // Lazy: the key comes from the index, so the card's file is only checked here.
+      if (lazy) fs.accessSync(file, fs.constants.R_OK);
+      else json = fs.readFileSync(file, 'utf8');
     } catch (err) {
       if (err && err.code === 'ENOENT') problems.push(`${key}: its file ${e.file} is missing`);
       else failed(file, 'card', err, `the card "${key}"`);
       continue;
     }
-    cards.push({ key, value: markTransient({ key, json, savedAt: Date.parse(e.updatedAt || e.createdAt || '') || 0, createdAt: Date.parse(e.createdAt || '') || 0, desktopFile: e.file }) });
+    cards.push(kept({ key, value: markTransient({ key, json, savedAt: Date.parse(e.updatedAt || e.createdAt || '') || 0, createdAt: Date.parse(e.createdAt || '') || 0, desktopFile: e.file }) }, file));
     if (e.thumb) {
-      const buf = readFile(path.join(libraryDir, 'thumbs', e.thumb), 'thumb', `the preview picture of "${key}"`, { optional: true, encoding: null });
-      if (buf) state.push({ key: `thumb:${key}`, value: { key: `thumb:${key}`, dataUrl: `data:image/jpeg;base64,${buf.toString('base64')}` } });
+      const thumbFile = path.join(libraryDir, 'thumbs', e.thumb);
+      if (lazy) {
+        if (fs.existsSync(thumbFile)) state.push({ key: `thumb:${key}`, value: { key: `thumb:${key}`, dataUrl: null }, thumbFile });
+      } else {
+        const buf = readFile(thumbFile, 'thumb', `the preview picture of "${key}"`, { optional: true, encoding: null });
+        if (buf) state.push({ key: `thumb:${key}`, value: { key: `thumb:${key}`, dataUrl: `data:image/jpeg;base64,${buf.toString('base64')}` } });
+      }
     }
   }
   // Card files the index doesn't list (e.g. the app closed between writing the card and the
@@ -150,7 +167,7 @@ function readDesktopLibrary({ libraryDir, userDataDir = null, browserSnapshot = 
     try {
       mtime = fs.statSync(file).mtimeMs;
     } catch {} // removed after it was read: the content is in hand, only its date isn't
-    cards.push({ key, value: markTransient({ key, json, savedAt: Math.round(mtime), createdAt: Math.round(mtime), desktopFile: d.name, note: 'not in library.json' }) });
+    cards.push(kept({ key, value: markTransient({ key, json, savedAt: Math.round(mtime), createdAt: Math.round(mtime), desktopFile: d.name, note: 'not in library.json' }) }, file));
     owners.set(d.name, { key, createdAt: null });
   }
   // The owner of a file name; on Windows `bolt` and `Bolt` are the same file and folder.
@@ -167,7 +184,8 @@ function readDesktopLibrary({ libraryDir, userDataDir = null, browserSnapshot = 
   const deletions = new Map(); // lower-case card file name -> [{ deletedAt, key }] oldest first
   for (const f of listDir(path.join(libraryDir, 'trash'), 'folder')) {
     if (!f.isFile() || !f.name.endsWith('.json')) continue;
-    const json = readFile(path.join(libraryDir, 'trash', f.name), 'trash', 'the deleted card');
+    const trashFile = path.join(libraryDir, 'trash', f.name);
+    const json = readFile(trashFile, 'trash', 'the deleted card');
     if (json == null) continue;
     const m = /^(\d+)-(.+)$/.exec(f.name);
     const file = m ? m[2] : f.name;
@@ -175,7 +193,7 @@ function readDesktopLibrary({ libraryDir, userDataDir = null, browserSnapshot = 
     const own = ownName(json);
     const owner = ownerOf(file);
     const key = own ? own.name : owner ? owner.key : file.replace(/\.json$/, '');
-    trash.push({ key: `desktop:trash/${f.name}`, value: markTransient({ key, json, deletedAt }) });
+    trash.push(kept({ key: `desktop:trash/${f.name}`, value: markTransient({ key, json, deletedAt }) }, trashFile));
     if (deletedAt) {
       const list = deletions.get(file.toLowerCase()) || [];
       list.push({ deletedAt, key });
@@ -196,7 +214,8 @@ function readDesktopLibrary({ libraryDir, userDataDir = null, browserSnapshot = 
     const dels = deletions.get(`${base}.json`.toLowerCase()) || [];
     for (const f of listDir(path.join(libraryDir, 'history', base), 'folder')) {
       if (!f.isFile() || !f.name.endsWith('.json')) continue;
-      const json = readFile(path.join(libraryDir, 'history', base, f.name), 'history', 'the earlier version');
+      const histFile = path.join(libraryDir, 'history', base, f.name);
+      const json = readFile(histFile, 'history', 'the earlier version');
       if (json == null) continue;
       const savedAt = stampToMs(f.name);
       const own = ownName(json);
@@ -208,7 +227,7 @@ function readDesktopLibrary({ libraryDir, userDataDir = null, browserSnapshot = 
       }
       if (!key && owner && (owner.createdAt == null || !savedAt || savedAt >= owner.createdAt)) key = owner.key;
       if (!key) key = own ? own.name : base;
-      history.push({ key: `desktop:history/${base}/${f.name}`, value: markTransient({ key, json, savedAt }) });
+      history.push(kept({ key: `desktop:history/${base}/${f.name}`, value: markTransient({ key, json, savedAt }) }, histFile));
     }
   }
   const localStorage = {};
@@ -267,6 +286,16 @@ function readDesktopLibrary({ libraryDir, userDataDir = null, browserSnapshot = 
   return snap;
 }
 
+/**
+ * A row of a lazy snapshot with its content read in: { key, value }. Throws if the file can no
+ * longer be read. Rows without a file are returned as they are.
+ */
+function loadRow(row) {
+  if (row.file) return { key: row.key, value: { ...row.value, json: fs.readFileSync(row.file, 'utf8') } };
+  if (row.thumbFile) return { key: row.key, value: { ...row.value, dataUrl: `data:image/jpeg;base64,${fs.readFileSync(row.thumbFile).toString('base64')}` } };
+  return { key: row.key, value: row.value };
+}
+
 /** Encodes a desktop snapshot so it can be saved as JSON (rows from browserSnapshot already are). */
 async function encodeSnapshot(snap, codec) {
   const out = JSON.parse(JSON.stringify({ ...snap, idb: {} }));
@@ -282,4 +311,4 @@ async function encodeSnapshot(snap, codec) {
   return out;
 }
 
-module.exports = { readDesktopLibrary, encodeSnapshot, stampToMs, keyFromCard, ownName, TRANSIENT_KEYS };
+module.exports = { readDesktopLibrary, loadRow, encodeSnapshot, stampToMs, keyFromCard, ownName, TRANSIENT_KEYS };
