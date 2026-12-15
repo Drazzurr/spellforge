@@ -190,6 +190,52 @@
     }
   }
 
+  /**
+   * A cheap fingerprint of the old storage, to skip a full read when nothing changed since
+   * the last run. Reads card names (not cards), each store's count and first/last key, the
+   * library's keys (card names and version keys), the auto-save's time and the Spellforge
+   * localStorage values. Saving or editing a card always
+   * changes it (a new version is filed under a new key); a few in-place changes (for example
+   * moving a card to a collection from Home) don't, which is why start() still does a full
+   * read at least once a day.
+   */
+  async function signature(env = {}) {
+    const src = await open(env);
+    try {
+      const parts = [];
+      const edge = (store, dir) =>
+        new Promise((res) => {
+          const r = store.openKeyCursor(null, dir);
+          r.onsuccess = () => res(r.result ? JSON.stringify(r.result.key) : '-');
+          r.onerror = () => res('?');
+        });
+      for (const [name, stores] of Object.entries(LEGACY_DBS)) {
+        const db = src.dbs[name];
+        if (!db) {
+          parts.push(`${name}:none`);
+          continue;
+        }
+        for (const s of stores) {
+          if (!db.objectStoreNames.contains(s)) continue;
+          const st = db.transaction(s, 'readonly').objectStore(s);
+          const [count, first, last] = await Promise.all([reqP(st.count()), edge(st, 'next'), edge(st, 'prev')]);
+          parts.push(`${name}/${s}:${count}:${first}:${last}`);
+          // The library's own stores: every key (names and version keys only, no card text),
+          // so a new version shows even when an old one was pruned to make room.
+          if (name === 'spellforge') parts.push(NS.codec.fingerprint(JSON.stringify(await reqP(db.transaction(s, 'readonly').objectStore(s).getAllKeys()))));
+          if (name === 'spellforge' && s === 'state') {
+            const a = await reqP(db.transaction(s, 'readonly').objectStore(s).get('autosave')).catch(() => null);
+            parts.push(`autosave:${(a && a.savedAt) || 0}`);
+          }
+        }
+      }
+      parts.push(NS.codec.fingerprint(JSON.stringify([src.ls.values, src.ls.cards])));
+      return NS.codec.fingerprint(parts.join('|'));
+    } finally {
+      src.close();
+    }
+  }
+
   /** A full encoded copy of every legacy item (used by backups). Read-only. */
   async function snapshot(env = {}) {
     const src = await open(env);
@@ -244,6 +290,6 @@
     };
   }
 
-  NS.legacyWeb = { LEGACY_DBS, LS_KEYS, LS_USER_DATA, open, openExisting, readStore, inventory, snapshot, fromSnapshot, readLocalStorage };
+  NS.legacyWeb = { LEGACY_DBS, LS_KEYS, LS_USER_DATA, open, openExisting, readStore, inventory, signature, snapshot, fromSnapshot, readLocalStorage };
   if (typeof module !== 'undefined' && module.exports) module.exports = NS.legacyWeb;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

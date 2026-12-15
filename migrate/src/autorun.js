@@ -20,16 +20,33 @@
   const DEFAULT_TARGET = 'spellforge-next';
   let running = null;
 
-  async function start({ targetName = DEFAULT_TARGET, converter = root.SpellforgeEngine && root.SpellforgeEngine.converter, onProgress } = {}) {
+  const FULL_RUN_EVERY = 24 * 3600e3;
+
+  /**
+   * options.force: read everything even if nothing seems to have changed.
+   * Skips the full read (status 'skipped') when the old storage's fingerprint matches the last
+   * successful run's and that run was less than a day ago and used the same converter.
+   */
+  async function start({ targetName = DEFAULT_TARGET, converter = root.SpellforgeEngine && root.SpellforgeEngine.converter, onProgress, force = false } = {}) {
     if (running) return running;
     running = (async () => {
       const kept = await NS.backup.keepStorage().catch(() => false);
       let source = null;
       let target = null;
       try {
-        source = await NS.legacyWeb.open();
         target = await NS.migrate.idbTarget({}, targetName);
+        const sig = await NS.legacyWeb.signature().catch(() => null);
+        const conv = converter ? `${converter.id}@${converter.version}` : 'none';
+        const quick = await target.get('meta', 'quick').catch(() => null);
+        if (!force && sig && quick && quick.sig === sig && quick.converter === conv && Date.now() - quick.at < FULL_RUN_EVERY) {
+          const report = { status: 'skipped', reason: 'nothing changed in the main app since the last copy', lastFullRunAt: quick.at, storageKept: kept };
+          dispatch('spellforge:migrated', report);
+          return report;
+        }
+        source = await NS.legacyWeb.open();
         const report = await NS.migrate.run({ source, target, converter, onProgress, label: 'start' });
+        // The fingerprint was taken before reading, so a change made during the run is picked up next time.
+        if (report.status === 'done' && sig) await target.put('meta', { key: 'quick', sig, converter: conv, at: Date.now() });
         report.storageKept = kept;
         dispatch('spellforge:migrated', report);
         return report;

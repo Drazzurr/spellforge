@@ -60,7 +60,10 @@ SpellforgeMigrate.panel(document.querySelector('#settings-backup'));
 ```
 
 `start()` asks the browser to keep the site's storage, copies, verifies, and fires
-`spellforge:migrated` with the report. Until a run has finished, `migrate.libraryView()`
+`spellforge:migrated` with the report. On later launches it first takes a cheap
+fingerprint of the old storage (card names, version keys, counts, settings) and skips the
+full read when nothing changed since the last copy; it still reads everything at least
+once a day, and `start({ force: true })` always does. Until a run has finished, `migrate.libraryView()`
 serves cards straight from the old storage.
 
 ### What the engine provides
@@ -111,7 +114,7 @@ When Jacob says the test version is ready:
 
 ```
 cd migrate && npm install --no-package-lock
-npm test              # 31 tests, live storage code, both layouts, desktop library
+npm test              # live storage code, both layouts, desktop library
 npm run test:browser  # real browser, live web app's own files (needs LIVE_DIR)
 ```
 
