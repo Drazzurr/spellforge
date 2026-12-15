@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spellforge Test</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #141419; color: #e8e6f0; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0; }
+  p { margin: 0; color: #b9b5c9; max-width: 560px; }
+  .bar { width: 320px; height: 6px; border-radius: 3px; background: #2a2933; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: #8f7cf6; transition: width .2s; }
+  button { font: inherit; padding: 8px 18px; border-radius: 8px; border: 0; background: #8f7cf6; color: #fff; cursor: pointer; }
+  pre { max-width: 640px; max-height: 160px; overflow: auto; text-align: left; font-size: 12px; color: #c9a; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Bringing over your Spellforge things…</h1>
+  <p id="text">Copying your frame styles, fonts, templates, decks and settings from Spellforge. Your original Spellforge isn't changed.</p>
+  <div class="bar"><i id="bar"></i></div>
+  <pre id="details" hidden></pre>
+  <button id="go" hidden>Continue</button>
+</main>
+<script>
+(async () => {
+  const next = new URLSearchParams(location.search).get('next') || '/creator/';
+  const $ = (id) => document.getElementById(id);
+  const post = async (name, body) => {
+    const res = await fetch('/__host/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+    const text = await res.text();
+    if (!res.ok) throw new Error(text || 'error ' + res.status);
+    return JSON.parse(text);
+  };
+  const req = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+  const done = (tx) => new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error || new Error('aborted')); });
+
+  const problems = [];
+  const counts = { settings: 0, records: 0 };
+  let data;
+  try {
+    data = await post('migration-browser-data');
+  } catch (err) {
+    problems.push('Reading the old app\'s data: ' + err.message);
+    data = { localStorage: {}, indexedDB: [], errors: [] };
+  }
+  problems.push(...(data.errors || []));
+
+  // Settings, decks, sets, favourites (never replacing anything this app already has).
+  for (const [k, v] of Object.entries(data.localStorage || {})) {
+    try {
+      if (localStorage.getItem(k) == null) { localStorage.setItem(k, v); counts.settings++; }
+    } catch (err) { problems.push(`Setting ${k}: ${err.message}`); }
+  }
+
+  // My frames, My fonts, templates and the other databases.
+  const dbs = data.indexedDB || [];
+  const total = dbs.reduce((n, d) => n + d.stores.reduce((m, s) => m + s.records.length, 0), 0) || 1;
+  let seen = 0;
+  for (const d of dbs) {
+    try {
+      const db = await new Promise((resolve, reject) => {
+        const r = indexedDB.open(d.name, Math.max(1, d.version));
+        r.onupgradeneeded = () => {
+          for (const s of d.stores) {
+            if (!r.result.objectStoreNames.contains(s.name)) r.result.createObjectStore(s.name, { keyPath: s.keyPath ?? undefined, autoIncrement: !!s.autoIncrement });
+          }
+        };
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+        r.onblocked = () => reject(new Error('the database is in use'));
+      });
+      for (const s of d.stores) {
+        for (const f of s.failed || []) problems.push(`${d.name}/${s.name} ${f}`);
+        if (!db.objectStoreNames.contains(s.name)) { problems.push(`${d.name}/${s.name}: store missing`); continue; }
+        if (s.keyPath == null) { problems.push(`${d.name}/${s.name}: records without a key path were skipped`); continue; }
+        // One record per transaction keeps memory low for big frame images.
+        for (const rec of s.records) {
+          const tx = db.transaction(s.name, 'readwrite');
+          const store = tx.objectStore(s.name);
+          const key = store.keyPath && typeof store.keyPath === 'string' ? rec[store.keyPath] : undefined;
+          const exists = key !== undefined && (await req(store.getKey(key))) !== undefined;
+          if (!exists) { store.put(rec); counts.records++; }
+          await done(tx);
+          seen++;
+          $('bar').style.width = Math.round((seen / total) * 100) + '%';
+        }
+        // Check: every old record is now here.
+        const tx = db.transaction(s.name, 'readonly');
+        const have = new Set((await req(tx.objectStore(s.name).getAllKeys())).map(String));
+        const missing = s.records.filter((r) => !have.has(String(r[s.keyPath])));
+        if (missing.length) problems.push(`${d.name}/${s.name}: ${missing.length} record(s) didn't copy`);
+      }
+      db.close();
+    } catch (err) {
+      problems.push(`${d.name}: ${err.message}`);
+    }
+  }
+  $('bar').style.width = '100%';
+
+  await post('migration-done', { ok: problems.length === 0, settings: counts.settings, records: counts.records, problems }).catch(() => {});
+  if (!problems.length) {
+    location.replace(next);
+    return;
+  }
+  $('title').textContent = 'Some things weren\'t brought over';
+  $('text').textContent = 'Your original Spellforge isn\'t changed. Spellforge Test will try again the next time it starts. The details are also in Help > Open Log Folder.';
+  $('details').textContent = problems.join('\n');
+  $('details').hidden = false;
+  $('go').hidden = false;
+  $('go').onclick = () => location.replace(next);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,523 @@
+//! Spellforge desktop shell, Tauri (Rust) edition. Replaces the Electron main process
+//! (src/main/main.js): it serves Card Conjurer and Spellforge's own scripts over a private
+//! cc:// protocol, keeps the card library on disk, and answers the page's host calls.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod ccmanager;
+mod idb;
+mod ldb;
+mod library;
+mod migrate;
+mod protocol;
+mod tts;
+
+use library::{write_atomic, Library};
+use serde_json::{json, Map, Value};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+pub const MAIN: &str = "main";
+const HOST_JS: &str = include_str!("host.js");
+
+/// The page origin for the cc:// protocol (WebView2 serves custom protocols as http://<name>.localhost).
+pub fn origin() -> &'static str {
+    if cfg!(windows) {
+        "http://cc.localhost"
+    } else {
+        "cc://localhost"
+    }
+}
+pub fn editor_url() -> String {
+    format!("{}/creator/", origin())
+}
+pub fn setup_url() -> String {
+    format!("{}/__setup/setup.html", origin())
+}
+
+pub struct Paths {
+    /// This test app's settings, auto-save, logs, extras: %APPDATA%\Spellforge Test
+    pub user_data: PathBuf,
+    /// The Electron app's folder (%APPDATA%\Spellforge): only ever read.
+    pub old_user_data: PathBuf,
+    pub documents: PathBuf,
+    pub pictures: PathBuf,
+}
+
+pub struct AppState {
+    pub paths: Paths,
+    pub library: Mutex<Library>,
+    pub library_dir: PathBuf,
+    pub old_library_dir: PathBuf,
+    pub startup_recovery: Mutex<Option<Value>>,
+    pub previous_clean_exit: Option<String>,
+    pub zoom: Mutex<f64>,
+    pub closing: AtomicBool,
+    pub menu: Menu<tauri::Wry>,
+}
+
+// ------------------------------------------------------------------ config.json
+fn config_path(p: &Paths) -> PathBuf {
+    p.user_data.join("config.json")
+}
+pub fn read_json(path: &Path) -> Map<String, Value> {
+    std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default()
+}
+pub fn read_config(p: &Paths) -> Map<String, Value> {
+    read_json(&config_path(p))
+}
+pub fn write_config(p: &Paths, patch: Value) {
+    let mut cfg = read_config(p);
+    if let Some(obj) = patch.as_object() {
+        for (k, v) in obj {
+            cfg.insert(k.clone(), v.clone());
+        }
+    }
+    let _ = write_atomic(&config_path(p), serde_json::to_string_pretty(&Value::Object(cfg)).unwrap().as_bytes());
+}
+
+/// Card Conjurer folder: SPELLFORGE_CC_DIR, this app's setting, the old app's setting or
+/// download (reused read-only, so the 4.5 GB download isn't needed again), then our own.
+pub fn cc_dir(p: &Paths) -> Option<PathBuf> {
+    let str_of = |m: &Map<String, Value>| m.get("ccDir").and_then(|v| v.as_str()).map(PathBuf::from);
+    let candidates = [
+        std::env::var("SPELLFORGE_CC_DIR").ok().map(PathBuf::from),
+        str_of(&read_config(p)),
+        str_of(&read_json(&p.old_user_data.join("config.json"))),
+        Some(p.user_data.join("cardconjurer")),
+        Some(p.old_user_data.join("cardconjurer")),
+    ];
+    candidates.into_iter().flatten().find(|d| ccmanager::is_card_conjurer_dir(d))
+}
+
+pub fn exports_dir(p: &Paths) -> PathBuf {
+    let d = p.pictures.join("Spellforge Test");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+pub fn safe_name(s: &str) -> String {
+    let n = tts::safe_name(s, 100);
+    if n.is_empty() {
+        "card".into()
+    } else {
+        n
+    }
+}
+
+pub fn log(p: &Paths, msg: &str) {
+    let file = p.user_data.join("logs").join("main.log");
+    let _ = std::fs::create_dir_all(file.parent().unwrap());
+    if std::fs::metadata(&file).map(|m| m.len() > 1_000_000).unwrap_or(false) {
+        let _ = std::fs::rename(&file, file.with_extension("log.old"));
+    }
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
+        let _ = writeln!(f, "{} {}", library::now_iso(), msg);
+    }
+}
+
+pub fn autosave_file(p: &Paths) -> PathBuf {
+    p.user_data.join("autosave").join("current.json")
+}
+
+pub fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window(MAIN)
+}
+
+/// Runs a snippet in the main window's page (menu commands, progress).
+pub fn eval(app: &AppHandle, js: &str) {
+    if let Some(w) = main_window(app) {
+        let _ = w.eval(js);
+    }
+}
+pub fn send_command(app: &AppHandle, name: &str) {
+    eval(app, &format!("window.__sfHostCommand && window.__sfHostCommand({})", json!(name)));
+}
+pub fn go_to(app: &AppHandle, url: &str) {
+    eval(app, &format!("location.replace({})", json!(url)));
+}
+
+/// Shows a message; returns true when the first button was chosen.
+pub fn message(app: &AppHandle, kind: MessageDialogKind, msg: &str, detail: &str, buttons: Option<(&str, &str)>) -> bool {
+    let text = if detail.is_empty() { msg.to_string() } else { format!("{msg}\n\n{detail}") };
+    let mut b = app.dialog().message(text).title("Spellforge").kind(kind);
+    if let Some(w) = main_window(app) {
+        b = b.parent(&w);
+    }
+    if let Some((ok, cancel)) = buttons {
+        b = b.buttons(MessageDialogButtons::OkCancelCustom(ok.into(), cancel.into()));
+    }
+    b.blocking_show()
+}
+
+// ------------------------------------------------------------------ menu
+fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let item = |id: &str, label: &str| MenuItemBuilder::with_id(id, label).build(app);
+    let file = SubmenuBuilder::new(app, "File")
+        .item(&item("cmd:new-from-preset", "New Card from Type…\tCtrl+N")?)
+        .separator()
+        .item(&item("cmd:save", "Save to Library\tCtrl+S")?)
+        .item(&item("cmd:save-file-as", "Save Card File…\tCtrl+Shift+S")?)
+        .item(&item("cmd:open-file", "Open Card File…\tCtrl+O")?)
+        .separator()
+        .item(&item("cmd:export-png", "Export PNG…\tCtrl+E")?)
+        .item(&item("cmd:export-jpeg", "Export JPEG…\tCtrl+Shift+E")?)
+        .item(&item("cmd:tts-deck", "Tabletop Simulator Deck…\tCtrl+T")?)
+        .item(&item("cmd:print-sheets", "Print Sheets (PDF)…\tCtrl+P")?)
+        .item(&item("cmd:import-deck", "Import Deck List…\tCtrl+D")?)
+        .item(&item("library", "Library…\tCtrl+L")?)
+        .separator()
+        .item(&item("open-library-folder", "Open Library Folder")?)
+        .item(&item("open-exports-folder", "Open Exports Folder")?)
+        .item(&item("import-old-cards", "Copy New Cards from the Old Spellforge")?)
+        .separator()
+        .item(&item("quit", "Quit")?)
+        .build()?;
+    let edit = SubmenuBuilder::new(app, "Edit")
+        .item(&item("cmd:undo", "Undo Card Change\tCtrl+Z")?)
+        .item(&item("cmd:redo", "Redo Card Change\tCtrl+Y")?)
+        .separator()
+        .item(&PredefinedMenuItem::cut(app, None)?)
+        .item(&PredefinedMenuItem::copy(app, None)?)
+        .item(&PredefinedMenuItem::paste(app, None)?)
+        .item(&PredefinedMenuItem::select_all(app, None)?)
+        .build()?;
+    let cc = SubmenuBuilder::new(app, "Card Conjurer")
+        .item(&item("cc-open-folder", "Open Card Conjurer Folder")?)
+        .item(&item("cc-check-updates", "Check for Frame Updates…")?)
+        .item(&item("cc-choose-folder", "Use a Different Folder…")?)
+        .build()?;
+    let view = SubmenuBuilder::new(app, "View")
+        .item(&item("reload", "Reload")?)
+        .item(&item("devtools", "Toggle Developer Tools")?)
+        .separator()
+        .item(&item("zoom-reset", "Actual Size")?)
+        .item(&item("zoom-in", "Zoom In")?)
+        .item(&item("zoom-out", "Zoom Out")?)
+        .item(&item("fullscreen", "Toggle Full Screen")?)
+        .build()?;
+    let version = app.package_info().version.to_string();
+    let help = SubmenuBuilder::new(app, "Help")
+        .item(&item("help", "Help and Tutorials\tF1")?)
+        .separator()
+        .item(&item("updates", "Check for Spellforge Updates…")?)
+        .item(&item("open-logs", "Open Log Folder")?)
+        .item(&MenuItemBuilder::new(format!("Version {version} (Tauri test build)")).enabled(false).build(app)?)
+        .build()?;
+    MenuBuilder::new(app).items(&[&file, &edit, &cc, &view, &help]).build()
+}
+
+fn on_menu(app: &AppHandle, id: &str) {
+    let state = app.state::<AppState>();
+    let p = &state.paths;
+    if let Some(cmd) = id.strip_prefix("cmd:") {
+        return send_command(app, cmd);
+    }
+    match id {
+        "library" => eval(app, "window.spellforgeUI && spellforgeUI.openLibrary()"),
+        "help" => eval(app, "window.SpellforgeHelp && SpellforgeHelp.openGuide()"),
+        "open-library-folder" => {
+            let _ = tauri_plugin_opener::open_path(&state.library_dir, None::<&str>);
+        }
+        "open-exports-folder" => {
+            let _ = tauri_plugin_opener::open_path(exports_dir(p), None::<&str>);
+        }
+        "open-logs" => {
+            let d = p.user_data.join("logs");
+            let _ = std::fs::create_dir_all(&d);
+            let _ = tauri_plugin_opener::open_path(d, None::<&str>);
+        }
+        "cc-open-folder" => {
+            if let Some(d) = cc_dir(p) {
+                let _ = tauri_plugin_opener::open_path(d, None::<&str>);
+            }
+        }
+        "quit" => request_close(app),
+        "reload" => eval(app, "window.__sfBeforeLeave ? __sfBeforeLeave('reload-ready') : location.reload()"),
+        "devtools" => {
+            if let Some(w) = main_window(app) {
+                if w.is_devtools_open() {
+                    w.close_devtools()
+                } else {
+                    w.open_devtools()
+                }
+            }
+        }
+        "zoom-reset" | "zoom-in" | "zoom-out" => {
+            let mut z = state.zoom.lock().unwrap();
+            *z = match id {
+                "zoom-in" => (*z * 1.1).min(3.0),
+                "zoom-out" => (*z / 1.1).max(0.3),
+                _ => 1.0,
+            };
+            if let Some(w) = main_window(app) {
+                let _ = w.set_zoom(*z);
+            }
+        }
+        "fullscreen" => {
+            if let Some(w) = main_window(app) {
+                let _ = w.set_fullscreen(!w.is_fullscreen().unwrap_or(false));
+            }
+        }
+        _ => {
+            // The rest show dialogs: run them off the UI thread.
+            let app = app.clone();
+            let id = id.to_string();
+            std::thread::spawn(move || match id.as_str() {
+                "import-old-cards" => import_old_cards(&app),
+                "cc-check-updates" => check_cc_updates(&app),
+                "cc-choose-folder" => {
+                    if choose_folder(&app) {
+                        go_to(&app, &editor_url());
+                    }
+                }
+                "updates" => {
+                    let open = message(
+                        &app,
+                        MessageDialogKind::Info,
+                        "This test build doesn't update itself yet.",
+                        "New builds are on GitHub. Open the downloads page?",
+                        Some(("Open downloads", "Close")),
+                    );
+                    if open {
+                        let _ = tauri_plugin_opener::open_url("https://github.com/Drazzurr/spellforge/releases", None::<&str>);
+                    }
+                }
+                _ => {}
+            });
+        }
+    }
+}
+
+fn import_old_cards(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let added = {
+        let mut lib = state.library.lock().unwrap();
+        migrate::import_new_cards(&state.old_library_dir, &mut lib)
+    };
+    match added {
+        Ok(0) => {
+            message(app, MessageDialogKind::Info, "No new cards in the old Spellforge.", "Every card in its library is already here. Cards with the same name are never replaced.", None);
+        }
+        Ok(n) => {
+            message(app, MessageDialogKind::Info, &format!("Copied {n} new card{} from the old Spellforge.", if n == 1 { "" } else { "s" }), "The old app's library was only read, not changed.", None);
+        }
+        Err(e) => {
+            message(app, MessageDialogKind::Error, "Couldn't copy the cards.", &e.to_string(), None);
+        }
+    }
+}
+
+pub fn choose_folder(app: &AppHandle) -> bool {
+    let mut b = app.dialog().file().set_title("Choose your Card Conjurer folder");
+    if let Some(w) = main_window(app) {
+        b = b.set_parent(&w);
+    }
+    let Some(dir) = b.blocking_pick_folder().and_then(|f| f.into_path().ok()) else { return false };
+    if !ccmanager::is_card_conjurer_dir(&dir) {
+        message(app, MessageDialogKind::Error, "That folder does not look like Card Conjurer.", "It should contain creator/index.html and js/creator-*.js.", None);
+        return false;
+    }
+    write_config(&app.state::<AppState>().paths, json!({ "ccDir": dir }));
+    true
+}
+
+pub fn run_download(app: &AppHandle, git_ref: &str) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let dest = state.paths.user_data.join("cardconjurer");
+    let handle = app.clone();
+    let result = tauri::async_runtime::block_on(ccmanager::download(&dest, git_ref, move |phase, done, total| {
+        let p = json!({ "phase": phase, "done": done, "total": total });
+        eval(&handle, &format!("window.__sfSetupProgress && window.__sfSetupProgress({p})"));
+        if let Some(w) = main_window(&handle) {
+            let pct = if total > 0 { Some(done * 100 / total) } else { None };
+            let _ = w.set_progress_bar(tauri::window::ProgressBarState { status: Some(tauri::window::ProgressBarStatus::Normal), progress: pct });
+        }
+    }));
+    if let Some(w) = main_window(app) {
+        let _ = w.set_progress_bar(tauri::window::ProgressBarState { status: Some(tauri::window::ProgressBarStatus::None), progress: None });
+    }
+    let dest = result?;
+    write_config(&state.paths, json!({ "ccDir": dest }));
+    Ok(())
+}
+
+fn check_cc_updates(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let current = cc_dir(&state.paths).and_then(|d| ccmanager::read_source_info(&d));
+    let latest = match tauri::async_runtime::block_on(ccmanager::latest_upstream_ref()) {
+        Ok(l) => l,
+        Err(e) => {
+            message(app, MessageDialogKind::Warning, "Could not reach GitHub.", &e, None);
+            return;
+        }
+    };
+    let Some(current) = current else {
+        message(app, MessageDialogKind::Info, "Your Card Conjurer folder was not downloaded by Spellforge.", "Update it yourself (for example with git pull), or use Card Conjurer > Use a Different Folder.", None);
+        return;
+    };
+    if current["ref"].as_str() == Some(latest.sha.as_str()) {
+        message(app, MessageDialogKind::Info, "Card Conjurer is up to date.", "", None);
+        return;
+    }
+    let go = message(
+        app,
+        MessageDialogKind::Info,
+        "A newer Card Conjurer is available.",
+        &format!("Latest: {} ({}).\nThe download is about 4.5 GB. Your cards are stored separately and are not affected.", latest.message, latest.date),
+        Some(("Download update", "Cancel")),
+    );
+    if !go {
+        return;
+    }
+    match run_download(app, &latest.sha) {
+        Ok(()) => go_to(app, &editor_url()),
+        Err(e) => {
+            message(app, MessageDialogKind::Error, "The download didn't finish.", &e, None);
+        }
+    }
+}
+
+/// Closing: let the page save the latest card first (it saves on pagehide), then close.
+fn request_close(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.closing.load(Ordering::SeqCst) {
+        return;
+    }
+    eval(app, "window.__sfBeforeLeave ? __sfBeforeLeave('close-ready') : fetch('/__host/close-ready', { method: 'POST' })");
+    // If the page doesn't answer (stuck drawing a huge card), close anyway after a while.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(8));
+        close_now(&app);
+    });
+}
+
+pub fn close_now(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.closing.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    write_config(&state.paths, json!({ "lastCleanExit": library::now_iso() }));
+    app.exit(0);
+}
+
+/// Debug builds only: SPELLFORGE_TEST_SCRIPT=<file> runs a test script in every page; it reports
+/// with POST /__host/test-report (see protocol.rs). Release builds never read it.
+fn test_script() -> String {
+    if cfg!(debug_assertions) {
+        if let Ok(f) = std::env::var("SPELLFORGE_TEST_SCRIPT") {
+            return std::fs::read_to_string(f).unwrap_or_default();
+        }
+    }
+    String::new()
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = main_window(app) {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .register_asynchronous_uri_scheme_protocol("cc", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            std::thread::spawn(move || {
+                let res = protocol::handle(&app, request);
+                responder.respond(res);
+            });
+        })
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let path = app.path();
+            let roaming = path.config_dir()?; // %APPDATA% on Windows
+            let documents = path.document_dir().unwrap_or_else(|_| path.home_dir().unwrap_or_default().join("Documents"));
+            let pictures = path.picture_dir().unwrap_or_else(|_| documents.clone());
+            let paths = Paths { user_data: roaming.join("Spellforge Test"), old_user_data: roaming.join("Spellforge"), documents, pictures };
+            std::fs::create_dir_all(&paths.user_data)?;
+
+            let old_cfg = read_json(&paths.old_user_data.join("config.json"));
+            let old_library_dir = old_cfg.get("libraryDir").and_then(|v| v.as_str()).map(PathBuf::from).unwrap_or_else(|| paths.documents.join("Spellforge").join("Library"));
+            let library_dir = read_config(&paths).get("libraryDir").and_then(|v| v.as_str()).map(PathBuf::from).unwrap_or_else(|| paths.documents.join("Spellforge Test").join("Library"));
+
+            // First run: copy the old app's cards and auto-saved card (the old folders are only read).
+            let report = migrate::copy_library_once(&old_library_dir, &library_dir, &paths.user_data.join("imported-from-electron.json"));
+            if let Some(r) = &report {
+                log(&paths, &format!("library import: {r}"));
+                if r["found"] == true && r["ok"] != true {
+                    let detail = format!("Spellforge couldn't copy every card from {}. Nothing was changed there, and it will try again next time. Details are in Help > Open Log Folder.", old_library_dir.display());
+                    let h = handle.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_secs(2));
+                        message(&h, MessageDialogKind::Warning, "Some cards weren't copied from the old Spellforge.", &detail, None);
+                    });
+                }
+            }
+            let new_autosave = autosave_file(&paths);
+            let old_autosave = paths.old_user_data.join("autosave").join("current.json");
+            if !new_autosave.exists() && old_autosave.exists() {
+                let _ = std::fs::create_dir_all(new_autosave.parent().unwrap());
+                let _ = std::fs::copy(&old_autosave, &new_autosave);
+            }
+            if !config_path(&paths).exists() {
+                if let Some(d) = old_cfg.get("lastExportDir") {
+                    write_config(&paths, json!({ "lastExportDir": d }));
+                }
+            }
+
+            let library = Library::open(&library_dir)?;
+            let previous_clean_exit = read_config(&paths).get("lastCleanExit").and_then(|v| v.as_str()).map(String::from);
+            let startup_recovery = std::fs::read_to_string(autosave_file(&paths)).ok().and_then(|t| serde_json::from_str(&t).ok());
+            write_config(&paths, json!({ "lastCleanExit": null }));
+            let mut start_url = if cc_dir(&paths).is_some() { editor_url() } else { setup_url() };
+            // First run: bring over the old app's frames, fonts, templates, decks and settings.
+            let old_browser_data = paths.old_user_data.join("Local Storage").exists() || paths.old_user_data.join("IndexedDB").exists();
+            if old_browser_data && read_config(&paths).get("importedBrowserData").is_none() {
+                start_url = format!("{}/__spellforge/import.html?next={}", origin(), percent_encoding::utf8_percent_encode(&start_url, percent_encoding::NON_ALPHANUMERIC));
+            }
+            let menu = build_menu(&handle)?;
+            app.on_menu_event(|app, e| on_menu(app, e.id().as_ref()));
+            app.manage(AppState {
+                paths,
+                library: Mutex::new(library),
+                library_dir,
+                old_library_dir,
+                startup_recovery: Mutex::new(startup_recovery),
+                previous_clean_exit,
+                zoom: Mutex::new(1.0),
+                closing: AtomicBool::new(false),
+                menu,
+            });
+
+            let window = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(start_url.parse().unwrap()))
+                .title("Spellforge Test")
+                .inner_size(1500.0, 950.0)
+                .min_inner_size(900.0, 600.0)
+                .theme(Some(tauri::Theme::Dark))
+                .background_color(tauri::window::Color(0x14, 0x14, 0x19, 0xff))
+                .initialization_script(HOST_JS)
+                .initialization_script(&test_script())
+                .disable_drag_drop_handler() // let Card Conjurer's own image drop work
+                .build()?;
+            let h = handle.clone();
+            window.on_window_event(move |e| {
+                if let WindowEvent::CloseRequested { api, .. } = e {
+                    if !h.state::<AppState>().closing.load(Ordering::SeqCst) {
+                        api.prevent_close();
+                        request_close(&h);
+                    }
+                }
+            });
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running Spellforge");
+}

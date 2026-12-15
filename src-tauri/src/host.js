@@ -1,0 +1,185 @@
+/*
+ * Spellforge host for the Tauri (Rust) desktop app. Runs in every page the app opens, before
+ * any of the page's own scripts, and gives Card Conjurer's page the same window.spellforgeHost
+ * API the Electron app's preload script did (src/preload/preload.js).
+ *
+ * Every call goes to the Rust side over the app's own cc:// protocol (/__host/<name>):
+ * storage calls that Card Conjurer makes synchronously use a synchronous request, the rest
+ * use fetch(). Menu commands and progress come back through window.__sfHost* functions.
+ */
+(() => {
+  if (window.spellforgeHost) return;
+  const local = location.hostname === 'cc.localhost' || location.protocol === 'cc:';
+  if (!local) return;
+
+  const url = (name) => `/__host/${name}`;
+  function syncCall(name, body) {
+    const x = new XMLHttpRequest();
+    x.open('POST', url(name), false);
+    x.setRequestHeader('content-type', 'application/json');
+    x.send(JSON.stringify(body ?? {}));
+    if (x.status !== 200) throw new Error(x.responseText || `Spellforge host error ${x.status}`);
+    return JSON.parse(x.responseText);
+  }
+  async function call(name, body, raw) {
+    const res = await fetch(url(name), {
+      method: 'POST',
+      headers: raw ? { 'content-type': 'application/octet-stream' } : { 'content-type': 'application/json' },
+      body: raw || JSON.stringify(body ?? {}),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(text || `Spellforge host error ${res.status}`);
+    return text ? JSON.parse(text) : null;
+  }
+  /** Writes that must not be lost: synchronous, or (while the page is closing) a keepalive request. */
+  function syncWrite(name, body) {
+    try {
+      return syncCall(name, body);
+    } catch (err) {
+      try {
+        fetch(url(name), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive: true });
+      } catch {}
+      return false;
+    }
+  }
+
+  const b64 = (data) =>
+    new Promise((resolve, reject) => {
+      if (data == null) return resolve(null);
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).slice(String(r.result).indexOf(',') + 1));
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(data instanceof Blob ? data : new Blob([data]));
+    });
+
+  // ------------------------------------------------------------------ menu commands, progress
+  const commandHandlers = [];
+  const progressHandlers = [];
+  window.__sfHostCommand = (name, arg) => commandHandlers.forEach((fn) => fn(name, arg));
+  window.__sfSetupProgress = (p) => progressHandlers.forEach((fn) => fn(p));
+  /** The window is closing or reloading: let the page save (it listens for pagehide) while it still can. */
+  window.__sfBeforeLeave = (then) => {
+    try {
+      window.dispatchEvent(new Event('pagehide'));
+    } catch {}
+    call(then).catch(() => {});
+  };
+
+  // The old app's menu shortcuts (its menu answered them even while hidden).
+  const shortcuts = { n: 'new-from-preset', s: 'save', o: 'open-file', e: 'export-png', t: 'tts-deck', p: 'print-sheets', d: 'import-deck' };
+  const shiftShortcuts = { s: 'save-file-as', e: 'export-jpeg' };
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'F1') {
+        e.preventDefault();
+        window.SpellforgeHelp?.openGuide?.();
+        return;
+      }
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === 'l' && !e.shiftKey) {
+        e.preventDefault();
+        window.spellforgeUI?.openLibrary?.();
+        return;
+      }
+      const cmd = e.shiftKey ? shiftShortcuts[k] : shortcuts[k];
+      if (!cmd) return;
+      e.preventDefault();
+      e.stopPropagation();
+      window.__sfHostCommand(cmd);
+    },
+    true,
+  );
+
+  // Web links open in the real browser, as they did in the old app.
+  const openOutside = (href) => {
+    if (/^https?:/i.test(String(href))) {
+      call('open-url', { url: String(href) }).catch(() => {});
+      return true;
+    }
+    return false;
+  };
+  const realOpen = window.open;
+  window.open = function (href, ...rest) {
+    if (openOutside(href)) return null;
+    return realOpen.call(window, href, ...rest);
+  };
+  document.addEventListener(
+    'click',
+    (e) => {
+      const a = e.target?.closest?.('a[href]');
+      if (!a || e.defaultPrevented) return;
+      const external = /^https?:/i.test(a.href) && new URL(a.href).hostname !== location.hostname;
+      if (external) {
+        e.preventDefault();
+        openOutside(a.href);
+      }
+    },
+    true,
+  );
+
+  // Card Conjurer loads a few files from CDNs: use the bundled or cached copies (works offline).
+  const KEYRUNE = /^https:\/\/cdn\.jsdelivr\.net\/npm\/keyrune(?:@[^/]+)?\/(svg\/[^?#]+\.svg)$/;
+  const JSZIP = /^https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/jszip\/[^/]+\/jszip(\.min)?\.js$/;
+  const offline = (u) => {
+    const s = String(u);
+    const kr = KEYRUNE.exec(s);
+    if (kr) return `/sfx/keyrune/${kr[1]}`;
+    if (JSZIP.test(s)) return '/__spellforge/vendor/jszip.min.js';
+    return u;
+  };
+  for (const proto of [HTMLImageElement.prototype, HTMLScriptElement.prototype]) {
+    const d = Object.getOwnPropertyDescriptor(proto, 'src');
+    Object.defineProperty(proto, 'src', { configurable: true, enumerable: d.enumerable, get() { return d.get.call(this); }, set(v) { d.set.call(this, offline(v)); } });
+  }
+  const realSetAttr = Element.prototype.setAttribute;
+  Element.prototype.setAttribute = function (name, value) {
+    if ((this instanceof HTMLImageElement || this instanceof HTMLScriptElement) && String(name).toLowerCase() === 'src') value = offline(value);
+    return realSetAttr.call(this, name, value);
+  };
+  const realFetch = window.fetch;
+  window.fetch = (input, init) => realFetch(typeof input === 'string' || input instanceof URL ? offline(String(input)) : input, init);
+  const realXhrOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (method, u, ...rest) {
+    return realXhrOpen.call(this, method, offline(u), ...rest);
+  };
+
+  // ------------------------------------------------------------------ the host API
+  window.spellforgeHost = {
+    // file-backed card library (sync, used by the localStorage shim in bridge-early.js)
+    libraryKeys: () => syncCall('library-keys'),
+    libraryHas: (key) => syncCall('library-has', { key }),
+    libraryGet: (key) => syncCall('library-get', { key }),
+    librarySet: (key, value) => syncWrite('library-set', { key, value }),
+    libraryRemove: (key) => syncWrite('library-remove', { key }),
+    libraryList: () => call('library-list'),
+    librarySetThumb: (key, dataUrl) => call('library-set-thumb', { key, dataUrl }),
+    // No promptSync: WebView2 has a working window.prompt().
+
+    autosave: (json) => call('autosave', { json }),
+    autosaveSync: (json) => syncWrite('autosave', { json }),
+    getRecovery: () => call('recovery'),
+    clearRecovery: () => call('autosave-clear'),
+    saveCardFile: (payload) => call('save-card', payload),
+    openCardFile: () => call('open-card'),
+    async savePng({ name, dataUrl, bytes, type }) {
+      const body = bytes ? new Uint8Array(bytes) : await (await realFetch(dataUrl)).blob();
+      return call(`save-png?name=${encodeURIComponent(name || 'card')}&type=${encodeURIComponent(type || 'image/png')}`, null, body);
+    },
+    async ttsSaveObject(p) {
+      const sheets = [];
+      for (const s of p.sheets || []) sheets.push({ b64: await b64(s.bytes), cols: s.cols, rows: s.rows });
+      return call('tts-save-object', { name: p.name, sheets, back: await b64(p.back), thumb: await b64(p.thumb), cards: p.cards });
+    },
+    showItemInFolder: (p) => call('show-item', { path: String(p) }),
+    info: () => call('info'),
+    showAppMenu: (x, y) => call('menu', { x, y }).catch(() => {}),
+
+    setupDownload: () => call('setup-download'),
+    setupChooseFolder: () => call('setup-choose-folder'),
+    onSetupProgress: (fn) => progressHandlers.push(fn),
+
+    onCommand: (fn) => commandHandlers.push(fn),
+  };
+})();

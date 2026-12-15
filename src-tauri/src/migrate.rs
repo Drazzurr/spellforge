@@ -1,0 +1,225 @@
+//! Brings the Electron app's data into this app without ever changing the Electron app's
+//! folders: everything is copied, the originals are only read.
+//!
+//!  - Card library (Documents/Spellforge/Library or the folder in the old config.json):
+//!    every card, its history, the trash and the previews are copied.
+//!  - Auto-saved card (crash recovery).
+//!  - Settings the old app kept in its browser storage (decks, sets, favourites, tips...):
+//!    read from a copy of its "Local Storage" database and handed to the page once.
+
+use crate::library::{read_index, write_atomic, Library};
+use serde_json::{json, Map, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Copies a folder tree. Leftover temp files from interrupted writes are skipped.
+pub fn copy_tree(from: &Path, to: &Path, count: &mut u64) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for e in fs::read_dir(from)? {
+        let e = e?;
+        let name = e.file_name();
+        let name_s = name.to_string_lossy();
+        if name_s.contains(".tmp-") {
+            continue;
+        }
+        let src = e.path();
+        let dst = to.join(&name);
+        if e.file_type()?.is_dir() {
+            copy_tree(&src, &dst, count)?;
+        } else {
+            fs::copy(&src, &dst)?;
+            *count += 1;
+        }
+    }
+    Ok(())
+}
+
+/// First run: copies the old library into `new_dir` (only when `new_dir` has no library yet).
+/// Returns a report that is also saved next to the app's settings.
+pub fn copy_library_once(old_dir: &Path, new_dir: &Path, report_file: &Path) -> Option<Value> {
+    if report_file.exists() || new_dir.join("library.json").exists() {
+        return None;
+    }
+    if !old_dir.join("library.json").exists() {
+        let report = json!({ "at": crate::library::now_iso(), "from": old_dir, "to": new_dir, "found": false });
+        let _ = write_atomic(report_file, serde_json::to_string_pretty(&report).unwrap().as_bytes());
+        return Some(report);
+    }
+    let staging = PathBuf::from(format!("{}.importing", new_dir.display()));
+    let _ = fs::remove_dir_all(&staging);
+    let mut files = 0;
+    let copied = copy_tree(old_dir, &staging, &mut files);
+    // Check every card in the old index made it, byte for byte.
+    let old_index = read_index(old_dir);
+    let mut missing = Vec::new();
+    let mut cards = 0;
+    if let Some(map) = old_index["cards"].as_object() {
+        for (key, e) in map {
+            cards += 1;
+            let file = e["file"].as_str().unwrap_or_default();
+            let a = fs::read(old_dir.join("cards").join(file));
+            let b = fs::read(staging.join("cards").join(file));
+            match (a, b) {
+                (Ok(a), Ok(b)) if a == b => {}
+                (Err(_), _) => {} // the old app had lost this file already: nothing to copy
+                _ => missing.push(key.clone()),
+            }
+        }
+    }
+    let ok = copied.is_ok() && missing.is_empty();
+    if ok {
+        if new_dir.exists() {
+            // A folder without library.json (an empty one we made): merge into it.
+            let mut n = 0;
+            let _ = copy_tree(&staging, new_dir, &mut n);
+            let _ = fs::remove_dir_all(&staging);
+        } else if fs::rename(&staging, new_dir).is_err() {
+            let mut n = 0;
+            let _ = copy_tree(&staging, new_dir, &mut n);
+            let _ = fs::remove_dir_all(&staging);
+        }
+    }
+    let report = json!({
+        "at": crate::library::now_iso(), "from": old_dir, "to": new_dir, "found": true, "ok": ok,
+        "cards": cards, "files": files, "missing": missing, "error": copied.err().map(|e| e.to_string()),
+    });
+    if ok {
+        let _ = write_atomic(report_file, serde_json::to_string_pretty(&report).unwrap().as_bytes());
+    }
+    Some(report)
+}
+
+/// Adds cards that are in the old library but not in this one (made in the old app later).
+/// Cards already here are never overwritten. Returns how many were added.
+pub fn import_new_cards(old_dir: &Path, lib: &mut Library) -> std::io::Result<u64> {
+    let old_index = read_index(old_dir);
+    let mut added = 0;
+    if let Some(map) = old_index["cards"].as_object() {
+        for (key, e) in map {
+            if lib.has(key) {
+                continue;
+            }
+            let file = e["file"].as_str().unwrap_or_default();
+            let Ok(text) = fs::read_to_string(old_dir.join("cards").join(file)) else { continue };
+            lib.set(key, &text)?;
+            if let Some(thumb) = e.get("thumb").and_then(|t| t.as_str()) {
+                if let Ok(bytes) = fs::read(old_dir.join("thumbs").join(thumb)) {
+                    use base64::Engine;
+                    let url = format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes));
+                    let _ = lib.set_thumb(key, &url);
+                }
+            }
+            added += 1;
+        }
+    }
+    Ok(added)
+}
+
+/// Settings keys never brought over: Sync's record of what both sides last agreed on. Without
+/// the matching databases it could read missing items as deletions, so Sync starts fresh here.
+const SKIP_KEYS: &[&str] = &["sf-sync-state"];
+
+/// Reads the old app's localStorage for its cc://app page. The files are only read, never
+/// opened as a database, so this works while the old app is running and changes nothing.
+pub fn read_old_local_storage(old_user_data: &Path) -> Result<Map<String, Value>, String> {
+    let src = old_user_data.join("Local Storage").join("leveldb");
+    if !src.exists() {
+        return Ok(Map::new());
+    }
+    let mut out = Map::new();
+    for (k, v) in crate::ldb::read_all(&src)? {
+        if let Some((key, value)) = decode_entry(&k, &v) {
+            if !SKIP_KEYS.contains(&key.as_str()) {
+                out.insert(key, Value::String(value));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Chromium keeps localStorage as "_" + origin + "\0" + key -> value, where key and value
+/// start with a format byte: 0 = UTF-16LE, 1 = Latin-1.
+pub fn decode_entry(k: &[u8], v: &[u8]) -> Option<(String, String)> {
+    let rest = k.strip_prefix(b"_")?;
+    let nul = rest.iter().position(|b| *b == 0)?;
+    let origin = String::from_utf8_lossy(&rest[..nul]);
+    if origin.trim_end_matches('/') != "cc://app" {
+        return None;
+    }
+    Some((decode_str(&rest[nul + 1..])?, decode_str(v)?))
+}
+
+fn decode_str(b: &[u8]) -> Option<String> {
+    let (fmt, body) = b.split_first()?;
+    match fmt {
+        0 => {
+            let units: Vec<u16> = body.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            Some(String::from_utf16_lossy(&units))
+        }
+        1 => Some(body.iter().map(|&c| c as char).collect()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_chromium_local_storage_rows() {
+        let mut k = b"_cc://app/\x00\x01sf-decks".to_vec();
+        let v = b"\x01[]".to_vec();
+        assert_eq!(decode_entry(&k, &v), Some(("sf-decks".into(), "[]".into())));
+        k = b"_https://other/\x00\x01sf-decks".to_vec();
+        assert_eq!(decode_entry(&k, &v), None);
+        let mut k16 = b"_cc://app\x00\x00".to_vec();
+        for u in "Ж".encode_utf16() {
+            k16.extend_from_slice(&u.to_le_bytes());
+        }
+        assert_eq!(decode_entry(&k16, &v).unwrap().0, "Ж");
+    }
+
+    #[test]
+    fn copies_library_and_never_touches_the_original() {
+        let base = std::env::temp_dir().join(format!("sf-mig-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let old = base.join("old");
+        let mut lib = Library::open(&old).unwrap();
+        lib.set("A", r#"{"frames":[],"text":{}}"#).unwrap();
+        lib.set("A", r#"{"frames":[2],"text":{}}"#).unwrap();
+        lib.set("B", r#"{"frames":[],"text":{}}"#).unwrap();
+        lib.remove("B").unwrap();
+        let before: Vec<_> = walk(&old);
+        let report = copy_library_once(&old, &base.join("new"), &base.join("report.json")).unwrap();
+        assert_eq!(report["ok"], true);
+        assert_eq!(walk(&old), before);
+        let new = Library::open(&base.join("new")).unwrap();
+        assert_eq!(new.keys(), vec!["A"]);
+        assert!(base.join("new/trash").exists() && base.join("new/history/A").exists());
+        // second run does nothing
+        assert!(copy_library_once(&old, &base.join("new"), &base.join("report.json")).is_none());
+        // cards made later in the old app come over on request, existing ones stay
+        let mut old_lib = Library::open(&old).unwrap();
+        old_lib.set("C", r#"{"frames":[],"text":{}}"#).unwrap();
+        let mut new = Library::open(&base.join("new")).unwrap();
+        assert_eq!(import_new_cards(&old, &mut new).unwrap(), 1);
+        assert_eq!(import_new_cards(&old, &mut new).unwrap(), 0);
+    }
+
+    fn walk(d: &Path) -> Vec<(String, Vec<u8>)> {
+        let mut out = Vec::new();
+        fn go(d: &Path, out: &mut Vec<(String, Vec<u8>)>) {
+            let mut es: Vec<_> = fs::read_dir(d).unwrap().filter_map(|e| e.ok()).collect();
+            es.sort_by_key(|e| e.path());
+            for e in es {
+                if e.path().is_dir() {
+                    go(&e.path(), out)
+                } else {
+                    out.push((e.path().display().to_string(), fs::read(e.path()).unwrap()))
+                }
+            }
+        }
+        go(d, &mut out);
+        out
+    }
+}
