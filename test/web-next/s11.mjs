@@ -176,8 +176,14 @@ async function seedLive({ live, cards, markerUrl, markerBody }) {
   };
   await put('spellforge-studio', 'templates', { id: 'tpl-ci-1', name: 'CI template', createdAt: Date.now(), card: card(2, 'Template card') });
   const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR42mP8z8Dwn4GBgYGJAQoAACMDAf+3cMQAAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
-  await put('spellforge-frames', 'styles', { id: 'style-ci-1', name: 'CI frame', createdAt: Date.now(), image: new Blob([png], { type: 'image/png' }) });
-  await put('spellforge-fonts', 'fonts', { id: 'font-ci-1', family: 'CI Font', name: 'CI Font', createdAt: Date.now(), data: new Uint8Array([0, 1, 0, 0, 0, 4, 0, 128]).buffer });
+  const pngUrl = `data:image/png;base64,${btoa(String.fromCharCode(...png))}`;
+  // My frames' record shape (myframes.js), plus a binary field so binary values are compared too.
+  await put('spellforge-frames', 'styles', { id: 'sci1', name: 'CI frame', createdAt: Date.now(), frame: pngUrl, pt: null, crown: null, thumb: pngUrl, ciBlob: new Blob([png], { type: 'image/png' }) });
+  // My fonts' record shape (fonts.js), with a real font file (Manrope, OFL, shipped with the live app).
+  const woff = new Uint8Array(await (await fetch(`${live}__spellforge/fonts/manrope.woff2`)).arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < woff.length; i += 0x8000) bin += String.fromCharCode(...woff.subarray(i, i + 0x8000));
+  await put('spellforge-fonts', 'fonts', { id: 'ci-font', name: 'CI Font', createdAt: Date.now(), faces: [{ weight: 400, italic: false, file: 'manrope.woff2', data: `data:font/woff2;base64,${btoa(bin)}` }] });
 
   // Settings the live app and Card Conjurer keep.
   localStorage.setItem('sf-favorites', JSON.stringify([cards[1]]));
