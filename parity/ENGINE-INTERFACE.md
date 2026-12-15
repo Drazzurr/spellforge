@@ -71,16 +71,25 @@ Exit codes: `0` every card matches, `1` some cards differ or failed to draw, `2`
 itself broke (no reference images, bad engine name). The report is in
 `parity/out/report/index.html` (also `summary.md`, `report.json`, `junit.xml`).
 
-In GitHub Actions, the engine thread's workflow can call this one:
+In GitHub Actions, the engine's workflow can call this one from any branch, including one
+that doesn't have `parity/` yet (the check is then fetched from `parity-ref`, default
+`parity/cards-on-speed`; the reference images are still drawn from the calling branch's app):
 
 ```yaml
 jobs:
   parity:
-    uses: ./.github/workflows/parity.yml
+    uses: Drazzurr/spellforge/.github/workflows/parity.yml@parity/cards-on-speed
     with:
       engine-setup: cargo build --release -p spellforge-engine
       engine-command: target/release/render-jobs {jobs} {out}
 ```
+
+Once `parity/` is on the calling branch, `uses: ./.github/workflows/parity.yml` works too.
+The first run on a new branch draws the reference images (about 8 minutes) and keeps them in
+that branch's Actions cache; later runs reuse them until the app or the samples change. The
+self-test and mutation test don't run when an engine calls the check. This was tried from a
+branch cut from `rework/test` with a stand-in engine that hands back the references:
+171/171 cards matched.
 
 ## When a card counts as matching
 
