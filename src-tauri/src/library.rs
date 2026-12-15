@@ -22,8 +22,24 @@ impl Library {
     pub fn open(dir: &Path) -> std::io::Result<Library> {
         fs::create_dir_all(dir.join("cards"))?;
         fs::create_dir_all(dir.join("history"))?;
+        let file = dir.join(INDEX);
+        if file.exists() && !index_readable(dir) {
+            // A damaged index would orphan every card on the next save: keep a copy of it and
+            // rebuild the index from the card files.
+            let stamp = now_iso().replace([':', '.'], "-");
+            fs::copy(&file, dir.join(format!("{INDEX}.damaged-{stamp}")))?;
+            let index = rebuild_index(dir, &fs::read(&file).unwrap_or_default());
+            let lib = Library { dir: dir.to_path_buf(), index };
+            lib.write_index()?;
+            return Ok(lib);
+        }
         let index = read_index(dir);
         Ok(Library { dir: dir.to_path_buf(), index })
+    }
+
+    /// A library that is not on disk yet (its folder is still being copied in).
+    pub fn empty(dir: &Path) -> Library {
+        Library { dir: dir.to_path_buf(), index: json!({ "version": 1, "cards": {} }) }
     }
 
     fn cards(&self) -> &Map<String, Value> {
@@ -32,8 +48,9 @@ impl Library {
     fn cards_mut(&mut self) -> &mut Map<String, Value> {
         self.index["cards"].as_object_mut().expect("cards is an object")
     }
+    /// The card's file name, only when it is a plain file name inside cards/.
     fn entry_file(&self, key: &str) -> Option<String> {
-        self.cards().get(key)?.get("file")?.as_str().map(|s| s.to_string())
+        self.cards().get(key)?.get("file")?.as_str().filter(|f| plain_file_name(f)).map(|s| s.to_string())
     }
 
     fn write_index(&self) -> std::io::Result<()> {
@@ -58,6 +75,13 @@ impl Library {
     /// Saves a card. The previous version is kept in history/.
     pub fn set(&mut self, key: &str, json_text: &str) -> std::io::Result<()> {
         let now = now_iso();
+        if !self.has(key) || self.entry_file(key).is_none() {
+            // New card, or an index entry without a usable file name: give it a fresh file.
+            let created = self.cards().get(key).and_then(|e| e.get("createdAt").cloned()).unwrap_or_else(|| Value::String(now.clone()));
+            self.cards_mut().remove(key);
+            let file = unique_file_name(&self.dir.join("cards"), key);
+            self.cards_mut().insert(key.to_string(), json!({ "file": file, "createdAt": created }));
+        }
         let file = match self.entry_file(key) {
             Some(file) => {
                 let current = self.dir.join("cards").join(&file);
@@ -94,15 +118,15 @@ impl Library {
     /// Deleted cards go to trash/ rather than vanishing.
     pub fn remove(&mut self, key: &str) -> std::io::Result<()> {
         let Some(entry) = self.cards().get(key).cloned() else { return Ok(()) };
-        let file = entry["file"].as_str().unwrap_or_default().to_string();
+        let file = self.entry_file(key);
         let trash = self.dir.join("trash");
         fs::create_dir_all(&trash)?;
-        let src = self.dir.join("cards").join(&file);
-        if src.exists() {
+        if let Some(file) = file.filter(|f| self.dir.join("cards").join(f).is_file()) {
+            let src = self.dir.join("cards").join(&file);
             let ms = chrono::Utc::now().timestamp_millis();
             fs::rename(&src, trash.join(format!("{ms}-{file}")))?;
         }
-        if let Some(thumb) = entry.get("thumb").and_then(|t| t.as_str()) {
+        if let Some(thumb) = entry.get("thumb").and_then(|t| t.as_str()).filter(|t| plain_file_name(t)) {
             let _ = fs::remove_file(self.dir.join("thumbs").join(thumb));
         }
         self.cards_mut().remove(key);
@@ -119,6 +143,7 @@ impl Library {
                 let thumb = e
                     .get("thumb")
                     .and_then(|t| t.as_str())
+                    .filter(|t| plain_file_name(t))
                     .and_then(|t| fs::read(self.dir.join("thumbs").join(t)).ok())
                     .map(|b| format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(b)));
                 let created = e.get("createdAt").cloned().unwrap_or(Value::Null);
@@ -146,9 +171,73 @@ impl Library {
 
     /// Path of a card's preview picture, if it has one.
     pub fn thumb_path(&self, key: &str) -> Option<PathBuf> {
-        let t = self.cards().get(key)?.get("thumb")?.as_str()?;
+        let t = self.cards().get(key)?.get("thumb")?.as_str().filter(|t| plain_file_name(t))?;
         Some(self.dir.join("thumbs").join(t))
     }
+}
+
+/// A bare file name: not empty, no folders, no drive, not "." or "..".
+pub fn plain_file_name(f: &str) -> bool {
+    !f.is_empty() && f != "." && f != ".." && !f.contains(['/', '\\', ':', '\0'])
+}
+
+fn index_readable(dir: &Path) -> bool {
+    fs::read_to_string(dir.join(INDEX))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .map(|v| v.get("cards").map(|c| c.is_object()).unwrap_or(false))
+        .unwrap_or(false)
+}
+
+/// Builds an index from the files in cards/. Names come from what can still be read of the
+/// damaged index, else from the card's title, else from the file name.
+fn rebuild_index(dir: &Path, damaged: &[u8]) -> Value {
+    let text = String::from_utf8_lossy(damaged);
+    let mut names: std::collections::HashMap<String, String> = Default::default();
+    let re = regex::Regex::new(r#""((?:[^"\\]|\\.)*)"\s*:\s*\{\s*"file"\s*:\s*"([^"\\]+)""#).unwrap();
+    for c in re.captures_iter(&text) {
+        if let Ok(key) = serde_json::from_str::<String>(&format!("\"{}\"", &c[1])) {
+            names.insert(c[2].to_string(), key);
+        }
+    }
+    let mut cards = Map::new();
+    let mut files: Vec<_> = fs::read_dir(dir.join("cards")).map(|rd| rd.filter_map(|e| e.ok()).collect()).unwrap_or_default();
+    files.sort_by_key(|e| e.file_name());
+    for e in files {
+        let file = e.file_name().to_string_lossy().into_owned();
+        if !file.ends_with(".json") || file.contains(".tmp-") || !e.path().is_file() {
+            continue;
+        }
+        let body = fs::read_to_string(e.path()).unwrap_or_default();
+        let title = serde_json::from_str::<Value>(&body).ok().and_then(|v| v["text"]["title"]["text"].as_str().map(|t| strip_codes(t)));
+        let stem = file.trim_end_matches(".json").to_string();
+        let mut key = names.get(&file).cloned().or(title).filter(|k| !k.trim().is_empty()).unwrap_or(stem.clone());
+        if cards.contains_key(&key) {
+            key = stem.clone();
+        }
+        let mut n = 2;
+        let base = key.clone();
+        while cards.contains_key(&key) {
+            key = format!("{base} ({n})");
+            n += 1;
+        }
+        let when = e.metadata().and_then(|m| m.modified()).map(|t| chrono::DateTime::<chrono::Utc>::from(t).format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()).unwrap_or_else(|_| now_iso());
+        let mut entry = json!({ "file": file, "createdAt": when, "updatedAt": when });
+        if let Some(set) = set_id_of(&body) {
+            entry["set"] = Value::String(set);
+        }
+        let thumb = format!("{stem}.jpg");
+        if dir.join("thumbs").join(&thumb).is_file() {
+            entry["thumb"] = Value::String(thumb);
+        }
+        cards.insert(key, entry);
+    }
+    json!({ "version": 1, "cards": cards })
+}
+
+/// Card Conjurer's text codes ({i}, {/i}, {lns} ...) removed from a title.
+fn strip_codes(t: &str) -> String {
+    regex::Regex::new(r"\{[^}]*\}").unwrap().replace_all(t, "").trim().to_string()
 }
 
 pub fn read_index(dir: &Path) -> Value {
@@ -191,8 +280,18 @@ pub fn slug(key: &str) -> String {
     }
 }
 
+/// Names Windows keeps for devices (CON, NUL, COM1 ...): a file called so can't be written.
+pub fn reserved_on_windows(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end_matches([' ', '.']).to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit())
+}
+
 fn unique_file_name(dir: &Path, key: &str) -> String {
-    let base = slug(key);
+    let mut base = slug(key);
+    if reserved_on_windows(&base) {
+        base = format!("card-{base}");
+    }
     let mut name = format!("{base}.json");
     let mut i = 2;
     while dir.join(&name).exists() {
@@ -220,13 +319,24 @@ pub fn write_atomic(file: &Path, data: &[u8]) -> std::io::Result<()> {
     }
     let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = PathBuf::from(format!("{}.tmp-{}-{n}", file.display(), std::process::id()));
-    fs::write(&tmp, data)?;
-    // Windows: a virus scanner or the search indexer can hold the target for a moment.
+    {
+        use std::io::Write;
+        let mut f = fs::File::create(&tmp)?;
+        let written = f.write_all(data).and_then(|_| f.sync_all());
+        if let Err(e) = written {
+            drop(f);
+            let _ = fs::remove_file(&tmp);
+            return Err(e);
+        }
+    }
+    // Windows: a virus scanner, the search indexer or a sync app can hold the target for a
+    // moment (access denied, or sharing/lock violation 32/33).
+    let busy = |e: &std::io::Error| e.kind() == std::io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(5 | 32 | 33));
     let mut tries = 0;
     loop {
         match fs::rename(&tmp, file) {
             Ok(()) => return Ok(()),
-            Err(e) if tries < 8 && e.kind() == std::io::ErrorKind::PermissionDenied => {
+            Err(e) if tries < 10 && busy(&e) => {
                 tries += 1;
                 std::thread::sleep(std::time::Duration::from_millis(40 * tries));
             }
@@ -266,10 +376,54 @@ mod tests {
     }
 
     #[test]
+    fn bad_index_entries_never_touch_other_files() {
+        let d = tmp("bad-entry");
+        let mut lib = Library::open(&d).unwrap();
+        lib.set("Keep", r#"{"frames":[],"text":{}}"#).unwrap();
+        for bad in ["", "..", "../library.json", "cards"] {
+            lib.cards_mut().insert("Bad".into(), json!({ "file": bad, "thumb": "../library.json" }));
+            lib.remove("Bad").unwrap();
+            assert!(d.join("cards").is_dir() && d.join("library.json").is_file());
+            assert!(lib.has("Keep") && lib.get("Keep").is_some());
+        }
+        lib.cards_mut().insert("Bad".into(), json!({ "file": "" }));
+        lib.set("Bad", r#"{"frames":[],"text":{}}"#).unwrap();
+        assert!(lib.get("Bad").is_some());
+    }
+
+    #[test]
+    fn damaged_index_is_kept_and_rebuilt() {
+        let d = tmp("damaged");
+        let mut lib = Library::open(&d).unwrap();
+        // The index names one card (its title differs); the other is named from its title.
+        lib.set("Llanowar Elves", r#"{"frames":[],"text":{"title":{"text":"Elves"}},"sfSet":{"id":"s1"}}"#).unwrap();
+        lib.set("Sung Jinwoo, Shadow Monarch", r#"{"frames":[],"text":{"title":{"text":"{i}Sung Jinwoo, Shadow Monarch{/i}"}}}"#).unwrap();
+        let good = fs::read_to_string(d.join("library.json")).unwrap();
+        let cut = good.find("\"Llanowar").unwrap().max(good.find("\"Sung").unwrap());
+        assert!(good[..cut].contains("Llanowar"), "Llanowar must be the readable entry");
+        fs::write(d.join("library.json"), &good[..cut]).unwrap();
+        let lib = Library::open(&d).unwrap();
+        assert_eq!(lib.keys(), vec!["Llanowar Elves", "Sung Jinwoo, Shadow Monarch"]);
+        assert_eq!(lib.cards()["Llanowar Elves"]["set"], "s1");
+        assert!(fs::read_dir(&d).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with("library.json.damaged-")));
+        assert!(index_readable(&d));
+    }
+
+    #[test]
     fn slugs_match_the_electron_app() {
         assert_eq!(slug("Sung Jinwoo, Shadow Monarch"), "Sung-Jinwoo-Shadow-Monarch");
         assert_eq!(slug("Æther Vial"), "ther-Vial");
         assert_eq!(slug("Café"), "Cafe");
         assert_eq!(slug("!!!"), "card");
+        for n in ["CON", "nul", "Com1", "LPT9", "aux.json"] {
+            assert!(reserved_on_windows(n), "{n}");
+        }
+        for n in ["Console", "COM", "Nullify", "card-CON"] {
+            assert!(!reserved_on_windows(n), "{n}");
+        }
+        let d = tmp("reserved");
+        let mut lib = Library::open(&d).unwrap();
+        lib.set("CON", r#"{"frames":[],"text":{}}"#).unwrap();
+        assert!(d.join("cards/card-CON.json").is_file());
     }
 }

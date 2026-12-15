@@ -31,16 +31,42 @@
     if (!res.ok) throw new Error(text || `Spellforge host error ${res.status}`);
     return text ? JSON.parse(text) : null;
   }
-  /** Writes that must not be lost: synchronous, or (while the page is closing) a keepalive request. */
+  /** Writes that must not be lost: synchronous, or (while the page is closing) a keepalive request.
+   *  A write that fails is shown on screen, so it is never lost without a word. */
   function syncWrite(name, body) {
     try {
       return syncCall(name, body);
     } catch (err) {
-      try {
-        fetch(url(name), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive: true });
-      } catch {}
+      const text = JSON.stringify(body);
+      if (document.visibilityState === 'hidden' || window.__sfLeaving) {
+        try {
+          fetch(url(name), { method: 'POST', headers: { 'content-type': 'application/json' }, body: text, keepalive: true }).catch(() => {});
+        } catch {}
+      } else {
+        saveFailed(name, err);
+      }
       return false;
     }
+  }
+  let toastTimer = 0;
+  function saveFailed(name, err) {
+    console.error(`Spellforge Test couldn't save (${name}):`, err);
+    const what = name === 'autosave' ? 'the auto-save copy of this card' : 'this card to the library';
+    const show = () => {
+      let t = document.getElementById('sf-save-failed');
+      if (!t) {
+        t = document.createElement('div');
+        t.id = 'sf-save-failed';
+        t.setAttribute('role', 'alert');
+        t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483647;max-width:560px;padding:10px 16px;border-radius:8px;background:#5c1d1d;color:#fff;font:14px/1.4 "Segoe UI",system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)';
+        document.body.appendChild(t);
+      }
+      t.textContent = `Spellforge Test couldn't save ${what}. Your card is still open here; try saving again. (${String(err?.message || err).slice(0, 160)})`;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.remove(), 12000);
+    };
+    if (document.body) show();
+    else document.addEventListener('DOMContentLoaded', show, { once: true });
   }
 
   const b64 = (data) =>
@@ -76,7 +102,8 @@
     try {
       window.dispatchEvent(new Event('pagehide'));
     } catch {}
-    call(then).catch(() => {});
+    window.__sfLeaving = true;
+    if (then) call(then).catch(() => {});
   };
 
   // The old app's menu shortcuts (its menu answered them even while hidden).
@@ -85,7 +112,7 @@
   window.addEventListener(
     'keydown',
     (e) => {
-      const view = { F11: 'fullscreen', F12: 'devtools' }[e.key] || ((e.ctrlKey || e.metaKey) && !e.altKey && ({ '=': 'zoom-in', '+': 'zoom-in', '-': 'zoom-out', _: 'zoom-out', 0: 'zoom-reset', r: e.shiftKey ? null : 'reload', I: e.shiftKey ? 'devtools' : null }[e.key]));
+      const view = { F11: 'fullscreen', F12: 'devtools' }[e.key] || ((e.ctrlKey || e.metaKey) && !e.altKey && ({ '=': 'zoom-in', '+': 'zoom-in', '-': 'zoom-out', _: 'zoom-out', 0: 'zoom-reset', r: 'reload', R: 'reload', I: e.shiftKey ? 'devtools' : null }[e.key]));
       if (view) {
         e.preventDefault();
         call('menu-action', { id: view }).catch(() => {});
@@ -201,6 +228,7 @@
     const css = document.createElement('style');
     css.textContent = `
       #sf-winctl { position: fixed; top: 0; right: 0; height: ${h}px; display: flex; z-index: 2147483647; background: #141419; }
+      #sf-winctl, #sf-winctl * { -webkit-app-region: no-drag; app-region: no-drag; }
       #sf-winctl button { width: 46px; height: 100%; border: 0; margin: 0; padding: 0; background: transparent; color: #f5f5f7; display: grid; place-items: center; cursor: default; border-radius: 0; box-shadow: none; outline: none; }
       #sf-winctl button:hover { background: rgba(255,255,255,0.1); }
       #sf-winctl button.sf-close:hover { background: #c42b1c; color: #fff; }

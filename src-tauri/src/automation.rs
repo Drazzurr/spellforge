@@ -27,6 +27,8 @@ pub struct Args {
     pub cards_out: Option<String>,
     pub jpeg: bool,
     pub screenshot: Option<String>,
+    /// --click-test: clicks the window buttons with the real mouse (Windows).
+    pub click_test: bool,
     pub selftest: bool,
     pub bench: bool,
     pub library_dir: Option<String>,
@@ -46,6 +48,7 @@ impl Args {
                 "--cards-out" => a.cards_out = it.next(),
                 "--jpeg" => a.jpeg = true,
                 "--screenshot" => a.screenshot = it.next(),
+                "--click-test" => a.click_test = true,
                 "--selftest" => a.selftest = true,
                 "--bench" => a.bench = true,
                 "--library-dir" => a.library_dir = it.next(),
@@ -59,6 +62,9 @@ impl Args {
         self.render.is_some() || self.selftest || self.bench
     }
     pub fn automated(&self) -> bool {
+        if self.click_test {
+            return true;
+        }
         self.cli() || self.screenshot.is_some()
     }
 }
@@ -73,7 +79,7 @@ fn waiters() -> &'static Mutex<HashMap<u64, Sender<Value>>> {
 /// An answer from the page (POST /__host/automation-result).
 pub fn deliver(v: Value) {
     let Some(id) = v["id"].as_u64() else { return };
-    if let Some(tx) = waiters().lock().unwrap().remove(&id) {
+    if let Some(tx) = waiters().lock().unwrap_or_else(|e| e.into_inner()).remove(&id) {
         let _ = tx.send(v);
     }
 }
@@ -83,7 +89,7 @@ pub fn deliver(v: Value) {
 pub fn js(w: &WebviewWindow, code: &str, timeout: Duration) -> Result<Value, String> {
     let id = SEQ.fetch_add(1, Ordering::SeqCst);
     let (tx, rx) = channel();
-    waiters().lock().unwrap().insert(id, tx);
+    waiters().lock().unwrap_or_else(|e| e.into_inner()).insert(id, tx);
     let wrapper = format!(
         "(async () => {{ let r; try {{ r = {{ ok: true, value: await (0, eval)({code}) }}; }} catch (e) {{ r = {{ ok: false, error: String((e && e.message) || e) }}; }} \
          let body; try {{ body = JSON.stringify({{ id: {id}, ...r }}); }} catch (e) {{ body = JSON.stringify({{ id: {id}, ok: false, error: 'result is not JSON: ' + e.message }}); }} \
@@ -91,11 +97,11 @@ pub fn js(w: &WebviewWindow, code: &str, timeout: Duration) -> Result<Value, Str
         code = serde_json::to_string(code).unwrap()
     );
     if let Err(e) = w.eval(&wrapper) {
-        waiters().lock().unwrap().remove(&id);
+        waiters().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
         return Err(e.to_string());
     }
     let res = rx.recv_timeout(timeout);
-    waiters().lock().unwrap().remove(&id);
+    waiters().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     let v = res.map_err(|_| format!("no answer from the page within {} s", timeout.as_secs()))?;
     if v["ok"] == true {
         Ok(v.get("value").cloned().unwrap_or(Value::Null))
@@ -398,7 +404,10 @@ pub fn run_bench(w: &WebviewWindow, has_cc: bool, started: Instant) -> i32 {
 
 // ------------------------------------------------------------------ --screenshot
 pub fn run_screenshot(w: &WebviewWindow, file: &str) -> i32 {
-    let _ = wait_for(w, r##"window.__spellforgeReady === true || !!document.querySelector("#download")"##, Duration::from_secs(60));
+    if let Err(e) = wait_for(w, r##"window.__spellforgeReady === true || !!document.querySelector("#download")"##, Duration::from_secs(60)) {
+        out(&format!("the editor didn't finish loading: {e}"));
+        return 1;
+    }
     if let Ok(code) = std::env::var("SPELLFORGE_SHOT_JS") {
         if let Err(e) = js(w, &code, LONG) {
             out(&format!("shot js failed {e}"));
@@ -426,6 +435,61 @@ pub fn run_screenshot(w: &WebviewWindow, file: &str) -> i32 {
             out(&format!("screenshot failed: {e}"));
             1
         }
+    }
+}
+
+/// Clicks Maximize, Restore and Minimize on our own title bar with the real mouse, and checks
+/// each did its job (and that the press didn't start a window drag instead).
+pub fn run_click_test(w: &WebviewWindow) -> i32 {
+    if !cfg!(windows) {
+        out("click test: Windows only, skipped");
+        return 0;
+    }
+    if let Err(e) = wait_for(w, r##"window.__spellforgeReady === true || !!document.querySelector("#download")"##, Duration::from_secs(60)) {
+        out(&format!("FAIL the editor didn't finish loading: {e}"));
+        return 1;
+    }
+    let _ = w.set_size(tauri::LogicalSize::new(900.0, 650.0));
+    let _ = w.set_position(tauri::LogicalPosition::new(40.0, 40.0));
+    let _ = w.set_focus();
+    std::thread::sleep(Duration::from_millis(800));
+    let buttons = |w: &WebviewWindow| -> Option<Vec<(i32, i32)>> {
+        let v = js(w, "[...document.querySelectorAll('#sf-winctl button')].map((b) => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })", LONG).ok()?;
+        let pos = w.inner_position().ok()?;
+        let scale = w.scale_factor().ok()?;
+        v.as_array()?.iter().map(|p| Some((pos.x + (p[0].as_f64()? * scale) as i32, pos.y + (p[1].as_f64()? * scale) as i32))).collect()
+    };
+    let mut fails = 0;
+    let mut check = |name: &str, ok: bool| {
+        out(&format!("{} {name}", if ok { "PASS" } else { "FAIL" }));
+        if !ok {
+            fails += 1;
+        }
+    };
+    let Some(b) = buttons(w).filter(|b| b.len() == 3) else {
+        out("FAIL window buttons not found");
+        return 1;
+    };
+    let before = w.outer_position().ok();
+    crate::native::click_at(b[1].0, b[1].1);
+    std::thread::sleep(Duration::from_millis(1200));
+    check("maximize button maximizes", w.is_maximized().unwrap_or(false));
+    if let Some(b) = buttons(w).filter(|b| b.len() == 3) {
+        crate::native::click_at(b[1].0, b[1].1);
+        std::thread::sleep(Duration::from_millis(1200));
+        check("restore button restores", !w.is_maximized().unwrap_or(true));
+        check("the window wasn't dragged", w.outer_position().ok() == before);
+    }
+    if let Some(b) = buttons(w).filter(|b| b.len() == 3) {
+        crate::native::click_at(b[0].0, b[0].1);
+        std::thread::sleep(Duration::from_millis(1200));
+        check("minimize button minimizes", w.is_minimized().unwrap_or(false));
+        let _ = w.unminimize();
+    }
+    if fails == 0 {
+        0
+    } else {
+        1
     }
 }
 

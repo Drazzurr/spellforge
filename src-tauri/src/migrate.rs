@@ -13,6 +13,11 @@ use crate::library::{read_index, write_atomic, Library};
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Progress of the first-run card copy, for the "Bringing over your cards" page.
+pub static COPY_DONE: AtomicU64 = AtomicU64::new(0);
+pub static COPY_TOTAL: AtomicU64 = AtomicU64::new(0);
 
 /// Copies a folder tree. Leftover temp files from interrupted writes are skipped, and so are
 /// top-level folders named in `skip`.
@@ -36,16 +41,35 @@ pub fn copy_tree_except(from: &Path, to: &Path, skip: &[&str], count: &mut u64) 
         } else {
             fs::copy(&src, &dst)?;
             *count += 1;
+            COPY_DONE.fetch_add(1, Ordering::Relaxed);
         }
     }
     Ok(())
 }
 
-/// First run: copies the old library into `new_dir` (only when `new_dir` has no library yet).
-/// Returns a report that is also saved next to the app's settings.
+fn count_files(dir: &Path, skip: &[&str]) -> u64 {
+    let Ok(rd) = fs::read_dir(dir) else { return 0 };
+    rd.filter_map(|e| e.ok())
+        .filter(|e| !skip.contains(&e.file_name().to_string_lossy().as_ref()))
+        .map(|e| if e.path().is_dir() { count_files(&e.path(), &[]) } else { 1 })
+        .sum()
+}
+
+/// True until the old library has been copied in full once (the report is written only then).
+pub fn library_copy_pending(old_dir: &Path, report_file: &Path) -> bool {
+    !report_file.exists() && old_dir.join("library.json").exists()
+}
+
+/// First run: copies the old library into `new_dir`. Done only once it has fully worked (the
+/// report is saved then); until then every start tries again. When `new_dir` already has a
+/// library (an earlier try stopped part way, or cards were saved since), only the cards it
+/// doesn't have are added and nothing there is overwritten. Returns the report.
 pub fn copy_library_once(old_dir: &Path, new_dir: &Path, report_file: &Path) -> Option<Value> {
-    if report_file.exists() || new_dir.join("library.json").exists() {
+    if report_file.exists() || old_dir == new_dir {
         return None;
+    }
+    if new_dir.join("library.json").exists() && old_dir.join("library.json").exists() && old_dir != new_dir {
+        return Some(merge_missing(old_dir, new_dir, report_file));
     }
     if !old_dir.join("library.json").exists() {
         let report = json!({ "at": crate::library::now_iso(), "from": old_dir, "to": new_dir, "found": false });
@@ -55,6 +79,7 @@ pub fn copy_library_once(old_dir: &Path, new_dir: &Path, report_file: &Path) -> 
     let staging = PathBuf::from(format!("{}.importing", new_dir.display()));
     let _ = fs::remove_dir_all(&staging);
     let mut files = 0;
+    COPY_TOTAL.store(count_files(old_dir, &["history"]).max(1), Ordering::Relaxed);
     // Earlier versions (history/) can be large, so they are copied after the window opens
     // (copy_history_later); everything else is copied before the library opens.
     let mut copied = copy_tree_except(old_dir, &staging, &["history"], &mut files);
@@ -65,7 +90,7 @@ pub fn copy_library_once(old_dir: &Path, new_dir: &Path, report_file: &Path) -> 
     if let Some(map) = old_index["cards"].as_object() {
         for (key, e) in map {
             cards += 1;
-            let file = e["file"].as_str().unwrap_or_default();
+            let Some(file) = e["file"].as_str().filter(|f| crate::library::plain_file_name(f)) else { continue };
             let a = fs::read(old_dir.join("cards").join(file));
             let b = fs::read(staging.join("cards").join(file));
             match (a, b) {
@@ -93,6 +118,45 @@ pub fn copy_library_once(old_dir: &Path, new_dir: &Path, report_file: &Path) -> 
         let _ = write_atomic(report_file, serde_json::to_string_pretty(&report).unwrap().as_bytes());
     }
     Some(report)
+}
+
+fn merge_missing(old_dir: &Path, new_dir: &Path, report_file: &Path) -> Value {
+    COPY_TOTAL.store(read_index(old_dir)["cards"].as_object().map(|m| m.len() as u64).unwrap_or(0).max(1), Ordering::Relaxed);
+    let mut error = None;
+    let mut added = 0;
+    match Library::open(new_dir) {
+        Ok(mut lib) => {
+            match import_new_cards(old_dir, &mut lib) {
+                Ok(n) => added = n,
+                Err(e) => error = Some(e.to_string()),
+            }
+            let mut n = 0;
+            if old_dir.join("trash").exists() {
+                if let Err(e) = copy_missing(&old_dir.join("trash"), &new_dir.join("trash"), &mut n) {
+                    error.get_or_insert(e.to_string());
+                }
+            }
+        }
+        Err(e) => error = Some(e.to_string()),
+    }
+    // Check every card of the old library is here now (by name; cards here are never replaced).
+    let have = read_index(new_dir);
+    let old_index = read_index(old_dir);
+    let mut missing = Vec::new();
+    let mut cards = 0;
+    for (key, e) in old_index["cards"].as_object().cloned().unwrap_or_default() {
+        cards += 1;
+        let readable = e["file"].as_str().filter(|f| crate::library::plain_file_name(f)).map(|f| old_dir.join("cards").join(f).is_file()).unwrap_or(false);
+        if readable && have["cards"].get(&key).is_none() {
+            missing.push(key);
+        }
+    }
+    let ok = error.is_none() && missing.is_empty();
+    let report = json!({ "at": crate::library::now_iso(), "from": old_dir, "to": new_dir, "found": true, "ok": ok, "merged": true, "cards": cards, "added": added, "missing": missing, "error": error });
+    if ok {
+        let _ = write_atomic(report_file, serde_json::to_string_pretty(&report).unwrap().as_bytes());
+    }
+    report
 }
 
 /// Copies the old library's earlier card versions (history/) in the background, adding only
@@ -137,13 +201,14 @@ pub fn import_new_cards(old_dir: &Path, lib: &mut Library) -> std::io::Result<u6
     let mut added = 0;
     if let Some(map) = old_index["cards"].as_object() {
         for (key, e) in map {
+            COPY_DONE.fetch_add(1, Ordering::Relaxed);
             if lib.has(key) {
                 continue;
             }
-            let file = e["file"].as_str().unwrap_or_default();
+            let Some(file) = e["file"].as_str().filter(|f| crate::library::plain_file_name(f)) else { continue };
             let Ok(text) = fs::read_to_string(old_dir.join("cards").join(file)) else { continue };
             lib.set(key, &text)?;
-            if let Some(thumb) = e.get("thumb").and_then(|t| t.as_str()) {
+            if let Some(thumb) = e.get("thumb").and_then(|t| t.as_str()).filter(|t| crate::library::plain_file_name(t)) {
                 if let Ok(bytes) = fs::read(old_dir.join("thumbs").join(thumb)) {
                     use base64::Engine;
                     let url = format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes));
@@ -251,6 +316,25 @@ mod tests {
         let mut new = Library::open(&base.join("new")).unwrap();
         assert_eq!(import_new_cards(&old, &mut new).unwrap(), 1);
         assert_eq!(import_new_cards(&old, &mut new).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_failed_first_copy_is_finished_later_without_overwriting() {
+        let base = std::env::temp_dir().join(format!("sf-mig-retry-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let old = base.join("old");
+        let mut lib = Library::open(&old).unwrap();
+        lib.set("A", r#"{"frames":[],"text":{"v":"old"}}"#).unwrap();
+        lib.set("B", r#"{"frames":[],"text":{}}"#).unwrap();
+        // The first try stopped part way: no report, and a card was saved here since.
+        let mut new = Library::open(&base.join("new")).unwrap();
+        new.set("A", r#"{"frames":[],"text":{"v":"new"}}"#).unwrap();
+        let report = copy_library_once(&old, &base.join("new"), &base.join("report.json")).unwrap();
+        assert_eq!(report["ok"], true, "{report}");
+        let new = Library::open(&base.join("new")).unwrap();
+        assert_eq!(new.keys(), vec!["A", "B"]);
+        assert!(new.get("A").unwrap().contains("new"));
+        assert!(copy_library_once(&old, &base.join("new"), &base.join("report.json")).is_none());
     }
 
     fn walk(d: &Path) -> Vec<(String, Vec<u8>)> {

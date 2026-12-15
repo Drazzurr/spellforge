@@ -24,7 +24,8 @@
 </main>
 <script>
 (async () => {
-  const next = new URLSearchParams(location.search).get('next') || '/creator/';
+  const params = new URLSearchParams(location.search);
+  const next = params.get('next') || '/creator/';
   const $ = (id) => document.getElementById(id);
   const post = async (name, body) => {
     const res = await fetch('/__host/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
@@ -36,6 +37,9 @@
   const done = (tx) => new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error || new Error('aborted')); });
 
   const problems = [];
+  // Records the old app's files hold but that can't be read: they can never come over, so they
+  // are listed but don't make the import run again at every start.
+  const unreadable = [];
   const counts = { settings: 0, records: 0 };
   let data;
   try {
@@ -71,7 +75,7 @@
         r.onblocked = () => reject(new Error('the database is in use'));
       });
       for (const s of d.stores) {
-        for (const f of s.failed || []) problems.push(`${d.name}/${s.name} ${f}`);
+        for (const f of s.failed || []) unreadable.push(`${d.name}/${s.name} ${f}`);
         if (!db.objectStoreNames.contains(s.name)) { problems.push(`${d.name}/${s.name}: store missing`); continue; }
         if (s.keyPath == null) { problems.push(`${d.name}/${s.name}: records without a key path were skipped`); continue; }
         // One record per transaction keeps memory low for big frame images.
@@ -98,14 +102,17 @@
   }
   $('bar').style.width = '100%';
 
-  await post('migration-done', { ok: problems.length === 0, settings: counts.settings, records: counts.records, problems }).catch(() => {});
-  if (!problems.length) {
+  const all = [...problems, ...unreadable];
+  await post('migration-done', { ok: all.length === 0, onlyUnreadable: problems.length === 0, settings: counts.settings, records: counts.records, problems: all }).catch(() => {});
+  if (!all.length) {
     location.replace(next);
     return;
   }
   $('title').textContent = 'Some things weren\'t brought over';
-  $('text').textContent = 'Your original Spellforge isn\'t changed. Spellforge Test will try again the next time it starts. The details are also in Help > Open Log Folder.';
-  $('details').textContent = problems.join('\n');
+  $('text').textContent = problems.length
+    ? 'Your original Spellforge isn\'t changed. If it is open, close it. Spellforge Test will try again the next time it starts, or use File > Copy Frames, Fonts and Settings from the Old Spellforge. The details are also in Help > Open Log Folder.'
+    : 'These couldn\'t be read from the old Spellforge\'s files, so they can\'t be copied. Everything else came over, and your original Spellforge isn\'t changed. The details are also in Help > Open Log Folder.';
+  $('details').textContent = all.join('\n');
   $('details').hidden = false;
   $('go').hidden = false;
   $('go').onclick = () => location.replace(next);

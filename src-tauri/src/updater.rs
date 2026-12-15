@@ -109,11 +109,11 @@ fn check(app: &AppHandle, manual: bool) {
         let current = app.package_info().version.to_string();
         let releases: Value = tauri::async_runtime::block_on(async { fetch(RELEASES).await?.json().await.map_err(|e| e.to_string()) })?;
         let Some(rel) = newest(&releases, &current) else { return Ok(None) };
-        if PENDING.lock().unwrap().as_ref().is_some_and(|p| p.version == rel.version) {
+        if PENDING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|p| p.version == rel.version) {
             return Ok(Some(rel.version));
         }
         let file = tauri::async_runtime::block_on(download(app, &rel))?;
-        *PENDING.lock().unwrap() = Some(Pending { version: rel.version.clone(), installer: file });
+        *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some(Pending { version: rel.version.clone(), installer: file });
         Ok(Some(rel.version))
     })();
     CHECKING.store(false, Ordering::SeqCst);
@@ -180,7 +180,7 @@ pub fn check_now(app: &AppHandle) {
 
 /// The app is closing: run a downloaded update (and reopen the app if "Restart now" was chosen).
 pub fn on_exit() {
-    let Some(p) = PENDING.lock().unwrap().take() else { return };
+    let Some(p) = PENDING.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
     let args: &[&str] = if RESTART_AFTER.load(Ordering::SeqCst) { &["/P", "/UPDATE", "/R"] } else { &["/S", "/UPDATE"] };
     let _ = std::process::Command::new(&p.installer).args(args).spawn();
 }

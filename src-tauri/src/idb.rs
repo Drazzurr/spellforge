@@ -88,8 +88,10 @@ pub fn read_dir(dir: &Path, blob_dir: &Path) -> Result<Vec<Database>, String> {
                 let mut pos = 1;
                 let _origin = string_with_length(rest, &mut pos);
                 if let Some(name) = string_with_length(rest, &mut pos) {
-                    let mut vp = 0;
-                    if let Some(id) = varint(v, &mut vp) {
+                    // The id is stored with Chromium's EncodeInt (little-endian, as few bytes as
+                    // needed), not as a varint: they differ from 128 up.
+                    if !v.is_empty() && v.len() <= 8 {
+                        let id = v.iter().rev().fold(0u64, |a, b| (a << 8) | *b as u64);
                         db_names.insert(id, name);
                     }
                 }

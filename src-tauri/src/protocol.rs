@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 use tauri::http::{Request, Response};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
@@ -25,7 +26,19 @@ static PRESETS: Dir = include_dir!("$CARGO_MANIFEST_DIR/../src/presets");
 static SETUP: Dir = include_dir!("$CARGO_MANIFEST_DIR/../src/setup");
 static JSZIP: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../node_modules/jszip/dist/jszip.min.js"));
 static IMPORT_HTML: &str = include_str!("import.html");
-static EXTRAS: &str = include_str!("../extras.json");
+static COPYING_HTML: &str = include_str!("copying.html");
+static EXTRAS_JSON: &str = include_str!("../extras.json");
+static EXTRAS: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(EXTRAS_JSON).unwrap());
+static RE_HTML: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)<html[\s>]").unwrap());
+static RE_CREATOR: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)^/?creator(/|/index\.html)?$").unwrap());
+static RE_HEAD: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)<head[^>]*>").unwrap());
+static RE_JSZIP: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"https://cdnjs\.cloudflare\.com/ajax/libs/jszip/[^/]+/jszip(\.min)?\.js").unwrap());
+static RE_SVG: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)<svg[\s>]").unwrap());
+/// A version stamp for the files built into the app (they only change with the app).
+static BUILD_TAG: LazyLock<String> = LazyLock::new(|| format!("\"b-{}-{}\"", env!("CARGO_PKG_VERSION"), std::process::id()));
+/// Card files the user picked in a file dialog this session: the only places save-card may write
+/// without asking again.
+static PICKED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 const INJECT_HEAD: &str = r#"<script src="/__spellforge/bridge-early.js"></script>"#;
 const INJECT_BODY: &str = r#"<link rel="stylesheet" href="/__spellforge/bridge.css"><script defer src="/__spellforge/bridge.js"></script>"#;
@@ -40,6 +53,28 @@ fn respond(status: u16, ctype: &str, body: impl Into<Cow<'static, [u8]>>) -> Res
         .header("cache-control", "no-cache")
         .body(body.into())
         .unwrap()
+}
+/// For a host call that panicked: the page gets an error instead of waiting forever.
+pub fn failed() -> Res {
+    text(500, "Spellforge Test hit an internal error. Details are in Help > Open Log Folder.")
+}
+/// Files that may be cached: the browser asks again with If-None-Match and gets 304 when the
+/// file is the same, so the file isn't read or sent again.
+fn cached(status: u16, ctype: &str, etag: &str, body: impl Into<Cow<'static, [u8]>>) -> Res {
+    Response::builder()
+        .status(status)
+        .header("content-type", ctype)
+        .header("cache-control", "no-cache")
+        .header("etag", etag)
+        .body(body.into())
+        .unwrap()
+}
+fn not_modified(etag: &str) -> Res {
+    Response::builder().status(304).header("etag", etag).header("cache-control", "no-cache").body(Cow::Borrowed(&[][..])).unwrap()
+}
+fn file_etag(meta: &fs::Metadata) -> String {
+    let m = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis()).unwrap_or(0);
+    format!("\"f-{}-{m}\"", meta.len())
 }
 fn text(status: u16, s: impl Into<String>) -> Res {
     respond(status, "text/plain; charset=utf-8", s.into().into_bytes())
@@ -63,7 +98,17 @@ pub fn handle(app: &AppHandle, req: Request<Vec<u8>>) -> Res {
     let query = uri.query().unwrap_or("").to_string();
     let state = app.state::<AppState>();
 
+    let if_none_match = req.headers().get("if-none-match").and_then(|v| v.to_str().ok()).map(String::from);
     if let Some(name) = path.strip_prefix("/__host/") {
+        // Only this app's own pages may call the host, and only with POST.
+        if req.method() != tauri::http::Method::POST {
+            return text(405, "Method not allowed");
+        }
+        let from = req.headers().get("origin").and_then(|v| v.to_str().ok()).unwrap_or("");
+        if !own_origin(from) {
+            crate::log(&state.paths, &format!("host {name} refused from origin {from:?}"));
+            return text(403, "Forbidden");
+        }
         return match host(app, name, &query, req.body()) {
             Ok(v) => json_res(&v),
             Err(e) => {
@@ -83,12 +128,19 @@ pub fn handle(app: &AppHandle, req: Request<Vec<u8>>) -> Res {
         if name == "import.html" {
             return respond(200, "text/html; charset=utf-8", IMPORT_HTML.as_bytes());
         }
+        if name == "copying.html" {
+            return respond(200, "text/html; charset=utf-8", COPYING_HTML.as_bytes());
+        }
+        let tag = BUILD_TAG.as_str();
+        if if_none_match.as_deref() == Some(tag) && (name == "vendor/jszip.min.js" || [&INJECT, &UI, &PRESETS].iter().any(|d| d.get_file(name).is_some())) {
+            return not_modified(tag);
+        }
         if name == "vendor/jszip.min.js" {
-            return respond(200, "application/javascript; charset=utf-8", JSZIP);
+            return cached(200, "application/javascript; charset=utf-8", tag, JSZIP);
         }
         for dir in [&INJECT, &UI, &PRESETS] {
             if let Some(f) = dir.get_file(name) {
-                return respond(200, &mime_of(name), f.contents());
+                return cached(200, &mime_of(name), tag, f.contents());
             }
         }
         return text(404, "Not found");
@@ -109,12 +161,14 @@ pub fn handle(app: &AppHandle, req: Request<Vec<u8>>) -> Res {
         return text(403, "Forbidden");
     }
     let mut file = root.join(rel);
-    if file.is_dir() {
+    let mut meta = fs::metadata(&file);
+    if meta.as_ref().map(|m| m.is_dir()).unwrap_or(false) {
         file = file.join("index.html");
+        meta = fs::metadata(&file);
     }
-    if !file.is_file() {
+    let Ok(meta) = meta.and_then(|m| if m.is_file() { Ok(m) } else { Err(std::io::ErrorKind::NotFound.into()) }) else {
         return text(404, "Not found");
-    }
+    };
     let hx = req.headers().contains_key("hx-request");
     if file.extension().map(|e| e == "html").unwrap_or(false) {
         // Spellforge is the card creator only: other pages of the site lead there.
@@ -126,17 +180,27 @@ pub fn handle(app: &AppHandle, req: Request<Vec<u8>>) -> Res {
         if hx {
             return respond(200, "text/html; charset=utf-8", html.into_bytes());
         }
-        if !regex::Regex::new(r"(?i)<html[\s>]").unwrap().is_match(&html) {
+        if !RE_HTML.is_match(&html) {
             html = wrap_fragment(&html);
         }
         html = inject_into_html(&html);
         html = offline_cdn(&html);
         return respond(200, "text/html; charset=utf-8", html.into_bytes());
     }
+    // Card Conjurer's images, fonts and scripts: only sent again when they changed.
+    let etag = file_etag(&meta);
+    if if_none_match.as_deref() == Some(etag.as_str()) {
+        return not_modified(&etag);
+    }
     match fs::read(&file) {
-        Ok(bytes) => respond(200, &mime_of(rel), bytes),
+        Ok(bytes) => cached(200, &mime_of(rel), &etag, bytes),
         Err(_) => text(404, "Not found"),
     }
+}
+
+/// The page origin of this app. A page loaded from anywhere else is refused.
+fn own_origin(origin: &str) -> bool {
+    origin == crate::origin() || (cfg!(not(windows)) && (origin.is_empty() || origin == "null" || origin == "cc://localhost"))
 }
 
 fn redirect(to: &str) -> Res {
@@ -144,7 +208,7 @@ fn redirect(to: &str) -> Res {
 }
 
 pub fn is_creator_path(rel: &str) -> bool {
-    regex::Regex::new(r"(?i)^/?creator(/|/index\.html)?$").unwrap().is_match(rel)
+    RE_CREATOR.is_match(rel)
 }
 
 pub fn wrap_fragment(fragment: &str) -> String {
@@ -154,8 +218,7 @@ pub fn wrap_fragment(fragment: &str) -> String {
 }
 
 pub fn inject_into_html(html: &str) -> String {
-    let re = regex::Regex::new(r"(?i)<head[^>]*>").unwrap();
-    let mut out = match re.find(html) {
+    let mut out = match RE_HEAD.find(html) {
         Some(m) => format!("{}{INJECT_HEAD}{}", &html[..m.end()], &html[m.end()..]),
         None => format!("{INJECT_HEAD}{html}"),
     };
@@ -168,8 +231,7 @@ pub fn inject_into_html(html: &str) -> String {
 
 /// Card Conjurer's one CDN script (JSZip) is served from the bundled copy, so it works offline.
 fn offline_cdn(html: &str) -> String {
-    let re = regex::Regex::new(r"https://cdnjs\.cloudflare\.com/ajax/libs/jszip/[^/]+/jszip(\.min)?\.js").unwrap();
-    re.replace_all(html, "/__spellforge/vendor/jszip.min.js").into_owned()
+    RE_JSZIP.replace_all(html, "/__spellforge/vendor/jszip.min.js").into_owned()
 }
 
 /// The @font-face rules from Card Conjurer's site stylesheet (the card fonts), with absolute URLs.
@@ -192,7 +254,7 @@ fn cc_fonts_css(root: &Path) -> String {
 
 // ------------------------------------------------------------------ extras (/sfx/<source>/<path>)
 fn urls_for(rel: &str) -> Vec<String> {
-    let extras: Value = serde_json::from_str(EXTRAS).unwrap();
+    let extras = &*EXTRAS;
     let Some((source, file)) = rel.split_once('/') else { return vec![] };
     if !safe_rel(file) || file.split('/').any(|p| p.is_empty()) {
         return vec![];
@@ -220,15 +282,14 @@ fn sniff(buf: &[u8], rel: &str) -> String {
 fn looks_right(buf: &[u8], rel: &str) -> bool {
     if rel.to_lowercase().ends_with(".svg") {
         let head = String::from_utf8_lossy(&buf[..buf.len().min(4096)]);
-        return regex::Regex::new(r"(?i)<svg[\s>]").unwrap().is_match(&head);
+        return RE_SVG.is_match(&head);
     }
     buf.starts_with(&[0x89, 0x50]) || buf.starts_with(&[0xff, 0xd8])
 }
 
 fn extra_file(rel: &str, p: &Paths) -> Res {
     if rel == "catalog.json" {
-        let extras: Value = serde_json::from_str(EXTRAS).unwrap();
-        return json_res(&extras["catalog"]);
+        return json_res(&EXTRAS["catalog"]);
     }
     let urls = urls_for(rel);
     if urls.is_empty() {
@@ -284,6 +345,13 @@ fn safe_rel(rel: &str) -> bool {
 }
 
 // ------------------------------------------------------------------ host calls
+fn remember_picked(f: &Path) {
+    let mut p = PICKED.lock().unwrap_or_else(|e| e.into_inner());
+    if !p.iter().any(|x| x == f) {
+        p.push(f.to_path_buf());
+    }
+}
+
 fn body_json(body: &[u8]) -> Value {
     serde_json::from_slice(body).unwrap_or(Value::Null)
 }
@@ -305,22 +373,22 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
     let window = crate::main_window(app);
     match name {
         // ---- card library (the page calls these synchronously)
-        "library-keys" => Ok(json!(state.library.lock().unwrap().keys())),
-        "library-has" => Ok(json!(state.library.lock().unwrap().has(&s(&b(), "key")))),
-        "library-get" => Ok(state.library.lock().unwrap().get(&s(&b(), "key")).map(Value::String).unwrap_or(Value::Null)),
+        "library-keys" => Ok(json!(state.library.lock().unwrap_or_else(|e| e.into_inner()).keys())),
+        "library-has" => Ok(json!(state.library.lock().unwrap_or_else(|e| e.into_inner()).has(&s(&b(), "key")))),
+        "library-get" => Ok(state.library.lock().unwrap_or_else(|e| e.into_inner()).get(&s(&b(), "key")).map(Value::String).unwrap_or(Value::Null)),
         "library-set" => {
             let v = b();
-            state.library.lock().unwrap().set(&s(&v, "key"), &s(&v, "value")).map_err(e)?;
+            state.library.lock().unwrap_or_else(|e| e.into_inner()).set(&s(&v, "key"), &s(&v, "value")).map_err(e)?;
             Ok(json!(true))
         }
         "library-remove" => {
-            state.library.lock().unwrap().remove(&s(&b(), "key")).map_err(e)?;
+            state.library.lock().unwrap_or_else(|e| e.into_inner()).remove(&s(&b(), "key")).map_err(e)?;
             Ok(json!(true))
         }
-        "library-list" => Ok(state.library.lock().unwrap().list()),
+        "library-list" => Ok(state.library.lock().unwrap_or_else(|e| e.into_inner()).list()),
         "library-set-thumb" => {
             let v = b();
-            Ok(json!(state.library.lock().unwrap().set_thumb(&s(&v, "key"), &s(&v, "dataUrl")).map_err(e)?))
+            Ok(json!(state.library.lock().unwrap_or_else(|e| e.into_inner()).set_thumb(&s(&v, "key"), &s(&v, "dataUrl")).map_err(e)?))
         }
 
         // ---- auto-save and crash recovery
@@ -332,11 +400,15 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
             Ok(json!(true))
         }
         "recovery" => {
-            let rec = state.startup_recovery.lock().unwrap().take(); // offer once per session
+            // Every time the editor opens (also after a reload or a crash), it reopens the card
+            // in auto-save, so a reload never starts over on a new card and overwrites it.
+            let first = state.startup_recovery.lock().unwrap_or_else(|e| e.into_inner()).take().is_some();
+            let crash_reload = crate::native::CRASH_RELOAD.swap(false, std::sync::atomic::Ordering::SeqCst);
+            let rec: Option<Value> = fs::read_to_string(crate::autosave_file(p)).ok().and_then(|t| serde_json::from_str(&t).ok());
             let Some(mut rec) = rec else { return Ok(Value::Null) };
             let saved = rec["savedAt"].as_str().unwrap_or_default().to_string();
             let clean = state.previous_clean_exit.as_deref().map(|c| c >= saved.as_str()).unwrap_or(false);
-            rec["afterCrash"] = json!(!clean);
+            rec["afterCrash"] = json!(crash_reload || (first && !clean));
             Ok(rec)
         }
         "autosave-clear" => {
@@ -358,10 +430,17 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
             crate::log(p, &format!("browser data import: {} settings, {} databases, {n} records, errors {errors:?}", ls.len(), dbs.len()));
             Ok(json!({ "localStorage": ls, "indexedDB": crate::idb::to_json(&dbs), "errors": errors }))
         }
+        "library-copy-status" => Ok(json!({
+            "done": !crate::COPYING.load(std::sync::atomic::Ordering::SeqCst),
+            "copied": crate::migrate::COPY_DONE.load(std::sync::atomic::Ordering::Relaxed),
+            "total": crate::migrate::COPY_TOTAL.load(std::sync::atomic::Ordering::Relaxed),
+        })),
         "migration-done" => {
             let v = b();
             crate::log(p, &format!("browser data import result: {v}"));
-            if v["ok"] == true {
+            // Done when everything came over, or when what's left can never be read (a damaged
+            // record): those are listed once and not asked about again at every start.
+            if v["ok"] == true || v["onlyUnreadable"] == true {
                 crate::write_config(p, json!({ "importedBrowserData": { "at": crate::library::now_iso(), "settings": v["settings"], "records": v["records"] } }));
             }
             Ok(json!(true))
@@ -370,8 +449,10 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
         // ---- files
         "save-card" => {
             let v = b();
-            let target = match v["path"].as_str().filter(|x| !x.is_empty()) {
-                Some(t) => PathBuf::from(t),
+            // Saving again goes to the card file picked in this session; any other path asks.
+            let picked = v["path"].as_str().filter(|x| !x.is_empty()).map(PathBuf::from).filter(|t| PICKED.lock().unwrap_or_else(|e| e.into_inner()).contains(t));
+            let target = match picked {
+                Some(t) => t,
                 None => {
                     let dir = state.library_dir.parent().map(Path::to_path_buf).unwrap_or_else(|| p.documents.clone());
                     let mut d = app.dialog().file().set_directory(dir).set_file_name(format!("{}.sfcard", crate::safe_name(&s(&v, "name")))).add_filter("Spellforge card", &["sfcard"]);
@@ -387,6 +468,7 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
             let engine_ref = cc_dir(p).and_then(|d| crate::ccmanager::read_source_info(&d)).map(|i| i["ref"].clone()).unwrap_or(Value::Null);
             let payload = json!({ "format": "spellforge-card", "version": 1, "savedAt": crate::library::now_iso(), "engine": { "name": "cardconjurer", "ref": engine_ref }, "card": v["card"] });
             crate::library::write_atomic(&target, serde_json::to_string_pretty(&payload).unwrap().as_bytes()).map_err(e)?;
+            remember_picked(&target);
             Ok(json!({ "path": target }))
         }
         "open-card" => {
@@ -395,6 +477,9 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
                 d = d.set_parent(w);
             }
             let Some(file) = d.blocking_pick_file().and_then(|f| f.into_path().ok()) else { return Ok(Value::Null) };
+            if file.extension().map(|x| x.eq_ignore_ascii_case("sfcard")).unwrap_or(false) {
+                remember_picked(&file);
+            }
             let data: Value = serde_json::from_str(&fs::read_to_string(&file).map_err(e)?).map_err(|x| x.to_string())?;
             let card = if data["format"] == "spellforge-card" {
                 data["card"].clone()
@@ -458,7 +543,7 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
         "menu" => {
             let v = b();
             if let Some(w) = &window {
-                let zoom = *state.zoom.lock().unwrap();
+                let zoom = *state.zoom.lock().unwrap_or_else(|e| e.into_inner());
                 let pos = tauri::LogicalPosition::new(v["x"].as_f64().unwrap_or(0.0) * zoom, v["y"].as_f64().unwrap_or(0.0) * zoom);
                 w.popup_menu_at(&state.menu, pos).map_err(|x| x.to_string())?;
             }
@@ -477,6 +562,10 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
         "window" => {
             let Some(w) = &window else { return Ok(Value::Null) };
             match s(&b(), "action").as_str() {
+                // The page's own title bar is up again (after a crash the system one was shown).
+                "state" if w.is_decorated().unwrap_or(false) && !state.automation => {
+                    let _ = w.set_decorations(false);
+                }
                 "drag" => w.start_dragging().map_err(|x| x.to_string())?,
                 "minimize" => w.minimize().map_err(|x| x.to_string())?,
                 "toggle-maximize" => {
@@ -495,7 +584,8 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
             Ok(json!({ "maximized": w.is_maximized().unwrap_or(false), "fullscreen": w.is_fullscreen().unwrap_or(false) }))
         }
         "console" if std::env::var_os("SPELLFORGE_DEBUG").is_some() => {
-            println!("[page] {}", s(&b(), "message"));
+            use std::io::Write;
+            let _ = writeln!(std::io::stdout(), "[page] {}", s(&b(), "message")); // never panics on a closed pipe
             Ok(Value::Null)
         }
         // ---- results of --render / --selftest / --bench / --screenshot (automation.rs)
@@ -508,9 +598,7 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
             Ok(Value::Null)
         }
         "reload-ready" => {
-            if let Some(w) = &window {
-                let _ = w.reload();
-            }
+            crate::native::reload_now(app);
             Ok(Value::Null)
         }
 
@@ -573,6 +661,13 @@ mod tests {
         assert!(urls_for("vectors/C:/x.svg").is_empty());
         assert_eq!(urls_for("back/magic.png").len(), 2);
         assert!(urls_for("nope/x.png").is_empty());
+    }
+
+    #[test]
+    fn host_calls_only_from_our_pages() {
+        assert!(own_origin(crate::origin()));
+        assert!(!own_origin("https://example.com"));
+        assert!(!own_origin("http://cc.localhost.example.com"));
     }
 
     #[test]

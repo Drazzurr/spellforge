@@ -82,7 +82,11 @@ jobs:
           "$APP" --selftest --cc-dir "$RUNNER_TEMP/cc" --user-data "$T/ud1" --library-dir "$T/lib1" | tee "$T/selftest.txt"
           "$APP" --render "$T/card.json" --out "$T/card.png" --cc-dir "$RUNNER_TEMP/cc" --user-data "$T/ud2" --library-dir "$T/lib2" | tee "$T/render.txt"
           SPELLFORGE_SHOT_SIZE=1500x950 "$APP" --screenshot "$T/editor.png" --cc-dir "$RUNNER_TEMP/cc" --user-data "$T/ud3" --library-dir "$T/lib3" | tee "$T/shot.txt"
+          # Our own window buttons, clicked with the real mouse.
+          "$APP" --click-test --cc-dir "$RUNNER_TEMP/cc" --user-data "$T/ud4" --library-dir "$T/lib4" | tee "$T/click.txt"
           ls -la "$T"
+          test -s "$T/card.png" && test -s "$T/editor.png"
+          ! grep -q '^FAIL' "$T/selftest.txt" "$T/click.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
