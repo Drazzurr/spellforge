@@ -41,6 +41,22 @@ commit, Playwright version), and redraws them when any of that changes. What is 
 - nothing else: the sample cards as built by the app, and the references' fingerprints
   (SHA-256 and a perceptual hash, in `capture.json`), are kept in the cache with the pictures.
 
+## Blank or broken references
+
+`node parity/parity.js inspect` (also a CI step) fails when a reference is less than 10%
+opaque, because a blank picture would ask the new engine to draw nothing. Borderless cards
+without art are about half transparent and pass; a card that failed to draw is under 1%.
+A card that today's app really does draw wrong can be listed in `fixtures/known-broken.json`
+with the reason; it then shows as a warning instead of failing, and the list is checked both
+ways (a listed card that draws fine fails too).
+
+Frame file names are matched ignoring case when the references are drawn, as on Windows,
+where the desktop app runs. Without that, the Etched and M15-Eighth Universes Beyond styles
+come out blank: Card Conjurer asks for `holo/W.png` and `ub/pt/M.png`, GitHub only has
+`w.png` and `m.png`, and one missing frame stops the whole card drawing. (This is also a real
+bug in the phone web app today, for those two styles.) `PARITY_CASE_SENSITIVE=1` draws the
+way the web app does.
+
 ## How the check is checked
 
 Every push to a `parity/` branch runs, in GitHub Actions:

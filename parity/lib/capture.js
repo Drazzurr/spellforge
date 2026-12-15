@@ -174,6 +174,50 @@ async function exportOnce(page, fresh) {
   }, fresh);
 }
 
+/**
+ * Frame file names, as the desktop app finds them.
+ *
+ * Today's desktop app runs on Windows, where file names ignore case: when Card Conjurer asks
+ * for img/frames/etched/regular/holo/W.png it gets .../w.png. The phone web app fetches the
+ * same files from GitHub, where case matters, so that request fails, and one missing frame
+ * stops the whole card drawing (the export is a blank canvas). The references are drawn the
+ * way the desktop app draws them: a frame file whose name differs only in case is loaded by its
+ * real name. The card data is left as it is, so the new engine gets the same request and has to
+ * find the file the same way. PARITY_CASE_SENSITIVE=1 draws like the web app instead.
+ * Frame files that still aren't found are listed per card in capture.json (missingAssets).
+ */
+let ccImages = null;
+function ccImageList() {
+  if (!ccImages) ccImages = JSON.parse(fs.readFileSync(path.join(fixtures.ROOT, 'web', 'src', 'cc-index.json'), 'utf8')).files.map((f) => f[0]).filter((p) => p.startsWith('img/'));
+  return ccImages;
+}
+async function desktopFileNames(page) {
+  await page.evaluate(({ files, ci }) => {
+    const exact = new Set(files);
+    const lower = new Map(files.map((p) => [p.toLowerCase(), p]));
+    window.__parityMissing = [];
+    window.__parityCaseFixed = [];
+    const prev = window.fixUri;
+    window.fixUri = (input) => {
+      const out = typeof prev === 'function' ? prev(input) : input;
+      if (typeof out !== 'string' || out.startsWith('data:') || out.startsWith('blob:')) return out;
+      const m = out.match(/^(|.*?\/)(img\/frames\/[^?#]*)(.*)$/);
+      if (!m) return out;
+      let rel = m[2];
+      try { rel = decodeURIComponent(rel); } catch {}
+      if (exact.has(rel)) return out;
+      const real = ci && lower.get(rel.toLowerCase());
+      if (real) {
+        if (!window.__parityCaseFixed.includes(rel)) window.__parityCaseFixed.push(rel);
+        return m[1] + real + m[3];
+      }
+      if (!window.__parityMissing.includes(rel)) window.__parityMissing.push(rel);
+      return out;
+    };
+  }, { files: ccImageList(), ci: process.env.PARITY_CASE_SENSITIVE !== '1' });
+}
+const fileNotes = (page) => page.evaluate(() => ({ missingAssets: window.__parityMissing || [], caseFixed: window.__parityCaseFixed || [] }));
+
 /** Rejects when p takes longer than ms; the caller closes the page, which ends the stuck call. */
 function within(ms, what, p) {
   let timer;
@@ -226,6 +270,7 @@ async function capture(opts) {
         try {
           await page.goto(`${origin}${base}creator/?automation`);
           await page.waitForFunction(() => window.__spellforgeReady === true, null, { timeout: 180000 });
+          await desktopFileNames(page);
           break;
         } catch (e) {
           if (i === 2) throw e;
@@ -279,8 +324,9 @@ async function capture(opts) {
         })());
         fs.writeFileSync(path.join(out, `${f.key}.png`), final);
         const img = png.decode(final);
-        results[f.key] = { key: f.key, file: `${f.key}.png`, width: img.width, height: img.height, sha256: sha(final), dhash: dhash(img), stable, ms: Date.now() - t, title: info.title, pageErrors: errors.slice(0, 5) };
-        log(`ok   ${f.key} (${Date.now() - t} ms${stable === true ? '' : stable ? ', settled on redraw' : ', UNSTABLE'})${errors.length ? ' page errors: ' + errors.slice(0, 2).join(' / ') : ''}`);
+        const notes = await fileNotes(page).catch(() => ({ missingAssets: [], caseFixed: [] }));
+        results[f.key] = { key: f.key, file: `${f.key}.png`, width: img.width, height: img.height, sha256: sha(final), dhash: dhash(img), stable, ms: Date.now() - t, title: info.title, pageErrors: errors.slice(0, 5), ...(notes.missingAssets.length ? { missingAssets: notes.missingAssets } : {}), ...(notes.caseFixed.length ? { caseFixed: notes.caseFixed } : {}) };
+        log(`ok   ${f.key} (${Date.now() - t} ms${stable === true ? '' : stable ? ', settled on redraw' : ', UNSTABLE'})${errors.length ? ' page errors: ' + errors.slice(0, 2).join(' / ') : ''}${notes.caseFixed.length ? ' file name case as on Windows: ' + notes.caseFixed.join(', ') : ''}${notes.missingAssets.length ? ' FILES NOT FOUND: ' + notes.missingAssets.join(', ') : ''}`);
       } catch (e) {
         results[f.key] = { key: f.key, error: e.message.split('\n')[0] };
         log(`FAIL ${f.key}: ${e.message.split('\n')[0]}`);
@@ -300,6 +346,8 @@ async function capture(opts) {
     ccRef,
     playwright: require('playwright/package.json').version,
     browser: 'chromium',
+    // frame file names matched as on Windows (the desktop app), or exactly (the phone web app)
+    fileNames: process.env.PARITY_CASE_SENSITIVE === '1' ? 'exact' : 'case-insensitive',
     created: new Date().toISOString(),
     seconds: Math.round((Date.now() - t0) / 1000),
     cards: list.map((f) => results[f.key] || { key: f.key, error: 'not drawn' }),

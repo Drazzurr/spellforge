@@ -10,7 +10,9 @@ const path = require('node:path');
 const png = require('./png');
 
 const KNOWN_BROKEN_FILE = path.join(__dirname, '..', 'fixtures', 'known-broken.json');
-const MIN_OPAQUE = 0.5; // a drawn card covers far more than half its area; a blank one ~0%
+// Borderless presets without art are about half transparent (the art area), the lowest real
+// card is 31% opaque; a card that failed to draw is under 1%.
+const MIN_OPAQUE = 0.1;
 
 /** Share of pixels that are mostly opaque (alpha >= 128) and nearly transparent (alpha < 16). */
 function coverage(img) {

@@ -38,6 +38,13 @@ file itself before it runs a command engine).
 - Image paths that start with `/` (frames, mana symbols, set symbols, watermarks, fonts)
   are Card Conjurer asset paths at commit `ccRef`, for example `/img/frames/m15/regular/m15FrameW.png`.
   The engine must ship or fetch the same files. Art in the sample cards is a `data:` URL.
+- Look frame files up **ignoring upper and lower case**, the way Windows does. Card
+  Conjurer's auto-frame asks for a few names in the wrong case (`/img/frames/etched/regular/holo/W.png`
+  for the file `w.png`, `/img/frames/m15/ub/pt/M.png` for `m.png`). The desktop app on Windows
+  finds them; the phone web app gets "not found" from GitHub and draws a blank card. The
+  references are drawn the desktop way, and cards people already saved keep these names, so
+  the engine has to find them too. `capture.json` lists the names fixed this way per card
+  (`caseFixed`).
 - `width` × `height` is the size today's app exports, margins included
   (`card.width × (1 + 2 × card.marginX)`). Draw at that size; a picture at another size
   fails unless `requireSameSize` is turned off.
