@@ -337,15 +337,106 @@
     back.addEventListener('click', (e) => e.target === back && close());
     document.body.appendChild(back);
   }
-  async function backupNow() {
-    dash.toast('Making the backup…');
-    try {
-      const w = await migrationPage();
-      const s = await w.SpellforgeMigrate.backupNow('spellforge-next');
-      dash.toast(`Backup saved: ${s.cards} cards, ${s.versions} older versions, ${s.deleted} deleted cards. Your GitHub sync key is left out on purpose.`);
-    } catch (err) {
-      dash.toast(`The backup could not be made: ${err.message || err}`, true);
-    }
+
+  // ---------------------------------------------------------------- Settings > Backup (zip)
+  // The same zip the main app's Settings > Backup makes (backup format 2 inside, plus a README),
+  // so a backup moves either way between the main app and this version. It is made and read in
+  // the migration page, which sees the live app's storage as it is: the zip holds this version's
+  // cards and the main app's, and importing only ever adds to this version.
+  const zipName = () => {
+    const d = new Date();
+    return `Spellforge backup ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const ZIP_README = (createdAt) =>
+    [
+      'Spellforge backup',
+      '',
+      `Made ${createdAt} in the Spellforge test version (web).`,
+      '',
+      'To load it: Spellforge > Settings > Backup > Import backup, in the main app or the test version.',
+      'Importing only adds. Nothing already in the app is changed or removed.',
+      'Your GitHub sync key is left out on purpose.',
+      '',
+      'Keep this file private: it has your cards and art in it.',
+      '',
+    ].join('\r\n');
+  window.SpellforgeBackupZip = {
+    async exportBackup(ctx) {
+      ctx.toast('Making the backup…');
+      try {
+        const w = await migrationPage();
+        const M = w.SpellforgeMigrate;
+        const createdAt = new Date().toISOString();
+        const name = zipName();
+        const sink = M.zip.blobSink();
+        const z = M.zip.createWriter(sink);
+        await z.add(`${name}.sfbackup`, M.backup.backupLines({ legacy: await M.backup.liveLegacy(), targetName: 'spellforge-next', app: 'spellforge-next-web', createdAt }));
+        await z.add('README.txt', ZIP_README(createdAt));
+        await z.finish();
+        const blob = sink.blob();
+        // Read it back before handing it over: the zip opens and the backup inside ends whole.
+        const b = await M.backup.openBackup(blob);
+        let summary = null;
+        for await (const line of b.source.lines()) if (line.startsWith('{"t":"end"')) summary = JSON.parse(line).summary;
+        if (!summary) throw new Error('the saved file did not read back whole');
+        let where = 'It is in your Downloads.';
+        if (typeof window.showSaveFilePicker === 'function') {
+          try {
+            const handle = await window.showSaveFilePicker({ suggestedName: `${name}.zip`, types: [{ description: 'Spellforge backup', accept: { 'application/zip': ['.zip'] } }] });
+            const out = await handle.createWritable();
+            await out.write(blob);
+            await out.close();
+            where = `Saved as ${handle.name}.`;
+          } catch (err) {
+            if (err && err.name === 'AbortError') return null;
+            saveBlob(blob, `${name}.zip`);
+          }
+        } else saveBlob(blob, `${name}.zip`);
+        await ctx.ask('Backup saved', [{ id: 'ok', label: 'OK', primary: true }], `${summary.cards} cards, ${summary.versions} older versions, ${summary.deleted} deleted cards, ${summary.templates} templates, ${summary.frames} frames and ${summary.fonts} fonts, plus collections, decks and settings. ${where} Keep it somewhere safe. To bring it back: Settings > Backup > Import backup, here or in the main app.`);
+        return summary;
+      } catch (err) {
+        ctx.toast(`Couldn't make the backup: ${err.message || err}`, true);
+        return null;
+      }
+    },
+    async importBackup(ctx, file) {
+      const go = await ctx.ask('Import this backup?', [{ id: '', label: 'Cancel' }, { id: 'go', label: 'Import', primary: true }], 'Importing only adds: cards and other things already in this test version stay as they are. Where a card here differs from the one in the backup, the backup\'s is kept as an older version.');
+      if (go !== 'go') return null;
+      ctx.toast('Importing the backup…');
+      try {
+        const w = await migrationPage();
+        const res = await w.SpellforgeMigrate.restoreFile(file, { targetName: 'spellforge-next' });
+        if (res.report && res.report.status !== 'done') throw new Error('the import did not finish. Nothing you already had was changed.');
+        const now = await w.SpellforgeMigrate.lastRun('spellforge-next').catch(() => null);
+        S.markDirty();
+        await seedSettings().catch(() => 0);
+        dash.refresh();
+        const added = (res.merged ? res.merged.added : 0) + ((res.report && res.report.stats && res.report.stats.cards) || 0);
+        await ctx.ask('Backup imported', [{ id: 'ok', label: 'OK', primary: true }], `${added ? `${added} items added.` : 'Everything in it was already here.'} This version now has ${now ? now.counts.cards : 'all its'} cards; nothing you already had was replaced.`);
+        return { cards: (res.report && res.report.stats && res.report.stats.cards) || 0, added, merged: res.merged };
+      } catch (err) {
+        await ctx.ask("Couldn't import that backup", [{ id: 'ok', label: 'OK', primary: true }], String(err.message || err));
+        return null;
+      }
+    },
+    pickAndImport(ctx) {
+      return new Promise((resolve) => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.zip,.sfbackup,application/zip,application/x-ndjson,application/json';
+        input.onchange = () => resolve(input.files && input.files[0] ? window.SpellforgeBackupZip.importBackup(ctx, input.files[0]) : null);
+        input.click();
+      });
+    },
+  };
+  function saveBlob(blob, filename) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
 
   // ---------------------------------------------------------------- files
@@ -678,7 +769,6 @@
       const rows = [];
       if (!standalone) rows.push({ icon: 'phone', label: 'Install on this phone', sub: 'Opens full screen, without the address bar', action: () => (deferredInstall ? deferredInstall.prompt() : dash.ask('Add to home screen', [{ id: 'ok', label: 'OK', primary: true }], 'In Chrome, tap ⋮ then "Add to Home screen" (or "Install app").')) });
       rows.push({ icon: 'trash', label: 'Recently deleted', sub: 'Restore a card deleted in this test version', action: () => restoreDeleted() });
-      rows.push({ icon: 'storage', label: 'Back up everything', sub: 'One file with every card, older version, template, frame and font in this test version', action: () => backupNow() });
       rows.push({ icon: 'storage', label: 'Your cards from the main app', sub: 'What was copied, Copy again, Restore a backup, Delete this version\'s copy', action: () => showDataPanel() });
       rows.push({ icon: 'info', label: 'This is the test version', sub: 'It copies your cards from the main Spellforge app on this device and never changes them there. Sync is off here.' });
       return rows;

@@ -335,6 +335,40 @@ async function runBase(base) {
     });
     check('a zip backup from the current app restores in the test version', zipRestore.zipLoaded && zipRestore.status === 'done' && CARDS.slice(0, 3).every((k) => zipRestore.listed.includes(k)), zipRestore.error || `status ${zipRestore.status}${zipRestore.missing ? `, missing ${JSON.stringify(zipRestore.missing).slice(0, 200)}` : ''}`);
 
+    // Settings > Backup in the test version: the same zip as the main app's (README.txt plus the
+    // .sfbackup), made without loading the main app's backup files, and it imports back add-only.
+    const zipRoundTrip = await page.evaluate(async () => {
+      const out = { shim: !!(window.SpellforgeBackupZip && window.SpellforgeBackupZip.exportBackup && window.SpellforgeBackupZip.pickAndImport) };
+      const said = [];
+      const ctx = { A: { platform: 'web' }, ask: async (title, buttons, detail) => (said.push(`${title}: ${detail || ''}`), 'go'), toast: (m) => said.push(m) };
+      const picker = window.showSaveFilePicker;
+      const make = URL.createObjectURL;
+      let blob = null;
+      window.showSaveFilePicker = undefined;
+      URL.createObjectURL = (b) => ((blob = b), make.call(URL, b));
+      try {
+        const summary = await window.SpellforgeBackupZip.exportBackup(ctx);
+        out.summary = summary;
+        const w = document.querySelector('iframe[src$="migrate/runner.html"]').contentWindow;
+        out.entries = blob ? (await w.SpellforgeMigrate.zip.entries(blob)).map((e) => e.name) : [];
+        out.loadedMainFiles = [...document.scripts].some((x) => /sfm-|backup-zip\.js/.test(x.src));
+        const first = await window.SpellforgeBackupZip.importBackup(ctx, new File([blob], 'Spellforge backup.zip', { type: 'application/zip' }));
+        out.first = first && first.added;
+        const again = await window.SpellforgeBackupZip.importBackup(ctx, new File([blob], 'Spellforge backup.zip', { type: 'application/zip' }));
+        out.again = again && again.added;
+      } catch (err) {
+        out.error = String((err && err.message) || err);
+      } finally {
+        window.showSaveFilePicker = picker;
+        URL.createObjectURL = make;
+      }
+      out.said = said.slice(-4);
+      out.listed = (await window.SpellforgeNextStore.list()).map((r) => r.key);
+      return out;
+    });
+    check('Settings > Backup makes a zip like the main app\'s', zipRoundTrip.shim && !zipRoundTrip.loadedMainFiles && zipRoundTrip.summary && zipRoundTrip.summary.cards >= 3 && zipRoundTrip.entries.includes('README.txt') && zipRoundTrip.entries.some((n) => /\.sfbackup$/.test(n)), zipRoundTrip.error || JSON.stringify({ summary: zipRoundTrip.summary, entries: zipRoundTrip.entries, said: zipRoundTrip.said }).slice(0, 400));
+    check('importing that zip adds nothing twice and keeps every card', zipRoundTrip.again === 0 && CARDS.slice(0, 3).every((k) => zipRoundTrip.listed.includes(k)), zipRoundTrip.error || JSON.stringify({ first: zipRoundTrip.first, again: zipRoundTrip.again, said: zipRoundTrip.said }).slice(0, 400));
+
     // 4. The editor (new editor on the new engine) with a migrated card.
     const ed = await ctx.newPage();
     await ed.goto(`${O}${base}creator/?open=${encodeURIComponent(CARDS[0])}`);
