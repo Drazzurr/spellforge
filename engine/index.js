@@ -3,7 +3,7 @@
  * Card data in, canvas / PNG out. No Card Conjurer code; assets are resolved through resolveAsset().
  */
 import { createAssets } from './assets.js';
-import { renderCard } from './render.js';
+import { renderCard, makeEnv } from './render.js';
 import { layoutTextBox } from './text/index.js';
 import { normalizeCard } from './card-model.js';
 
@@ -44,7 +44,7 @@ export function createEngine(opts = {}) {
       const c = normalizeCard(card);
       const box = (c.text || {})[boxKey];
       if (!box) return null;
-      return layoutTextBox(c, box, { assets, warn: () => {} });
+      return layoutTextBox(c, box, makeEnv(c, assets)); // same env as a render (W, H, x(), fieldValues, ...)
     },
     invalidate: (path) => assets.invalidate(path),
     addFont: (family, url) => assets.addFont(family, url),

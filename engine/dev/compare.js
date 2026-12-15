@@ -42,6 +42,7 @@ async function main() {
   const only = arg('--only') ? new Set(arg('--only').split(',')) : null;
   const refCache = arg('--ref-cache') ? path.resolve(arg('--ref-cache')) : null;
   const newOnly = process.argv.includes('--new-only');
+  const refOnly = process.argv.includes('--ref-only');
   fs.mkdirSync(outDir, { recursive: true });
   const cards = loadCards(path.resolve(arg('--cards'))).filter((c) => !only || only.has(c.id));
 
@@ -59,7 +60,7 @@ async function main() {
     return p;
   };
   let ref = newOnly ? null : await fresh(`${origin}/__ref/`, 'typeof loadCard === "function" && typeof drawCard === "function" && document.readyState === "complete"');
-  let neu = await fresh(`${origin}/__sf/engine/dev/render.html`, 'window.__engineReady === true');
+  let neu = refOnly ? null : await fresh(`${origin}/__sf/engine/dev/render.html`, 'window.__engineReady === true');
 
   const results = [];
   for (const { id, card } of cards) {
@@ -88,7 +89,7 @@ async function main() {
       }
     }
     let newPng = null, warnings = [];
-    try {
+    if (neu) try {
       const r = await neu.evaluate((json) => window.renderCard(json), JSON.stringify(card));
       newPng = r.png.split(',')[1];
       warnings = r.warnings;
@@ -98,7 +99,7 @@ async function main() {
     }
     if (newPng) fs.writeFileSync(path.join(outDir, `${safe}.new.png`), Buffer.from(newPng, 'base64'));
     if (refPng) fs.writeFileSync(path.join(outDir, `${safe}.ref.png`), Buffer.from(refPng, 'base64'));
-    if (refPng && newPng) {
+    if (refPng && newPng && neu) {
       const d = await neu.evaluate(async ([a, b]) => {
         const load = (s) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = 'data:image/png;base64,' + s; });
         const [ia, ib] = await Promise.all([load(a), load(b)]);
