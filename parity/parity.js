@@ -79,6 +79,7 @@ async function main() {
         thresholds: opt('--thresholds'),
         jobs: Number(opt('--jobs', 3)),
         keepRenders: flag('--keep-renders'),
+        pictures: !flag('--no-pictures'),
       });
       try {
         const r = JSON.parse(fs.readFileSync(path.join(report, 'report.json'), 'utf8'));

@@ -14,7 +14,7 @@ parentPort.on('message', (task) => {
     const r = compare(ref, cand, { threshold: task.th.threshold, regions: task.regions, diffScale: 5 });
     const verdict = judge(r, task.th);
     const pics = {};
-    if (!verdict.pass || task.allPictures) {
+    if (task.pictures !== false && (!verdict.pass || task.allPictures)) {
       fs.writeFileSync(task.pics.diff, png.encode(r.diffImage, { alpha: false }));
       fs.writeFileSync(task.pics.ref, png.encode(thumbnail(ref, 402), { alpha: false }));
       fs.writeFileSync(task.pics.cand, png.encode(thumbnail(cand, 402), { alpha: false }));
@@ -22,8 +22,10 @@ parentPort.on('message', (task) => {
       pics.ref = task.pics.ref;
       pics.cand = task.pics.cand;
     }
-    fs.writeFileSync(task.pics.small, png.encode(thumbnail(cand, 120), { alpha: false }));
-    pics.small = task.pics.small;
+    if (task.pictures !== false) {
+      fs.writeFileSync(task.pics.small, png.encode(thumbnail(cand, 120), { alpha: false }));
+      pics.small = task.pics.small;
+    }
     delete r.diffImage;
     parentPort.postMessage({ key: task.key, result: r, verdict, pics, ms: Date.now() - t });
   } catch (e) {

@@ -53,6 +53,9 @@ concurrency:
 
 env:
   PLAYWRIGHT_VERSION: 1.63.0
+  # The repository is public and card pictures show Wizards of the Coast frames: reports made
+  # here are text only, and reference images stay in the Actions cache (never uploaded).
+  PARITY_PICTURES: '0'
 
 jobs:
   parity:
@@ -110,18 +113,6 @@ jobs:
           path: parity/.golden
           key: ${{ steps.key.outputs.key }}
 
-      - name: Upload card data and fingerprints (no images)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: parity-card-data
-          retention-days: 14
-          if-no-files-found: ignore
-          path: |
-            parity/fixtures/cards/
-            parity/golden-manifest.json
-            parity/.golden/capture.json
-
       - name: Self-test (today's app against itself)
         timeout-minutes: 40
         if: inputs.selftest || github.event_name == 'push'
@@ -149,4 +140,9 @@ jobs:
           name: parity-report
           retention-days: 7
           if-no-files-found: ignore
-          path: parity/out/
+          path: |
+            parity/out/**/report.json
+            parity/out/**/summary.md
+            parity/out/**/junit.xml
+            parity/out/**/index.html
+            !parity/out/**/*.png
