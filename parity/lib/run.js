@@ -109,7 +109,7 @@ async function runCompare(opts) {
       th,
       regions: fixtures.regionsFor(fixtures.faceCard(f)),
       // Off where the report may be seen by anyone (a public repository's CI): the pictures show card frames.
-      pictures: opts.pictures !== false && process.env.PARITY_PICTURES !== '0',
+      pictures: opts.pictures ?? process.env.PARITY_PICTURES !== '0',
       pics: { diff: path.join(picDir, `${f.key}.diff.png`), ref: path.join(picDir, `${f.key}.ref.png`), cand: path.join(picDir, `${f.key}.new.png`), small: path.join(picDir, `${f.key}.small.png`) },
     });
     if (m.error) {

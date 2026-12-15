@@ -82,7 +82,7 @@ async function main() {
         thresholds: opt('--thresholds'),
         jobs: Number(opt('--jobs', 3)),
         keepRenders: flag('--keep-renders'),
-        pictures: !flag('--no-pictures'),
+        pictures: flag('--no-pictures') ? false : undefined,
       });
       try {
         const r = JSON.parse(fs.readFileSync(path.join(report, 'report.json'), 'utf8'));
@@ -106,7 +106,7 @@ async function main() {
         jobs: Number(opt('--jobs', 3)),
         per: Number(opt('--per', 25)),
         mutate: true,
-        pictures: !flag('--no-pictures'),
+        pictures: flag('--no-pictures') ? false : undefined,
       });
       try {
         const m = JSON.parse(fs.readFileSync(path.join(report, 'mutations.json'), 'utf8'));

@@ -54,7 +54,7 @@ module.exports.render = async (job) => {
   return job.key === 'creature' ? require(${JSON.stringify(path.join(__dirname, 'helpers', 'broken.js'))})(b) : b;
 };`);
   const report = path.join(dir, 'report');
-  const code = await runCompare({ engine: `module:${mod}`, golden, report, only: KEYS.join(','), log: () => {} });
+  const code = await runCompare({ engine: `module:${mod}`, golden, report, only: KEYS.join(','), pictures: true, log: () => {} });
   assert.equal(code, 1);
   const r = JSON.parse(fs.readFileSync(path.join(report, 'report.json'), 'utf8'));
   const by = Object.fromEntries(r.cards.map((c) => [c.key, c]));
@@ -113,4 +113,12 @@ test('every sample definition is well formed and keys are unique', () => {
   const presetIds = new Set(JSON.parse(fs.readFileSync(fixtures.PRESETS_FILE, 'utf8')).presets.map((p) => p.id));
   for (const s of samples) if (s.build.preset) assert.ok(presetIds.has(s.build.preset), s.build.preset);
   assert.equal(fixtures.load().fixtures.length, presetIds.size + 7 + samples.length);
+});
+
+test('with pictures off (CI in a public repository) the report has no images at all', async () => {
+  const { dir, golden } = setup();
+  const report = path.join(dir, 'report');
+  await runCompare({ engine: 'golden', golden, report, only: KEYS.join(','), pictures: false, log: () => {} });
+  const files = fs.readdirSync(report, { recursive: true }).map(String);
+  assert.deepEqual(files.filter((f) => f.endsWith('.png')), []);
 });
