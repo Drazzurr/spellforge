@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spellforge Test: your cards</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; color: #e8e4f0; background: #16131c; }
+  h1 { font-size: 1.4rem; } h2 { font-size: 1.05rem; margin-top: 1.6rem; }
+  table { border-collapse: collapse; width: 100%; } td { padding: .25rem .5rem; border-bottom: 1px solid #2c2638; } td:last-child { text-align: right; }
+  button, .sf-migrate-restore span { font: inherit; padding: .45rem .9rem; margin: .3rem .4rem .3rem 0; border-radius: 6px; border: 1px solid #6b5a8e; background: #2a2138; color: inherit; cursor: pointer; display: inline-block; }
+  .ok { color: #8fd694; } .bad { color: #f08a8a; } .muted { color: #a59cb5; }
+</style>
+</head>
+<body>
+<h1>Your cards in Spellforge Test</h1>
+<p class="muted">This page only reads the main Spellforge app's storage. It never changes or deletes anything there.</p>
+
+<h2>What the main app has on this device</h2>
+<table id="inv"><tr><td>Looking…</td><td></td></tr></table>
+
+<h2>Copy into the test version</h2>
+<button type="button" id="go">Copy now</button>
+<p id="result" aria-live="polite"></p>
+
+<h2>Backups</h2>
+<div id="panel"></div>
+
+<script src="codec.js"></script>
+<script src="legacy-web.js"></script>
+<script src="migrate.js"></script>
+<script src="backup.js"></script>
+<script src="autorun.js"></script>
+<script>
+(async () => {
+  const M = window.SpellforgeMigrate;
+  const target = new URLSearchParams(location.search).get('target') || M.DEFAULT_TARGET;
+  const row = (label, n) => `<tr><td>${label}</td><td>${n}</td></tr>`;
+  const count = (inv, db, store) => (inv.databases[db] && inv.databases[db].stores && inv.databases[db].stores[store] ? inv.databases[db].stores[store].count : 0);
+  async function showInventory() {
+    const inv = await M.legacyWeb.inventory();
+    document.getElementById('inv').innerHTML =
+      row('Saved cards', count(inv, 'spellforge', 'cards') + inv.looseCards.length) +
+      row('Older versions', count(inv, 'spellforge', 'history') + ((inv.databases.spellforge && inv.databases.spellforge.versionsInState) || 0)) +
+      row('Recently deleted cards', count(inv, 'spellforge', 'trash')) +
+      row('Templates', count(inv, 'spellforge-studio', 'templates')) +
+      row('My frames', count(inv, 'spellforge-frames', 'styles')) +
+      row('My fonts', count(inv, 'spellforge-fonts', 'fonts')) +
+      row('Settings, decks, collections and favorites', inv.localStorage.length);
+    window.__sfInventory = inv;
+  }
+  async function go() {
+    const out = document.getElementById('result');
+    out.textContent = 'Copying…';
+    const r = await M.start({ targetName: target, force: true, onProgress: (p) => (out.textContent = `Copying ${p.phase || ''}…`) });
+    window.__sfReport = r;
+    if (r.status === 'done') out.innerHTML = `<span class="ok">Done. ${r.verify.checked} items checked, all present and identical.</span>`;
+    else out.innerHTML = `<span class="bad">It did not finish: ${String(r.error || (r.verify && r.verify.missingCount + ' items missing') || 'unknown problem').replace(/</g, '&lt;')}. Nothing in the main app was changed.</span>`;
+  }
+  document.getElementById('go').addEventListener('click', go);
+  M.panel(document.getElementById('panel'), { targetName: target });
+  await showInventory().catch((e) => (document.getElementById('inv').innerHTML = row('Could not read: ' + String(e.message || e).replace(/</g, '&lt;'), '')));
+  document.body.dataset.ready = '1';
+})();
+</script>
+</body>
+</html>
