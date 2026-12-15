@@ -52,7 +52,7 @@
   async function go() {
     const out = document.getElementById('result');
     out.textContent = 'Copying…';
-    const r = await M.start({ targetName: target, onProgress: (p) => (out.textContent = `Copying ${p.phase || ''}…`) });
+    const r = await M.start({ targetName: target, force: true, onProgress: (p) => (out.textContent = `Copying ${p.phase || ''}…`) });
     window.__sfReport = r;
     if (r.status === 'done') out.innerHTML = `<span class="ok">Done. ${r.verify.checked} items checked, all present and identical.</span>`;
     else out.innerHTML = `<span class="bad">It did not finish: ${String(r.error || (r.verify && r.verify.missingCount + ' items missing') || 'unknown problem').replace(/</g, '&lt;')}. Nothing in the main app was changed.</span>`;

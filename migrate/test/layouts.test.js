@@ -119,3 +119,20 @@ test('the status page counts older versions in either layout', async () => {
   inv = await M.legacyWeb.inventory();
   assert.equal(inv.databases.spellforge.stores.history.count + inv.databases.spellforge.versionsInState, 2);
 });
+
+test('speed layout: an edit to a card with a full version list still counts as a change', async () => {
+  const M = fresh();
+  await seedLibrary({ layout: 'speed' });
+  const host = await openEditor('speed');
+  for (let i = 0; i < 22; i++) {
+    host.librarySet('Test Card 2', JSON.stringify(cardFrom(presets[2], 'Test Card 2', { infoNote: `e${i}` })));
+    await host.flush();
+    await sleep(2);
+  }
+  assert.equal((await M.start()).status, 'done');
+  host.librarySet('Test Card 2', JSON.stringify(cardFrom(presets[2], 'Test Card 2', { infoNote: 'one more' })));
+  await host.flush();
+  const r = await M.start();
+  assert.equal(r.status, 'done');
+  assert.equal(r.stats.updated, 1);
+});
