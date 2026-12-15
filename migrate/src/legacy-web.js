@@ -29,6 +29,11 @@
   ];
   /** Keys that hold user data (as opposed to settings or caches). */
   const LS_USER_DATA = ['sf-pending-writes', 'sf-decks', 'sf-sets', 'sf-favorites', 'sf-favorite-frames'];
+  /**
+   * localStorage keys that belong to the NEW app (the test version shares the site with the
+   * old one). They start with 'sfn:' and are never read as the old app's settings.
+   */
+  const NEW_APP_LS_PREFIX = 'sfn:';
 
   const reqP = (r) => new Promise((resolve, reject) => ((r.onsuccess = () => resolve(r.result)), (r.onerror = () => reject(r.error))));
 
@@ -129,6 +134,7 @@
         v = ls.getItem(k);
       } catch {}
       if (v == null) continue;
+      if (k.startsWith(NEW_APP_LS_PREFIX)) continue; // the new app's own keys, not the old app's
       if (LS_KEYS.includes(k) || k.startsWith('sf-')) values[k] = v;
       else if (NS.codec.looksLikeCard(v)) cards[k] = v; // a Card Conjurer save outside the library
       else others.push(k);
@@ -162,6 +168,18 @@
       ls,
       errors,
       readStore: (dbName, store, batch) => (dbs[dbName] ? readStore(dbs[dbName], store, batch) : (async function* () {})()),
+      /** One record by its key (read-only), or null. */
+      get: async (dbName, store, key) => {
+        const db = dbs[dbName];
+        if (!db || !db.objectStoreNames.contains(store)) return null;
+        return (await reqP(db.transaction(store, 'readonly').objectStore(store).get(key))) ?? null;
+      },
+      /** Every key of a store (no values). */
+      keys: async (dbName, store) => {
+        const db = dbs[dbName];
+        if (!db || !db.objectStoreNames.contains(store)) return [];
+        return reqP(db.transaction(store, 'readonly').objectStore(store).getAllKeys());
+      },
       close() {
         for (const d of Object.values(dbs)) if (d) d.close();
       },
@@ -281,6 +299,7 @@
       dbs,
       ls: { values: { ...(snap.localStorage || {}) }, cards: { ...(snap.looseCards || {}) }, others: [] },
       errors: [],
+      unreadable: Array.isArray(snap.unreadable) ? snap.unreadable : [],
       readStore: (dbName, store, batch = 25) =>
         (async function* () {
           const rows = dbs[dbName]?.stores?.[store]?.rows || [];
@@ -290,6 +309,6 @@
     };
   }
 
-  NS.legacyWeb = { LEGACY_DBS, LS_KEYS, LS_USER_DATA, open, openExisting, readStore, inventory, signature, snapshot, fromSnapshot, readLocalStorage };
+  NS.legacyWeb = { LEGACY_DBS, LS_KEYS, LS_USER_DATA, NEW_APP_LS_PREFIX, open, openExisting, readStore, inventory, signature, snapshot, fromSnapshot, readLocalStorage };
   if (typeof module !== 'undefined' && module.exports) module.exports = NS.legacyWeb;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

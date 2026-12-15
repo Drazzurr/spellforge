@@ -25,8 +25,22 @@
   if (NS.migrate) return;
   const { fingerprint, looksLikeCard } = NS.codec;
 
-  const MIGRATION_VERSION = 1;
-  const TARGET_VERSION = 1;
+  const MIGRATION_VERSION = 2;
+  const TARGET_VERSION = 2;
+  /**
+   * The only databases the migration may create or write. The old app's own databases
+   * (spellforge, spellforge-frames, spellforge-fonts, spellforge-studio) are never targets.
+   * 'spellforge-next' is the test version's copy; 'spellforge-v2' is the copy the promoted app
+   * makes at the live address.
+   */
+  const ALLOWED_TARGETS = ['spellforge-next', 'spellforge-v2'];
+  function checkTargetName(name) {
+    if (!ALLOWED_TARGETS.includes(name)) throw new Error(`"${name}" is not a storage the migration may write to (allowed: ${ALLOWED_TARGETS.join(', ')})`);
+    return name;
+  }
+  /** Card Conjurer's scratch copies: card-shaped, but not cards anyone saved. */
+  const TRANSIENT_KEYS = ['__temp_current_card_state__', '__spellforge_temp__'];
+  const isQuota = (err) => !!err && (err.name === 'QuotaExceededError' || /quota/i.test(String(err.message || err)));
   /** The new storage's stores. Every record keeps where it came from in `source`. */
   const TARGET_STORES = {
     cards: 'key', // { key, raw, card, format, status, error, createdAt, savedAt, editedAt, source, migratedAt }
@@ -37,7 +51,8 @@
     fonts: 'id', // { id, rawRecord, source }   (My fonts)
     settings: 'key', // { key, value, source }  (localStorage strings exactly)
     state: 'key', // { key, rawRecord, source } (auto-save, previews)
-    meta: 'key', // { key:'run', ... } progress, results
+    meta: 'key', // { key:'run', ... } progress, results; 'imp:<store>\0<id>' import ledger
+    superseded: 'id', // { id, store, itemId, record, note, at } copies that lost to another copy
   };
 
   const reqP = (r) => new Promise((resolve, reject) => ((r.onsuccess = () => resolve(r.result)), (r.onerror = () => reject(r.error))));
@@ -56,6 +71,7 @@
   }
   /** The new storage as a tiny interface, so the desktop app can use files instead. */
   async function idbTarget(env = {}, name) {
+    checkTargetName(name);
     const idb = env.indexedDB || root.indexedDB;
     const db = await openTargetDb(idb, name);
     const run = (store, mode, fn) =>
@@ -124,13 +140,32 @@
     }
   }
 
+  // ------------------------------------------------------------------ import ledger
+  // One small meta row per item copied: which text of the old app's item was copied. It is how
+  // a rerun tells "deleted in the new app" (skip it) from "new in the old app" (copy it).
+  const ledgerKey = (store, id) => `imp:${store}\u0000${id}`;
+  const ledgerGet = (T, store, id) => T.get('meta', ledgerKey(store, id)).catch(() => null);
+  const ledgerRec = (store, id, fp, now) => ['meta', { key: ledgerKey(store, id), fp, at: now }];
+
+  /** A copy that lost to another one: kept in the 'superseded' store, out of the app's lists. */
+  function supersededRec(store, itemId, record, note, now) {
+    const fp = fingerprint(contentOf(record));
+    return ['superseded', { id: `${store}\u0000${itemId}\u0000${fp}`, store, itemId, record, note, at: now }];
+  }
+  const contentOf = (r) => (r && typeof r.raw === 'string' ? r.raw : JSON.stringify(r ? r.rawRecord ?? r.raw ?? r.value ?? null : null));
+  const editedInNewApp = (r) => !!(r && r.editedAt && r.editedAt > (r.migratedAt || 0));
+
   /**
    * Writes the current version of a card. Handles reruns:
-   *  - same text already there: nothing to do (converts again only if the converter is newer)
-   *  - edited in the new app since it was migrated: new app wins, old app's copy -> history
+   *  - same text already there, or the old app's text hasn't changed since it was copied: nothing
+   *    to do (converts again only if the converter is newer)
+   *  - deleted in the new app since it was copied, old app unchanged: stays deleted
+   *  - edited in the new app since it was copied: new app wins, old app's copy -> history
    *  - otherwise: old app's newer copy becomes current, the previous one -> history
+   * With addOnly (restoring a backup) nothing current is replaced: a different text goes to
+   * history, and a card the new app deleted is put back (the person asked for the restore).
    */
-  async function putCurrentCard(T, converter, cand, stats, now) {
+  async function putCurrentCard(T, converter, cand, stats, now, addOnly = false) {
     const fp = fingerprint(cand.raw);
     const existing = await T.get('cards', cand.key);
     const conv = () => convertWith(converter, cand.raw, { key: cand.key, kind: 'card' });
@@ -139,65 +174,107 @@
       if (c.status !== 'converted') stats.rawOnly++;
       return { key: cand.key, raw: cand.raw, card: c.card, format: c.format, status: c.status, error: c.error, createdAt: cand.createdAt || cand.savedAt || now, savedAt: cand.savedAt || now, editedAt: null, source: { ...cand.source, fingerprint: fp }, migratedAt: now };
     };
+    const asVersion = (note) => ['history', { id: versionId(cand.key, cand.savedAt, cand.raw), key: cand.key, raw: cand.raw, savedAt: cand.savedAt || now, source: { ...cand.source, fingerprint: fp, note } }];
     if (!existing) {
-      await T.put('cards', record());
+      const led = addOnly ? null : await ledgerGet(T, 'cards', cand.key);
+      if (led && led.fp === fp) {
+        stats.keptDeleted++; // deleted or renamed in the new app; the old app hasn't changed it
+        return;
+      }
+      if (led) {
+        // Deleted in the new app, then changed in the old one: kept in the new trash, not brought back.
+        await T.putMany([['trash', { id: `old-app:${cand.key}\u0000${fp}`, key: cand.key, raw: cand.raw, deletedAt: now, source: { ...cand.source, fingerprint: fp, note: 'changed in the old app after it was deleted in the new one' } }], ledgerRec('cards', cand.key, fp, now)]);
+        stats.conflicts++;
+        return;
+      }
+      await T.putMany([['cards', record()], ledgerRec('cards', cand.key, fp, now)]);
       stats.cards++;
       return;
     }
-    if (existing.source && existing.source.fingerprint === fp) {
-      // Already migrated. Convert again only if a newer converter is available.
+    if ((existing.source && existing.source.fingerprint === fp) || existing.raw === cand.raw) {
+      // Already copied (and maybe edited in the new app since). Convert again only if a newer converter is available.
       const want = converter && converter.version;
-      if (want && (existing.status !== 'converted' || !existing.format || existing.format.version < want)) {
+      if (existing.raw === cand.raw && want && (existing.status !== 'converted' || !existing.format || existing.format.version < want)) {
         const c = conv();
         if (c.status === 'converted') await T.put('cards', { ...existing, card: c.card, format: c.format, status: c.status, error: undefined });
       }
       stats.unchanged++;
       return;
     }
-    if (existing.raw === cand.raw) {
-      stats.unchanged++;
+    const ledNow = addOnly ? null : await ledgerGet(T, 'cards', cand.key);
+    if (ledNow && ledNow.fp === fp) {
+      stats.unchanged++; // this old-app text was already dealt with on an earlier run
       return;
     }
-    const editedInNewApp = existing.editedAt && existing.editedAt > (existing.migratedAt || 0);
-    if (editedInNewApp) {
-      // The card was changed in the new app: keep that, file the old app's copy as a version.
-      await T.put('history', { id: `old-app:${cand.key}:${fp}`, key: cand.key, raw: cand.raw, savedAt: cand.savedAt || now, source: { ...cand.source, fingerprint: fp, note: 'changed in the old app after the card was edited in the new one' } });
+    if (addOnly || editedInNewApp(existing)) {
+      // The new app's card stays; the other copy is filed as a version of it.
+      const writes = [asVersion(addOnly ? 'from a backup file' : 'changed in the old app after the card was edited in the new one')];
+      if (!addOnly) writes.push(ledgerRec('cards', cand.key, fp, now));
+      await T.putMany(writes);
       stats.conflicts++;
       return;
     }
-    // The old app has a newer copy: it becomes current; what we had goes to history first.
+    // The old app has a newer copy: it becomes current; what we had goes to history first
+    // (under the same id the old app's own version of that text gets, so it is stored once).
     await T.putMany([
-      ['history', { id: `replaced:${cand.key}:${existing.source?.fingerprint || fingerprint(existing.raw || '')}`, key: cand.key, raw: existing.raw, savedAt: existing.savedAt, source: { ...(existing.source || {}), note: 'replaced by a newer copy from the old app' } }],
+      ['history', { id: versionId(cand.key, existing.savedAt, existing.raw || ''), key: cand.key, raw: existing.raw, savedAt: existing.savedAt, source: { ...(existing.source || {}), note: 'replaced by a newer copy from the old app' } }],
       ['cards', { ...record(), createdAt: existing.createdAt || cand.createdAt || now }],
+      ledgerRec('cards', cand.key, fp, now),
     ]);
     stats.updated++;
   }
 
   /**
-   * Writes a non-card record. Same content already there: nothing to do. Different content:
-   *  - if the new app has edited it since it was migrated, the new app's copy stays and the
-   *    old app's copy is stored beside it (id + '~old-app~' + fingerprint)
-   *  - otherwise the old app's copy replaces it, and the replaced copy is kept beside it
-   *    (except for previews, auto-save and settings, which the old app itself overwrites).
+   * Writes a non-card record (version, deleted card, template, frame, font, setting, state).
+   *  - same content there, or the old app's content hasn't changed since it was copied: nothing to do
+   *  - deleted in the new app since it was copied, old app unchanged: stays deleted
+   *  - edited in the new app since (or restoring a backup): the new app's copy stays and the
+   *    other copy goes to the 'superseded' store
+   *  - otherwise the old app's copy replaces it; the replaced copy goes to 'superseded'
+   *    (except previews, auto-save and settings, which the old app itself overwrites)
    */
-  async function putIfNew(T, store, rec, stats, counter, now = Date.now()) {
+  async function putIfNew(T, store, rec, stats, counter, now = Date.now(), addOnly = false) {
     const idField = TARGET_STORES[store];
     const id = rec[idField];
-    const content = (r) => JSON.stringify(r.rawRecord ?? r.raw ?? r.value ?? null);
+    const fp = fingerprint(contentOf(rec));
+    rec = { ...rec, migratedAt: now, editedAt: null, source: { ...(rec.source || {}), fingerprint: (rec.source && rec.source.fingerprint) || fp, contentFingerprint: fp } };
     const existing = await T.get(store, id);
-    rec = { ...rec, migratedAt: now, editedAt: null };
-    if (existing && content(existing) === content(rec)) {
+    if (existing && (contentOf(existing) === contentOf(rec) || (existing.source && existing.source.contentFingerprint === fp))) {
       stats.unchanged++;
       return;
     }
-    if (existing && existing.editedAt && existing.editedAt > (existing.migratedAt || 0)) {
-      await T.put(store, { ...rec, [idField]: `${id}~old-app~${fingerprint(content(rec))}`, source: { ...(rec.source || {}), note: 'changed in the old app after it was edited in the new one' } });
+    if (!existing) {
+      const led = addOnly ? null : await ledgerGet(T, store, id);
+      if (led && led.fp === fp) {
+        stats.keptDeleted++;
+        return;
+      }
+      if (led) {
+        await T.putMany([supersededRec(store, id, rec, 'changed in the old app after it was deleted in the new one', now), ledgerRec(store, id, fp, now)]);
+        stats.conflicts++;
+        return;
+      }
+      await T.putMany([[store, rec], ledgerRec(store, id, fp, now)]);
+      stats[counter]++;
+      return;
+    }
+    const ledNow = addOnly ? null : await ledgerGet(T, store, id);
+    if (ledNow && ledNow.fp === fp) {
+      stats.unchanged++;
+      return;
+    }
+    if (addOnly || editedInNewApp(existing)) {
+      const writes = [supersededRec(store, id, rec, addOnly ? 'from a backup file' : 'changed in the old app after it was edited in the new one', now)];
+      if (!addOnly) writes.push(ledgerRec(store, id, fp, now));
+      await T.putMany(writes);
       stats.conflicts++;
       return;
     }
     const overwrites = store === 'settings' || store === 'state';
-    if (existing && !overwrites) await T.put(store, { ...existing, [idField]: `${id}~${fingerprint(content(existing))}`, source: { ...(existing.source || {}), note: 'earlier copy, replaced by a newer one from the old app' } });
-    await T.put(store, rec);
+    const writes = [];
+    if (!overwrites) writes.push(supersededRec(store, id, existing, 'earlier copy, replaced by a newer one from the old app', now));
+    writes.push([store, rec], ledgerRec(store, id, fp, now));
+    await T.putMany(writes);
     stats[counter]++;
   }
 
@@ -210,19 +287,30 @@
    *   onProgress ({ phase, done }) => void
    * Returns the report that is also stored as meta 'run'.
    */
-  async function run({ source, target: T, converter = null, onProgress = () => {}, now = Date.now(), label = 'old app', metaKey = 'run' }) {
-    const stats = { cards: 0, updated: 0, unchanged: 0, conflicts: 0, rawOnly: 0, history: 0, derived: 0, followedDeletes: 0, trash: 0, templates: 0, frames: 0, fonts: 0, settings: 0, state: 0, looseCards: 0, journalVersions: 0, pendingDeletes: 0, errors: [] };
+  async function run({ source, target: T, converter = null, onProgress = () => {}, now = Date.now(), label = 'old app', metaKey = 'run', addOnly = false }) {
+    const stats = { cards: 0, updated: 0, unchanged: 0, conflicts: 0, keptDeleted: 0, rawOnly: 0, history: 0, derived: 0, followedDeletes: 0, renames: 0, trash: 0, templates: 0, frames: 0, fonts: 0, settings: 0, state: 0, looseCards: 0, recovered: 0, journalVersions: 0, pendingDeletes: 0, errors: [] };
+    const putCard = (cand) => putCurrentCard(T, converter, cand, stats, now, addOnly);
+    const put = (store, rec, counter) => putIfNew(T, store, rec, stats, counter, now, addOnly);
     const prev = (await T.get('meta', metaKey).catch(() => null)) || null;
     const report = { key: metaKey, migrationVersion: MIGRATION_VERSION, status: 'running', startedAt: now, finishedAt: null, runs: ((prev && prev.runs) || 0) + 1, firstRunAt: (prev && prev.firstRunAt) || now, label, stats, converter: converter ? { id: converter.id, version: converter.version } : null };
     await T.put('meta', report);
+    // The first "storage full" stops the whole run: carrying on would only keep the disk full,
+    // and on a shared site that is space the old app needs for its own saves.
+    let quotaHit = null;
     const step = async (phase, fn) => {
+      if (quotaHit) return;
       onProgress({ phase, done: false });
       try {
         await fn();
       } catch (err) {
+        if (isQuota(err)) quotaHit = { phase, message: String((err && err.message) || err) };
         stats.errors.push({ phase, message: String((err && err.message) || err) });
       }
       onProgress({ phase, done: true });
+    };
+    const itemError = (phase, key, err) => {
+      if (isQuota(err)) throw err;
+      stats.errors.push({ phase, key, message: String((err && err.message) || err) });
     };
     const ls = source.ls || { values: {}, cards: {} };
 
@@ -239,6 +327,7 @@
     }
     const looseCards = new Map(Object.entries(ls.cards || {}));
     const seenKeys = new Set();
+    const seenFps = new Map(); // fingerprint of each old current card -> its name (finds renames)
 
     await step('cards', async () => {
       for await (const batch of source.readStore('spellforge', 'cards')) {
@@ -258,19 +347,17 @@
             if (pend && pend.json !== value.json && (pend.at || 0) >= (value.savedAt || 0)) {
               // The unfinished write is newer than what landed: that's the card as last saved.
               current = { ...base, raw: pend.json, savedAt: pend.at, source: { db: 'localStorage', key: 'sf-pending-writes', at: pend.at } };
-              extra.push({ id: `old-db:${value.key}:${fingerprint(value.json)}`, raw: value.json, savedAt: value.savedAt || 0, source: base.source });
+              extra.push({ id: versionId(value.key, value.savedAt, value.json), raw: value.json, savedAt: value.savedAt || 0, source: base.source });
               stats.journalVersions++;
             } else if (pend && pend.json !== value.json) {
-              extra.push({ id: `journal:${value.key}:${fingerprint(pend.json)}`, raw: pend.json, savedAt: pend.at, source: { db: 'localStorage', key: 'sf-pending-writes' } });
+              extra.push({ id: versionId(value.key, pend.at, pend.json), raw: pend.json, savedAt: pend.at, source: { db: 'localStorage', key: 'sf-pending-writes' } });
             }
-            if (loose && loose !== current.raw) extra.push({ id: `loose:${value.key}:${fingerprint(loose)}`, raw: loose, savedAt: 0, source: { db: 'localStorage', key: value.key, note: 'Card Conjurer save outside the library' } });
-            await putCurrentCard(T, converter, current, stats, now);
-            for (const h of extra) {
-              await T.put('history', { id: h.id, key: value.key, raw: h.raw, savedAt: h.savedAt, source: { ...h.source, fingerprint: fingerprint(h.raw) } });
-              stats.history++;
-            }
+            if (loose && loose !== current.raw) extra.push({ id: versionId(value.key, 0, loose), raw: loose, savedAt: 0, source: { db: 'localStorage', key: value.key, note: 'Card Conjurer save outside the library' } });
+            seenFps.set(fingerprint(current.raw), value.key);
+            await putCard(current);
+            for (const h of extra) await put('history', { id: h.id, key: value.key, raw: h.raw, savedAt: h.savedAt, source: { ...h.source, fingerprint: fingerprint(h.raw) } }, 'history');
           } catch (err) {
-            stats.errors.push({ phase: 'cards', key: value && value.key, message: String((err && err.message) || err) });
+            itemError('cards', value && value.key, err);
           }
         }
         onProgress({ phase: 'cards', count: stats.cards + stats.updated + stats.unchanged });
@@ -279,22 +366,29 @@
       for (const [key, pend] of journalSets) {
         if (seenKeys.has(key)) continue;
         seenKeys.add(key);
-        await putCurrentCard(T, converter, { key, raw: pend.json, savedAt: pend.at, createdAt: pend.at, source: { db: 'localStorage', key: 'sf-pending-writes', at: pend.at } }, stats, now);
+        seenFps.set(fingerprint(pend.json), key);
+        await putCard({ key, raw: pend.json, savedAt: pend.at, createdAt: pend.at, source: { db: 'localStorage', key: 'sf-pending-writes', at: pend.at } });
         stats.journalVersions++;
         const loose = looseCards.get(key);
-        if (loose && loose !== pend.json) await T.put('history', { id: `loose:${key}:${fingerprint(loose)}`, key, raw: loose, savedAt: 0, source: { db: 'localStorage', key, fingerprint: fingerprint(loose) } });
+        if (loose && loose !== pend.json) await put('history', { id: versionId(key, 0, loose), key, raw: loose, savedAt: 0, source: { db: 'localStorage', key, fingerprint: fingerprint(loose) } }, 'history');
       }
       for (const [key, raw] of looseCards) {
         if (seenKeys.has(key)) continue;
+        if (TRANSIENT_KEYS.includes(key)) {
+          // Card Conjurer's scratch copy, not a saved card: kept, but not shown as a card.
+          await put('state', { key: `recovered:${key}`, rawRecord: raw, source: { db: 'localStorage', key, note: 'Card Conjurer scratch copy left behind' } }, 'recovered');
+          continue;
+        }
         seenKeys.add(key);
-        await putCurrentCard(T, converter, { key, raw, savedAt: 0, createdAt: 0, source: { db: 'localStorage', key, note: 'Card Conjurer save outside the library' } }, stats, now);
+        seenFps.set(fingerprint(raw), key);
+        await putCard({ key, raw, savedAt: 0, createdAt: 0, source: { db: 'localStorage', key, note: 'Card Conjurer save outside the library' } });
         stats.looseCards++;
       }
       // A delete the old editor hadn't finished: the card is kept (nothing is ever deleted
       // by the migration) and the deleted copy also goes to the trash, like the old app would.
       for (const o of journal) {
         if (o && o.t === 'rm' && typeof o.key === 'string' && typeof o.json === 'string') {
-          await T.put('trash', { id: `journal-rm:${o.key}:${o.at || 0}`, key: o.key, raw: o.json, deletedAt: o.at || 0, source: { db: 'localStorage', key: 'sf-pending-writes', fingerprint: fingerprint(o.json) } });
+          await put('trash', { id: `journal-rm:${o.key}:${o.at || 0}`, key: o.key, raw: o.json, deletedAt: o.at || 0, source: { db: 'localStorage', key: 'sf-pending-writes', fingerprint: fingerprint(o.json) } }, 'trash');
           stats.pendingDeletes++;
         }
       }
@@ -304,39 +398,20 @@
     // rows in the state store (after it). The live app's daily tidy moves the first into the
     // second, so the same version can show up in either place between runs: it gets one id
     // from its content, and is stored once.
+    const oldVersions = new Map(); // card name -> fingerprints of its old versions (for deletes)
+    const noteVersion = (key, raw) => {
+      if (!oldVersions.has(key)) oldVersions.set(key, new Set());
+      oldVersions.get(key).add(fingerprint(raw));
+    };
     await step('history', async () => {
       for await (const batch of source.readStore('spellforge', 'history')) {
         for (const { key: pk, value } of batch) {
           const raw = value && typeof value.json === 'string' ? value.json : null;
+          if (raw != null) noteVersion(value.key, raw);
           const rec = raw != null ? { id: versionId(value.key, value.savedAt, raw), key: value.key, raw, savedAt: value.savedAt || 0, source: { db: 'spellforge', store: 'history', pk, fingerprint: fingerprint(raw) } } : { id: `spellforge/history/${pk}`, key: value && value.key, raw: null, rawRecord: value, source: { db: 'spellforge', store: 'history', pk } };
-          await putIfNew(T, 'history', rec, stats, 'history');
+          await put('history', rec, 'history');
         }
       }
-    });
-
-    // A card deleted in the old app after it was copied: the deleted copy is in the old
-    // trash and the old app has no card by that name any more. If the new storage still has
-    // exactly that text as the current card (not edited in the new app since), it moves to the
-    // new app's trash too, so it doesn't come back. Only on that exact evidence, never just
-    // because a card is missing from the old storage.
-    const cardsReadFully = () => !stats.errors.some((e) => e.phase === 'cards');
-    async function followDelete(key, raw) {
-      if (seenKeys.has(key) || !cardsReadFully()) return;
-      const cur = await T.get('cards', key);
-      if (!cur || cur.raw !== raw || (cur.editedAt && cur.editedAt > (cur.migratedAt || 0))) return;
-      await T.del('cards', key);
-      stats.followedDeletes++;
-    }
-
-    await step('trash', async () => {
-      for await (const batch of source.readStore('spellforge', 'trash')) {
-        for (const { key: pk, value } of batch) {
-          const raw = value && typeof value.json === 'string' ? value.json : null;
-          await putIfNew(T, 'trash', { id: `spellforge/trash/${pk}`, key: value && value.key, raw, rawRecord: raw == null ? value : undefined, deletedAt: (value && value.deletedAt) || 0, source: { db: 'spellforge', store: 'trash', pk, fingerprint: raw != null ? fingerprint(raw) : null } }, stats, 'trash');
-          if (raw != null && typeof value.key === 'string') await followDelete(value.key, raw);
-        }
-      }
-      for (const o of journal) if (o && o.t === 'rm' && typeof o.key === 'string' && typeof o.json === 'string') await followDelete(o.key, o.json);
     });
 
     await step('state', async () => {
@@ -351,7 +426,8 @@
           // An old version kept in the state store (speed update).
           if (sk.startsWith('hist:') && value && typeof value.json === 'string') {
             const key = histCard(sk, value);
-            await putIfNew(T, 'history', { id: versionId(key, value.savedAt, value.json), key, raw: value.json, savedAt: value.savedAt || 0, source: { db: 'spellforge', store: 'state', pk: sk, fingerprint: fingerprint(value.json) } }, stats, 'history');
+            noteVersion(key, value.json);
+            await put('history', { id: versionId(key, value.savedAt, value.json), key, raw: value.json, savedAt: value.savedAt || 0, source: { db: 'spellforge', store: 'state', pk: sk, fingerprint: fingerprint(value.json) } }, 'history');
             continue;
           }
           // The editor's unsaved card is the newest of the auto-save and an unfinished write.
@@ -359,12 +435,70 @@
           if (pk === 'autosave') {
             for (const o of journal) if (o && o.t === 'state' && o.value && o.value.key === 'autosave' && (o.value.savedAt || 0) > ((rec && rec.savedAt) || 0)) rec = o.value;
           }
-          await putIfNew(T, 'state', { key: String(pk), rawRecord: rec, source: { db: 'spellforge', store: 'state' } }, stats, 'state');
+          await put('state', { key: sk, rawRecord: rec, source: { db: 'spellforge', store: 'state' } }, 'state');
         }
       }
       // An auto-save that only exists in the journal.
       for (const o of journal) {
-        if (o && o.t === 'state' && o.value && typeof o.value.key === 'string' && !(await T.get('state', o.value.key))) await putIfNew(T, 'state', { key: o.value.key, rawRecord: o.value, source: { db: 'localStorage', key: 'sf-pending-writes' } }, stats, 'state');
+        if (o && o.t === 'state' && o.value && typeof o.value.key === 'string' && !(await T.get('state', o.value.key))) await put('state', { key: o.value.key, rawRecord: o.value, source: { db: 'localStorage', key: 'sf-pending-writes' } }, 'state');
+      }
+    });
+
+    // A card deleted in the old app after it was copied: the deleted copy is in the old trash
+    // and the old app has no card by that name any more. The new copy follows it into the trash
+    // when the new storage's card (not edited in the new app since) is the deleted text itself
+    // or one of that card's earlier versions (edited, then deleted, between two runs). Only on
+    // that evidence, never just because a card is missing from the old storage, and only once
+    // per deleted copy, so a card put back in the new app stays.
+    const cardsReadFully = () => !stats.errors.some((e) => e.phase === 'cards' || e.phase === 'history' || e.phase === 'state');
+    async function retire(key, cur, why) {
+      // Its text stays as a version, so nothing is lost even if the evidence was wrong.
+      await put('history', { id: versionId(key, cur.savedAt, cur.raw), key, raw: cur.raw, savedAt: cur.savedAt || 0, source: { ...(cur.source || {}), note: why } }, 'history');
+      await T.del('cards', key);
+    }
+    async function followDelete(key, raw, deletedAt) {
+      if (addOnly || seenKeys.has(key) || !cardsReadFully()) return;
+      const mark = `fol:${key}\u0000${fingerprint(raw)}`;
+      if (await T.get('meta', mark)) return;
+      const cur = await T.get('cards', key);
+      if (!cur || editedInNewApp(cur)) return;
+      const same = cur.raw === raw;
+      const earlier = !same && oldVersions.has(key) && oldVersions.get(key).has(fingerprint(cur.raw)) && (deletedAt || 0) >= (cur.savedAt || 0);
+      if (!same && !earlier) return;
+      await retire(key, cur, 'deleted in the old app');
+      await T.put('meta', { key: mark, at: now });
+      stats.followedDeletes++;
+    }
+
+    const oldTrashKeys = new Set();
+    await step('trash', async () => {
+      for await (const batch of source.readStore('spellforge', 'trash')) {
+        for (const { key: pk, value } of batch) {
+          const raw = value && typeof value.json === 'string' ? value.json : null;
+          if (value && typeof value.key === 'string') oldTrashKeys.add(value.key);
+          await put('trash', { id: `spellforge/trash/${pk}`, key: value && value.key, raw, rawRecord: raw == null ? value : undefined, deletedAt: (value && value.deletedAt) || 0, source: { db: 'spellforge', store: 'trash', pk, fingerprint: raw != null ? fingerprint(raw) : null } }, 'trash');
+          if (raw != null && typeof value.key === 'string') await followDelete(value.key, raw, value.deletedAt);
+        }
+      }
+      for (const o of journal) if (o && o.t === 'rm' && typeof o.key === 'string' && typeof o.json === 'string') await followDelete(o.key, o.json, o.at);
+      // A rename in the old app leaves no deleted copy: the old name is gone and the same text
+      // is now under another name. The copy under the old name goes (its text is the renamed card).
+      if (addOnly || !cardsReadFully()) return;
+      const gone = []; // names only, not the cards (they can hold big art)
+      const look = (c) => {
+        if (seenKeys.has(c.key) || oldTrashKeys.has(c.key) || !c.migratedAt || editedInNewApp(c)) return;
+        const to = seenFps.get(fingerprint(c.raw || ''));
+        if (to && to !== c.key) gone.push({ key: c.key, to, fp: fingerprint(c.raw) });
+      };
+      await (T.each ? T.each('cards', look) : T.all('cards').then((all) => all.forEach(look)));
+      for (const g of gone) {
+        const mark = `fol:${g.key}\u0000${g.fp}`;
+        if (await T.get('meta', mark)) continue;
+        const c = await T.get('cards', g.key);
+        if (!c || editedInNewApp(c)) continue;
+        await retire(g.key, c, `renamed to "${g.to}" in the old app`);
+        await T.put('meta', { key: mark, at: now });
+        stats.renames++;
       }
     });
 
@@ -373,29 +507,40 @@
         for (const { key: pk, value } of batch) {
           const id = String((value && value.id) ?? pk);
           const c = value && value.card ? convertWith(converter, value.card, { key: id, kind: 'template' }) : { card: null, format: null, status: 'raw' };
-          await putIfNew(T, 'templates', { id, name: value && value.name, createdAt: value && value.createdAt, thumb: value && value.thumb, rawRecord: value, card: c.card, format: c.format, status: c.status, error: c.error, source: { db: 'spellforge-studio', store: 'templates' } }, stats, 'templates');
+          await put('templates', { id, name: value && value.name, createdAt: value && value.createdAt, thumb: value && value.thumb, rawRecord: value, card: c.card, format: c.format, status: c.status, error: c.error, source: { db: 'spellforge-studio', store: 'templates' } }, 'templates');
         }
       }
     });
 
     await step('frames', async () => {
-      for await (const batch of source.readStore('spellforge-frames', 'styles')) for (const { key: pk, value } of batch) await putIfNew(T, 'frames', { id: String((value && value.id) ?? pk), rawRecord: value, source: { db: 'spellforge-frames', store: 'styles' } }, stats, 'frames');
+      for await (const batch of source.readStore('spellforge-frames', 'styles')) for (const { key: pk, value } of batch) await put('frames', { id: String((value && value.id) ?? pk), rawRecord: value, source: { db: 'spellforge-frames', store: 'styles' } }, 'frames');
     });
 
     await step('fonts', async () => {
-      for await (const batch of source.readStore('spellforge-fonts', 'fonts')) for (const { key: pk, value } of batch) await putIfNew(T, 'fonts', { id: String((value && value.id) ?? pk), rawRecord: value, source: { db: 'spellforge-fonts', store: 'fonts' } }, stats, 'fonts');
+      for await (const batch of source.readStore('spellforge-fonts', 'fonts')) for (const { key: pk, value } of batch) await put('fonts', { id: String((value && value.id) ?? pk), rawRecord: value, source: { db: 'spellforge-fonts', store: 'fonts' } }, 'fonts');
     });
 
     await step('settings', async () => {
-      for (const [key, value] of Object.entries(ls.values || {})) await putIfNew(T, 'settings', { key, value, source: { db: 'localStorage' } }, stats, 'settings');
+      for (const [key, value] of Object.entries(ls.values || {})) await put('settings', { key, value, source: { db: 'localStorage' } }, 'settings');
     });
 
-    const result = await verify({ source, target: T });
-    report.verify = result;
-    report.status = stats.errors.length || !result.ok ? 'failed' : 'done';
+    // Files the old app has but that couldn't be read (desktop: locked or offline files).
+    const unreadable = Array.isArray(source.unreadable) ? source.unreadable : [];
+    if (quotaHit) {
+      report.status = 'failed';
+      report.reason = 'storage-full';
+      report.verify = null;
+    } else {
+      const result = await verify({ source, target: T });
+      report.verify = result;
+      report.status = stats.errors.length || !result.ok ? 'failed' : unreadable.length ? 'incomplete' : 'done';
+    }
+    if (unreadable.length) report.unreadable = unreadable.slice(0, 200);
     report.finishedAt = Date.now();
     report.lastOkAt = report.status === 'done' ? report.finishedAt : (prev && prev.lastOkAt) || null;
-    await T.put('meta', report);
+    await T.put('meta', report).catch((err) => {
+      if (!isQuota(err)) throw err; // a full disk can refuse even this small write
+    });
     return report;
   }
 
@@ -413,8 +558,10 @@
 
   // ------------------------------------------------------------------ verify
   /**
-   * Confirms every old item is in the new storage with identical text. Re-reads the old
-   * storage (read-only). Returns { ok, checked, missing: [{ what, key }] }.
+   * Confirms every old item is in the new storage with identical text (compared by length and
+   * two independent hashes of the whole text), or was deliberately removed in the new app after
+   * it was copied (the import ledger says that exact text was copied). Re-reads the old storage
+   * (read-only). Returns { ok, checked, missing: [{ what, key }] }.
    */
   async function verify({ source, target: T }) {
     const missing = [];
@@ -428,40 +575,54 @@
     // One record at a time: a library with big uploaded art can be hundreds of MB.
     const each = T.each ? (s, fn) => T.each(s, fn) : async (s, fn) => (await T.all(s)).forEach(fn);
     for (const s of ['cards', 'history', 'trash']) await each(s, (r) => add(r.key, r.raw));
-    const has = (key, raw) => cardRaws.has(key) && cardRaws.get(key).has(fingerprint(raw));
+    const copied = async (store, id, text) => {
+      const led = await ledgerGet(T, store, id);
+      return !!led && led.fp === fingerprint(text);
+    };
+    const has = async (key, raw) => (cardRaws.has(key) && cardRaws.get(key).has(fingerprint(raw))) || copied('cards', key, raw);
 
     for await (const batch of source.readStore('spellforge', 'cards'))
       for (const { value } of batch) {
         checked++;
-        if (value && typeof value.json === 'string' && !has(value.key, value.json)) missing.push({ what: 'card', key: value.key });
+        if (value && typeof value.json === 'string' && !(await has(value.key, value.json))) missing.push({ what: 'card', key: value.key });
       }
     for (const [store, label] of [['history', 'version'], ['trash', 'deleted card']])
       for await (const batch of source.readStore('spellforge', store))
         for (const { key: pk, value } of batch) {
           checked++;
           let same;
-          if (value && typeof value.json === 'string') same = store === 'history' ? (await T.get('history', versionId(value.key, value.savedAt, value.json)))?.raw === value.json : (await T.get(store, `spellforge/${store}/${pk}`))?.raw === value.json;
-          else same = JSON.stringify((await T.get(store, `spellforge/${store}/${pk}`))?.rawRecord) === JSON.stringify(value);
+          if (value && typeof value.json === 'string') {
+            const id = store === 'history' ? versionId(value.key, value.savedAt, value.json) : `spellforge/${store}/${pk}`;
+            same = (await T.get(store, id))?.raw === value.json || (await copied(store, id, value.json));
+          } else {
+            const id = `spellforge/${store}/${pk}`;
+            same = JSON.stringify((await T.get(store, id))?.rawRecord) === JSON.stringify(value) || (await copied(store, id, JSON.stringify(value)));
+          }
           if (!same) missing.push({ what: label, key: value && value.key, pk });
         }
     for (const [key, raw] of Object.entries((source.ls && source.ls.cards) || {})) {
       checked++;
-      if (!has(key, raw)) missing.push({ what: 'card saved by Card Conjurer outside the library', key });
+      if (TRANSIENT_KEYS.includes(key)) {
+        if (!(await T.get('state', `recovered:${key}`)) && !(await copied('state', `recovered:${key}`, JSON.stringify(raw)))) missing.push({ what: 'Card Conjurer scratch copy', key });
+      } else if (!(await has(key, raw))) missing.push({ what: 'card saved by Card Conjurer outside the library', key });
     }
     const journal = parse(((source.ls && source.ls.values) || {})['sf-pending-writes'] || 'null');
     if (Array.isArray(journal))
       for (const o of journal)
         if (o && (o.t === 'set' || o.t === 'rm') && typeof o.json === 'string') {
           checked++;
-          if (!has(o.key, o.json)) missing.push({ what: 'unfinished save', key: o.key });
+          if (!(await has(o.key, o.json))) missing.push({ what: 'unfinished save', key: o.key });
         }
     for (const [db, store, tstore] of [['spellforge-studio', 'templates', 'templates'], ['spellforge-frames', 'styles', 'frames'], ['spellforge-fonts', 'fonts', 'fonts']]) {
-      const all = await T.all(tstore);
-      const byContent = new Set(all.map((r) => JSON.stringify(r.rawRecord)));
+      // Fingerprints only, so frames and fonts with big pictures aren't all held at once.
+      const present = new Set();
+      await each(tstore, (r) => present.add(fingerprint(JSON.stringify(r.rawRecord ?? null))));
+      await each('superseded', (r) => r.store === tstore && r.record && present.add(fingerprint(JSON.stringify(r.record.rawRecord ?? null))));
       for await (const batch of source.readStore(db, store))
-        for (const { value } of batch) {
+        for (const { key: pk, value } of batch) {
           checked++;
-          if (!byContent.has(JSON.stringify(value))) missing.push({ what: tstore.replace(/s$/, ''), key: value && (value.name || value.id) });
+          const text = JSON.stringify(value);
+          if (!present.has(fingerprint(text)) && !(await copied(tstore, String((value && value.id) ?? pk), text))) missing.push({ what: tstore.replace(/s$/, ''), key: value && (value.name || value.id) });
         }
     }
     for await (const batch of source.readStore('spellforge', 'state'))
@@ -471,33 +632,37 @@
         checked++;
         if (sk.startsWith('hist:') && value && typeof value.json === 'string') {
           const key = histCard(sk, value);
-          if ((await T.get('history', versionId(key, value.savedAt, value.json)))?.raw !== value.json) missing.push({ what: 'version', key });
-        } else if (!(await T.get('state', sk))) missing.push({ what: 'saved state', key: pk });
+          const id = versionId(key, value.savedAt, value.json);
+          if ((await T.get('history', id))?.raw !== value.json && !(await copied('history', id, value.json))) missing.push({ what: 'version', key });
+        } else if (!(await T.get('state', sk)) && !(await T.get('meta', ledgerKey('state', sk)))) missing.push({ what: 'saved state', key: pk });
       }
     for (const [key, value] of Object.entries((source.ls && source.ls.values) || {})) {
       checked++;
+      const text = JSON.stringify(value);
       const rec = await T.get('settings', key);
-      const kept = rec && rec.value === value ? rec : await T.get('settings', `${key}~old-app~${fingerprint(JSON.stringify(value))}`);
-      if (!kept || kept.value !== value) missing.push({ what: 'setting', key });
+      const kept = (rec && rec.value === value) || (await T.get('superseded', `settings\u0000${key}\u0000${fingerprint(text)}`)) || (await copied('settings', key, text));
+      if (!kept) missing.push({ what: 'setting', key });
     }
     return { ok: missing.length === 0, checked, missing: missing.slice(0, 200), missingCount: missing.length };
   }
 
   // ------------------------------------------------------------------ later conversion
-  /** Converts raw-only cards and templates again with a (newer) converter. Keeps `raw`. */
+  /** Converts raw-only cards and templates again with a (newer) converter. Keeps `raw`. One record in memory at a time. */
   async function reconvert({ target: T, converter }) {
     let converted = 0;
     let failed = 0;
-    for (const c of await T.all('cards')) {
-      if (c.status === 'converted' && c.format && c.format.id === converter.id && c.format.version >= converter.version) continue;
+    for (const key of await T.keys('cards')) {
+      const c = await T.get('cards', key);
+      if (!c || (c.status === 'converted' && c.format && c.format.id === converter.id && c.format.version >= converter.version)) continue;
       const r = convertWith(converter, c.raw, { key: c.key, kind: 'card' });
       if (r.status === 'converted') {
         await T.put('cards', { ...c, card: r.card, format: r.format, status: r.status, error: undefined });
         converted++;
       } else failed++;
     }
-    for (const t of await T.all('templates')) {
-      if (!t.rawRecord || !t.rawRecord.card) continue;
+    for (const id of await T.keys('templates')) {
+      const t = await T.get('templates', id);
+      if (!t || !t.rawRecord || !t.rawRecord.card) continue;
       if (t.status === 'converted' && t.format && t.format.version >= converter.version) continue;
       const r = convertWith(converter, t.rawRecord.card, { key: t.id, kind: 'template' });
       if (r.status === 'converted') {
@@ -511,21 +676,36 @@
   // ------------------------------------------------------------------ reading with fallback
   /**
    * The library as the new app should read it while the migration may be incomplete or
-   * failed: cards from the new storage, plus any old-storage card it doesn't have yet.
-   * Nothing here writes.
+   * failed: cards from the new storage, plus any old-storage card it doesn't have yet (and
+   * that wasn't deleted in the new app). list() returns summaries only (no card text, no art);
+   * get(key) returns one card. Nothing here writes.
    */
   function libraryView({ source, target: T }) {
+    const fromOld = async (key) => {
+      if (source.get) {
+        const v = await source.get('spellforge', 'cards', key).catch(() => null);
+        if (v && typeof v.json === 'string') return v;
+      } else {
+        for await (const batch of source.readStore('spellforge', 'cards')) for (const { value } of batch) if (value && value.key === key) return value;
+      }
+      return null;
+    };
     return {
       async list() {
         const out = new Map();
-        let newCards = [];
         try {
-          newCards = await T.all('cards');
+          const each = T.each ? (fn) => T.each('cards', fn) : async (fn) => (await T.all('cards')).forEach(fn);
+          await each((c) => out.set(c.key, { key: c.key, status: c.status, savedAt: c.savedAt, from: 'new' }));
         } catch {}
-        for (const c of newCards) out.set(c.key, { key: c.key, raw: c.raw, card: c.card, status: c.status, savedAt: c.savedAt, from: 'new' });
-        for await (const batch of source.readStore('spellforge', 'cards'))
-          for (const { value } of batch) if (value && typeof value.key === 'string' && !out.has(value.key)) out.set(value.key, { key: value.key, raw: value.json, card: null, status: 'raw', savedAt: value.savedAt || 0, from: 'old' });
-        for (const [key, raw] of Object.entries((source.ls && source.ls.cards) || {})) if (!out.has(key)) out.set(key, { key, raw, card: null, status: 'raw', savedAt: 0, from: 'old' });
+        const removed = async (key) => !!(await ledgerGet(T, 'cards', key));
+        const oldKeys = source.keys ? await source.keys('spellforge', 'cards').catch(() => []) : [];
+        if (source.keys) {
+          for (const key of oldKeys) if (typeof key === 'string' && !out.has(key) && !(await removed(key))) out.set(key, { key, status: 'raw', savedAt: 0, from: 'old' });
+        } else {
+          for await (const batch of source.readStore('spellforge', 'cards'))
+            for (const { value } of batch) if (value && typeof value.key === 'string' && !out.has(value.key) && !(await removed(value.key))) out.set(value.key, { key: value.key, status: 'raw', savedAt: value.savedAt || 0, from: 'old' });
+        }
+        for (const key of Object.keys((source.ls && source.ls.cards) || {})) if (!TRANSIENT_KEYS.includes(key) && !out.has(key) && !(await removed(key))) out.set(key, { key, status: 'raw', savedAt: 0, from: 'old' });
         return [...out.values()];
       },
       async get(key) {
@@ -533,13 +713,14 @@
           const c = await T.get('cards', key);
           if (c) return { key, raw: c.raw, card: c.card, status: c.status, from: 'new' };
         } catch {}
-        for await (const batch of source.readStore('spellforge', 'cards')) for (const { value } of batch) if (value && value.key === key) return { key, raw: value.json, card: null, status: 'raw', from: 'old' };
+        const v = await fromOld(key);
+        if (v) return { key, raw: v.json, card: null, status: 'raw', from: 'old' };
         const loose = source.ls && source.ls.cards && source.ls.cards[key];
         return loose ? { key, raw: loose, card: null, status: 'raw', from: 'old' } : null;
       },
     };
   }
 
-  NS.migrate = { MIGRATION_VERSION, TARGET_STORES, idbTarget, run, verify, reconvert, libraryView, convertWith, looksLikeCard };
+  NS.migrate = { MIGRATION_VERSION, TARGET_STORES, ALLOWED_TARGETS, TRANSIENT_KEYS, checkTargetName, isQuota, versionId, idbTarget, run, verify, reconvert, libraryView, convertWith, looksLikeCard };
   if (typeof module !== 'undefined' && module.exports) module.exports = NS.migrate;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -185,7 +185,14 @@ test('an interrupted run resumes and finishes with nothing missing', async () =>
   const target = await M.migrate.idbTarget({}, TARGET);
   // Interrupt the first run partway through the cards.
   let writes = 0;
-  const flaky = { ...target, put: async (s, r) => { if (s === 'cards' && ++writes > 5) throw new Error('tab closed'); return target.put(s, r); } };
+  const cut = () => {
+    if (++writes > 5) throw new Error('tab closed');
+  };
+  const flaky = {
+    ...target,
+    put: async (s, r) => (s === 'cards' && cut(), target.put(s, r)),
+    putMany: async (w) => (w.some(([s]) => s === 'cards') && cut(), target.putMany(w)),
+  };
   const first = await M.migrate.run({ source, target: flaky });
   assert.equal(first.status, 'failed');
   source.close();

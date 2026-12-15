@@ -15,33 +15,37 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const readText = (file) => {
-  try {
-    return fs.readFileSync(file, 'utf8');
-  } catch {
-    return null;
-  }
-};
-const listDir = (dir) => {
-  try {
-    return fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-};
+/** Card Conjurer's own scratch keys: card-shaped, so they can land in the library, but no one saved them as cards. */
+const TRANSIENT_KEYS = new Set(['__temp_current_card_state__', '__spellforge_temp__']);
+const TRANSIENT_NOTE = "Card Conjurer's temporary card state, not a card anyone saved (kept anyway)";
+
 /** history/<card>/2026-12-11T08-23-50-123Z.json -> ms */
 function stampToMs(name) {
   const m = /^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z/.exec(name);
   return m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`) || 0 : 0;
 }
-/** A name for a card file whose library entry is unknown: its own key, title, or file name. */
-function keyFromCard(json, fallback) {
+/**
+ * The name a saved card gives itself: its library key (sfKey, which the app puts in the card
+ * when it is saved), else its title (Card Conjurer's text.title.text, without {codes}).
+ * Returns { name, from: 'sfKey' | 'title' } or null.
+ */
+function ownName(json) {
   try {
     const c = JSON.parse(json);
-    const k = (c && (c.sfKey || (c.text && c.text.title && c.text.title.text))) || '';
-    if (typeof k === 'string' && k.trim()) return k.replace(/\{[^}]*\}/g, '').trim() || fallback;
+    if (!c || typeof c !== 'object') return null;
+    if (typeof c.sfKey === 'string' && c.sfKey.trim()) return { name: c.sfKey, from: 'sfKey' };
+    const t = c.text && c.text.title && c.text.title.text;
+    if (typeof t === 'string') {
+      const n = t.replace(/\{[^}]*\}/g, '').trim();
+      if (n) return { name: n, from: 'title' };
+    }
   } catch {}
-  return fallback;
+  return null;
+}
+/** A name for a card file whose library entry is unknown: its own key, title, or the fallback. */
+function keyFromCard(json, fallback) {
+  const own = ownName(json);
+  return own ? own.name : fallback;
 }
 
 /**
@@ -51,6 +55,11 @@ function keyFromCard(json, fallback) {
  *   browserSnapshot  snapshot of the Electron page's browser storage; optional
  * Returns a snapshot ({ format:'spellforge-snapshot', idb, localStorage, ... }) with plain
  * values; encode it with codec.encode for a backup file.
+ *
+ * Files that exist but could not be read (EBUSY/EPERM from antivirus, OneDrive files that
+ * are online-only while offline, a file removed while it was being read) are listed in
+ * snap.unreadable as { path, code, kind } and described in snap.problems; when that list is
+ * not empty the snapshot is incomplete.
  */
 function readDesktopLibrary({ libraryDir, userDataDir = null, browserSnapshot = null }) {
   const cards = [];
@@ -58,9 +67,45 @@ function readDesktopLibrary({ libraryDir, userDataDir = null, browserSnapshot = 
   const trash = [];
   const state = [];
   const problems = [];
+  const unreadable = [];
+  const transientCards = [];
+
+  const failed = (file, kind, err, what) => {
+    const code = (err && err.code) || 'UNKNOWN';
+    unreadable.push({ path: file, code, kind });
+    const why = code === 'ENOENT' ? 'it disappeared while being read' : (err && err.message) || 'read error';
+    problems.push(`Could not read ${what}: ${file} (${code}: ${why}). It is not in this copy.`);
+  };
+  // `optional`: the file not being there at all is normal (not a failed read).
+  const readFile = (file, kind, what, { optional = false, encoding = 'utf8' } = {}) => {
+    try {
+      return fs.readFileSync(file, encoding);
+    } catch (err) {
+      if (optional && err && err.code === 'ENOENT') return null;
+      failed(file, kind, err, what);
+      return null;
+    }
+  };
+  const listDir = (dir, kind) => {
+    try {
+      return fs.readdirSync(dir, { withFileTypes: true });
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return [];
+      failed(dir, kind, err, 'the folder');
+      return [];
+    }
+  };
+  const markTransient = (value) => {
+    if (TRANSIENT_KEYS.has(value.key)) {
+      value.transient = true;
+      value.note = value.note ? `${value.note}; ${TRANSIENT_NOTE}` : TRANSIENT_NOTE;
+      if (!transientCards.includes(value.key)) transientCards.push(value.key);
+    }
+    return value;
+  };
 
   let index = { cards: {} };
-  const idxText = readText(path.join(libraryDir, 'library.json'));
+  const idxText = readFile(path.join(libraryDir, 'library.json'), 'index', 'the library index', { optional: true });
   if (idxText) {
     try {
       const v = JSON.parse(idxText);
@@ -69,62 +114,106 @@ function readDesktopLibrary({ libraryDir, userDataDir = null, browserSnapshot = 
       problems.push(`library.json could not be read (${err.message}); cards are taken from the cards folder instead`);
     }
   }
-  const fileToKey = new Map();
+  // Card file name -> its current owner. createdAt (ms, or null when unknown) tells versions
+  // and deleted copies of an earlier card that used the same file name apart from this one's.
+  const owners = new Map();
   for (const [key, e] of Object.entries(index.cards || {})) {
     if (!e || !e.file) continue;
-    fileToKey.set(e.file, key);
-    const json = readText(path.join(libraryDir, 'cards', e.file));
-    if (json == null) {
-      problems.push(`${key}: its file ${e.file} is missing`);
+    owners.set(e.file, { key, createdAt: Date.parse(e.createdAt || '') || null });
+    const file = path.join(libraryDir, 'cards', e.file);
+    let json = null;
+    try {
+      json = fs.readFileSync(file, 'utf8');
+    } catch (err) {
+      if (err && err.code === 'ENOENT') problems.push(`${key}: its file ${e.file} is missing`);
+      else failed(file, 'card', err, `the card "${key}"`);
       continue;
     }
-    cards.push({ key, value: { key, json, savedAt: Date.parse(e.updatedAt || e.createdAt || '') || 0, createdAt: Date.parse(e.createdAt || '') || 0, desktopFile: e.file } });
+    cards.push({ key, value: markTransient({ key, json, savedAt: Date.parse(e.updatedAt || e.createdAt || '') || 0, createdAt: Date.parse(e.createdAt || '') || 0, desktopFile: e.file }) });
     if (e.thumb) {
-      const buf = (() => {
-        try {
-          return fs.readFileSync(path.join(libraryDir, 'thumbs', e.thumb));
-        } catch {
-          return null;
-        }
-      })();
+      const buf = readFile(path.join(libraryDir, 'thumbs', e.thumb), 'thumb', `the preview picture of "${key}"`, { optional: true, encoding: null });
       if (buf) state.push({ key: `thumb:${key}`, value: { key: `thumb:${key}`, dataUrl: `data:image/jpeg;base64,${buf.toString('base64')}` } });
     }
   }
   // Card files the index doesn't list (e.g. the app closed between writing the card and the
   // index): still cards, so they are kept.
   const taken = new Set(cards.map((c) => c.key));
-  for (const d of listDir(path.join(libraryDir, 'cards'))) {
-    if (!d.isFile() || !d.name.endsWith('.json') || fileToKey.has(d.name)) continue;
-    const json = readText(path.join(libraryDir, 'cards', d.name));
+  for (const d of listDir(path.join(libraryDir, 'cards'), 'folder')) {
+    if (!d.isFile() || !d.name.endsWith('.json') || owners.has(d.name)) continue;
+    const file = path.join(libraryDir, 'cards', d.name);
+    const json = readFile(file, 'card', 'the card file');
     if (json == null) continue;
     let key = keyFromCard(json, d.name.replace(/\.json$/, ''));
     for (let i = 2; taken.has(key); i++) key = `${keyFromCard(json, d.name)} (${i})`;
     taken.add(key);
-    const mtime = fs.statSync(path.join(libraryDir, 'cards', d.name)).mtimeMs;
-    cards.push({ key, value: { key, json, savedAt: Math.round(mtime), createdAt: Math.round(mtime), desktopFile: d.name, note: 'not in library.json' } });
-    fileToKey.set(d.name, key);
+    let mtime = Date.now();
+    try {
+      mtime = fs.statSync(file).mtimeMs;
+    } catch {} // removed after it was read: the content is in hand, only its date isn't
+    cards.push({ key, value: markTransient({ key, json, savedAt: Math.round(mtime), createdAt: Math.round(mtime), desktopFile: d.name, note: 'not in library.json' }) });
+    owners.set(d.name, { key, createdAt: null });
   }
-  for (const d of listDir(path.join(libraryDir, 'history'))) {
-    if (!d.isDirectory()) continue;
-    const base = d.name;
-    const key = fileToKey.get(`${base}.json`) || base;
-    for (const f of listDir(path.join(libraryDir, 'history', base))) {
-      if (!f.isFile() || !f.name.endsWith('.json')) continue;
-      const json = readText(path.join(libraryDir, 'history', base, f.name));
-      if (json != null) history.push({ key: `desktop:history/${base}/${f.name}`, value: { key, json, savedAt: stampToMs(f.name) } });
-    }
-  }
-  for (const f of listDir(path.join(libraryDir, 'trash'))) {
+  // The owner of a file name; on Windows `bolt` and `Bolt` are the same file and folder.
+  const ownerOf = (file) => {
+    if (owners.has(file)) return owners.get(file);
+    const lower = file.toLowerCase();
+    const hits = [...owners.entries()].filter(([f]) => f.toLowerCase() === lower);
+    return hits.length === 1 ? hits[0][1] : null;
+  };
+
+  // Deleted cards. The desktop app frees a card's file name when it deletes the card and
+  // reuses it for the next card whose name makes the same file name, so the current owner
+  // of the name says nothing about a deleted copy: the copy's own name comes first.
+  const deletions = new Map(); // lower-case card file name -> [{ deletedAt, key }] oldest first
+  for (const f of listDir(path.join(libraryDir, 'trash'), 'folder')) {
     if (!f.isFile() || !f.name.endsWith('.json')) continue;
-    const json = readText(path.join(libraryDir, 'trash', f.name));
+    const json = readFile(path.join(libraryDir, 'trash', f.name), 'trash', 'the deleted card');
     if (json == null) continue;
     const m = /^(\d+)-(.+)$/.exec(f.name);
     const file = m ? m[2] : f.name;
-    trash.push({ key: `desktop:trash/${f.name}`, value: { key: fileToKey.get(file) || keyFromCard(json, file.replace(/\.json$/, '')), json, deletedAt: m ? Number(m[1]) : 0 } });
+    const deletedAt = m ? Number(m[1]) : 0;
+    const own = ownName(json);
+    const owner = ownerOf(file);
+    const key = own ? own.name : owner ? owner.key : file.replace(/\.json$/, '');
+    trash.push({ key: `desktop:trash/${f.name}`, value: markTransient({ key, json, deletedAt }) });
+    if (deletedAt) {
+      const list = deletions.get(file.toLowerCase()) || [];
+      list.push({ deletedAt, key });
+      deletions.set(file.toLowerCase(), list);
+    }
+  }
+  for (const list of deletions.values()) list.sort((a, b) => a.deletedAt - b.deletedAt);
+
+  // Earlier versions. A folder (named after the card file) can hold versions of several
+  // cards: of a deleted card whose file name was reused, and, on Windows, of `Bolt` and
+  // `bolt`. Each version is filed under: the key saved inside it (sfKey); else the card that
+  // held the file name when it was saved (a card deleted after that moment, else the
+  // current owner if it already existed then); else its own title; else the folder name.
+  for (const d of listDir(path.join(libraryDir, 'history'), 'folder')) {
+    if (!d.isDirectory()) continue;
+    const base = d.name;
+    const owner = ownerOf(`${base}.json`);
+    const dels = deletions.get(`${base}.json`.toLowerCase()) || [];
+    for (const f of listDir(path.join(libraryDir, 'history', base), 'folder')) {
+      if (!f.isFile() || !f.name.endsWith('.json')) continue;
+      const json = readFile(path.join(libraryDir, 'history', base, f.name), 'history', 'the earlier version');
+      if (json == null) continue;
+      const savedAt = stampToMs(f.name);
+      const own = ownName(json);
+      let key = null;
+      if (own && own.from === 'sfKey') key = own.name;
+      if (!key && savedAt) {
+        const del = dels.find((x) => x.deletedAt >= savedAt);
+        if (del) key = del.key;
+      }
+      if (!key && owner && (owner.createdAt == null || !savedAt || savedAt >= owner.createdAt)) key = owner.key;
+      if (!key) key = own ? own.name : base;
+      history.push({ key: `desktop:history/${base}/${f.name}`, value: markTransient({ key, json, savedAt }) });
+    }
   }
   const localStorage = {};
   if (userDataDir) {
-    const auto = readText(path.join(userDataDir, 'autosave', 'current.json'));
+    const auto = readFile(path.join(userDataDir, 'autosave', 'current.json'), 'autosave', 'the auto-save', { optional: true });
     if (auto) {
       try {
         const a = JSON.parse(auto);
@@ -133,7 +222,7 @@ function readDesktopLibrary({ libraryDir, userDataDir = null, browserSnapshot = 
         problems.push('the auto-save file could not be read');
       }
     }
-    const cfg = readText(path.join(userDataDir, 'config.json'));
+    const cfg = readFile(path.join(userDataDir, 'config.json'), 'config', 'the settings file', { optional: true });
     if (cfg) localStorage['sf-desktop-config'] = cfg;
   }
 
@@ -157,6 +246,8 @@ function readDesktopLibrary({ libraryDir, userDataDir = null, browserSnapshot = 
     looseCards: {},
     otherLocalStorageKeys: 0,
     problems,
+    unreadable,
+    transientCards,
   };
   if (browserSnapshot) {
     // The Electron page's own storage. Its 'spellforge' database isn't used on the desktop
@@ -191,4 +282,4 @@ async function encodeSnapshot(snap, codec) {
   return out;
 }
 
-module.exports = { readDesktopLibrary, encodeSnapshot, stampToMs, keyFromCard };
+module.exports = { readDesktopLibrary, encodeSnapshot, stampToMs, keyFromCard, ownName, TRANSIENT_KEYS };

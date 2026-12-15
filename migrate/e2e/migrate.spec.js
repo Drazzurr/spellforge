@@ -175,8 +175,12 @@ test('every item made with the live app reaches the test version; the live app i
   const text = fs.readFileSync(file, 'utf8');
   expect(text).not.toContain('ghp_SECRETSECRET');
   expect(text).not.toContain('another app');
-  const doc = JSON.parse(text);
-  expect(doc.summary).toMatchObject({ cards: after.idb.spellforge.cards.length + 1, versions: 2, deleted: 1, templates: 1, frames: 1, fonts: 1 });
+  // One record per line; the last line closes the file and carries the counts.
+  const lines = text.trimEnd().split('\n').map((l) => JSON.parse(l));
+  expect(lines[0]).toMatchObject({ format: 'spellforge-backup', version: 2 });
+  const end = lines[lines.length - 1];
+  expect(end.t).toBe('end');
+  expect(end.summary).toMatchObject({ cards: after.idb.spellforge.cards.length + 1, versions: 2, deleted: 1, templates: 1, frames: 1, fonts: 1 });
 
   // A new computer: empty browser, restore the file.
   const ctx = await browser.newContext({ serviceWorkers: 'block' });
