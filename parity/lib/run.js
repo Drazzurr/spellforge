@@ -51,7 +51,12 @@ function pool(size) {
 
 async function runCompare(opts) {
   const log = opts.log || console.log;
-  const { ccRef, fixtures: list } = fixtures.load({ only: opts.only });
+  let { ccRef, fixtures: list } = fixtures.load({ only: opts.only });
+  if (opts.mutate) {
+    // Changed copies of the cards, each compared with its unchanged card's reference: every one must fail.
+    const { mutations } = require('./mutate');
+    list = mutations(list.filter((f) => f.card), { per: opts.per }).map((f) => ({ ...f, refKey: f.key, key: `${f.key}~${f.mutation.kind}` }));
+  }
   const capFile = path.join(opts.golden, 'capture.json');
   if (!fs.existsSync(capFile)) {
     log(`no reference images in ${opts.golden}: run "node parity/parity.js capture" first`);
@@ -77,16 +82,17 @@ async function runCompare(opts) {
   const p = pool(Math.max(1, Math.min(os.cpus().length, 8, Math.floor(os.totalmem() / 1.5e9) || 1)));
   const t1 = Date.now();
   const rows = await Promise.all(list.map(async (f) => {
-    const row = { key: f.key, id: f.id, kind: f.kind, name: f.name, category: f.category, covers: f.covers, side: f.side };
-    const ref = capByKey[f.key];
-    const refFile = path.join(opts.golden, `${f.key}.png`);
+    const row = { key: f.key, id: f.id, kind: f.kind, name: f.name, category: f.category, covers: f.covers, side: f.side, mutation: f.mutation };
+    const refKey = f.refKey || f.key;
+    const ref = capByKey[refKey];
+    const refFile = path.join(opts.golden, `${refKey}.png`);
     if (!ref || ref.error || !fs.existsSync(refFile)) {
       row.status = 'no-reference';
       row.reasons = [ref?.error ? `reference could not be drawn: ${ref.error}` : 'no reference image (run capture)'];
       return row;
     }
-    if (manifest?.cards?.[f.key] && manifest.cards[f.key].sha256 !== ref.sha256) {
-      row.referenceNote = manifest.cards[f.key].dhash === ref.dhash ? 'reference redrawn: tiny pixel changes since the committed fingerprint' : 'reference looks different from the committed fingerprint';
+    if (manifest?.cards?.[refKey] && manifest.cards[refKey].sha256 !== ref.sha256) {
+      row.referenceNote = manifest.cards[refKey].dhash === ref.dhash ? 'reference redrawn: tiny pixel changes since the committed fingerprint' : 'reference looks different from the committed fingerprint';
     }
     if (ref.stable === false) row.referenceNote = (row.referenceNote ? row.referenceNote + '; ' : '') + "today's app doesn't draw this card the same way twice";
     const got = rendered[f.key];
@@ -121,6 +127,26 @@ async function runCompare(opts) {
   await p.close();
   const compareSeconds = Math.round((Date.now() - t1) / 1000);
   if (!opts.keepRenders && !opts.engine.startsWith('dir:') && opts.engine !== 'golden') fs.rmSync(work, { recursive: true, force: true });
+
+  if (opts.mutate) {
+    // Every changed card should have failed: a pass is a change the check missed.
+    const missed = rows.filter((r) => r.status === 'pass');
+    const broken = rows.filter((r) => r.status === 'error' || r.status === 'no-reference');
+    const byKind = {};
+    for (const r of rows) {
+      const k = (byKind[r.mutation.kind] ||= { total: 0, caught: 0 });
+      k.total++;
+      if (r.status === 'fail') k.caught++;
+    }
+    const text = `mutation test: caught ${rows.length - missed.length - broken.length} of ${rows.length} changed cards (${Object.entries(byKind).map(([k, v]) => `${k} ${v.caught}/${v.total}`).join(', ')})${broken.length ? `; ${broken.length} could not be checked` : ''}`;
+    fs.mkdirSync(opts.report, { recursive: true });
+    fs.writeFileSync(path.join(opts.report, 'mutations.json'), JSON.stringify({ text, byKind, missed: missed.map((r) => ({ key: r.key, mutation: r.mutation, metrics: r.metrics && { mismatch: r.metrics.mismatch, largestBlob: r.metrics.largestBlob, largestCore: r.metrics.largestCore, ssim: r.metrics.ssim } })), broken: broken.map((r) => ({ key: r.key, reasons: r.reasons })) }, null, 1));
+    fs.writeFileSync(path.join(opts.report, 'summary.md'), `### Mutation test\n\n${text}\n\n${missed.map((r) => `- missed **${r.key}**: ${JSON.stringify(r.mutation.from).slice(0, 80)} → ${JSON.stringify(r.mutation.to).slice(0, 80)} (largest patch ${r.metrics?.largestBlob} px, ${r.metrics?.largestCore} solid)`).join('\n')}\n`);
+    log(text);
+    for (const r of missed) log(`  missed ${r.key}: largest patch ${r.metrics?.largestBlob} px, ${r.metrics?.largestCore} solid, ${r.metrics?.mismatchPixels} pixels differ`);
+    for (const r of broken) log(`  not checked ${r.key}: ${r.reasons.join('; ')}`);
+    return missed.length || broken.length ? 1 : 0;
+  }
 
   const summary = writeReport(opts.report, { rows, engine: info, ccRef, reference: { created: cap.created, playwright: cap.playwright }, renderSeconds, compareSeconds, thresholds: thresholds.default, selftest: opts.engine === 'cardconjurer' });
   log(summary.text);

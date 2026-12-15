@@ -82,7 +82,7 @@ async function render(engine, list, { work, golden, ccRef, jobs = 3, log = conso
   fs.mkdirSync(out, { recursive: true });
   if (kind === 'cardconjurer') {
     const { capture } = require('./capture');
-    const m = await capture({ out, only: list.map((f) => f.key), jobs, log });
+    const m = await capture({ out, list, jobs, log });
     for (const c of m.cards) if (c.error) results[c.key] = { error: `today's app failed: ${c.error}` };
     collect(out);
     return { results, info: { engine: "today's app (second, independent drawing)", capture: m } };

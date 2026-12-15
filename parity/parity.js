@@ -13,6 +13,9 @@
  *   node parity/parity.js selftest [--golden parity/.golden]
  *        Draw everything with today's app a second time and compare: proves the references are
  *        repeatable and the comparison finds no difference where there is none.
+ *   node parity/parity.js mutationtest [--per 25]
+ *        Draw cards with one small text change each (a letter, a comma, power/toughness, the
+ *        name) and compare with the unchanged references: every one must fail.
  *   node parity/parity.js list     [--only ids]
  *
  * <engine> is one of:
@@ -90,6 +93,28 @@ async function main() {
       } catch {}
       return code;
     }
+    case 'mutationtest': {
+      // Today's app draws cards with one small text change each; the check must fail every one.
+      const { runCompare } = require('./lib/run');
+      const report = path.resolve(opt('--report', path.join(PARITY, 'out', 'mutations')));
+      const code = await runCompare({
+        engine: 'cardconjurer',
+        golden,
+        report,
+        only: opt('--only'),
+        thresholds: opt('--thresholds'),
+        jobs: Number(opt('--jobs', 3)),
+        per: Number(opt('--per', 25)),
+        mutate: true,
+        pictures: !flag('--no-pictures'),
+      });
+      try {
+        const m = JSON.parse(fs.readFileSync(path.join(report, 'mutations.json'), 'utf8'));
+        annotate(code === 0 ? 'notice' : 'warning', 'Mutation test', m.text);
+        for (const x of m.missed.slice(0, 10)) annotate('error', `Missed change: ${x.key}`, `${JSON.stringify(x.mutation.from).slice(0, 150)} -> ${JSON.stringify(x.mutation.to).slice(0, 150)}; largest patch ${x.metrics?.largestBlob} px, ${x.metrics?.largestCore} solid`);
+      } catch {}
+      return code;
+    }
     case 'list': {
       const { fixtures: list } = require('./lib/fixtures').load({ only: opt('--only') });
       for (const f of list) console.log(`${f.key.padEnd(40)} ${f.kind.padEnd(7)} ${f.card ? 'ready   ' : 'unbuilt '} ${f.category} | ${f.covers.join(', ')}`);
@@ -97,7 +122,8 @@ async function main() {
       return 0;
     }
     default:
-      console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(3, 27).map((l) => l.replace(/^ \*\s?/, '')).join('\n'));
+      const lines = fs.readFileSync(__filename, 'utf8').split('\n');
+      console.log(lines.slice(3, lines.findIndex((l) => l.trim() === '*/')).map((l) => l.replace(/^ \*\s?/, '')).join('\n'));
       return cmd ? 2 : 0;
   }
 }

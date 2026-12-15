@@ -197,14 +197,16 @@ async function capture(opts) {
   if (!fs.existsSync(path.join(dist, 'sw.js'))) throw new Error('web/dist is missing: run node web/build.js first');
   const out = path.resolve(opts.out);
   fs.mkdirSync(out, { recursive: true });
-  const { ccRef, fixtures: list } = fixtures.load({ only: opts.only });
+  // opts.list: fixtures given directly (the mutation test draws changed copies of cards)
+  const { ccRef, fixtures: list } = opts.list ? { ccRef: fixtures.load({ only: [] }).ccRef, fixtures: opts.list } : fixtures.load({ only: opts.only });
   const presetCards = Object.fromEntries(JSON.parse(fs.readFileSync(fixtures.PRESETS_FILE, 'utf8')).presets.map((p) => [p.id, p]));
 
   // samples to (re)build first: unresolved ones, or all with --resolve
   const toBuild = list.filter((f) => f.kind === 'sample' && (opts.resolve || !f.card));
   const { server, origin, base } = await serve(dist);
   const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: '127.0.0.1,localhost' } : undefined;
-  const browser = await chromium.launch({ proxy });
+  // PARITY_CHROMIUM_ARGS: extra browser switches, e.g. other font hinting for the noise test
+  const browser = await chromium.launch({ proxy, args: (process.env.PARITY_CHROMIUM_ARGS || '').split(/\s+/).filter(Boolean) });
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC' });
   const results = {};
   const t0 = Date.now();
