@@ -27,6 +27,12 @@ function topRegions(r, n = 3) {
   return (r.metrics?.regions || []).filter((g) => g.mismatchPixels > 0).sort((a, b) => b.mismatchPixels - a.mismatchPixels).slice(0, n);
 }
 
+/** "largest patch 354 px (51 solid)", or '' when nothing really differs or the result predates patches. */
+function patchText(m) {
+  if (!m || !(m.largestBlob > 0)) return '';
+  return `largest patch ${m.largestBlob.toLocaleString('en')} px${m.largestCore ? ` (${m.largestCore.toLocaleString('en')} solid)` : ''}`;
+}
+
 function writeReport(dir, ctx) {
   const rows = sortRows(ctx.rows);
   const count = (s) => rows.filter((r) => r.status === s).length;
@@ -49,7 +55,7 @@ function writeReport(dir, ctx) {
     md.push('| Card | Result | Differs | Similarity | Where |');
     md.push('| --- | --- | --- | --- | --- |');
     for (const r of bad.slice(0, 40)) {
-      const where = r.status === 'fail' ? topRegions(r).map((g) => `${g.name} ${pct(g.mismatch)}`).join(', ') : (r.reasons || []).join('; ');
+      const where = r.status === 'fail' ? [...topRegions(r).map((g) => `${g.name} ${pct(g.mismatch)}`), patchText(r.metrics)].filter(Boolean).join(', ') : (r.reasons || []).join('; ');
       md.push(`| ${r.key} | ${LABEL[r.status]} | ${pct(r.metrics?.mismatch)} | ${r.metrics ? r.metrics.ssim.toFixed(4) : ''} | ${where.replace(/\|/g, '/')} |`);
     }
     if (bad.length > 40) md.push(`\n…and ${bad.length - 40} more in report.json / index.html.`);
@@ -81,10 +87,10 @@ function writeReport(dir, ctx) {
       : '';
     return `<section class="card ${r.status}" id="${esc(r.key)}">
 <header><span class="badge ${r.status}">${LABEL[r.status]}</span> <b>${esc(r.name)}</b> <code>${esc(r.key)}</code> <span class="muted">${esc(r.category)}</span></header>
-${m ? `<div class="metrics"><span>Differs <b>${pct(m.mismatch)}</b></span><span>Edge shifts ${pct(m.shift)}</span><span>Similarity ${m.ssim.toFixed(4)}</span><span>PSNR ${Number.isFinite(m.psnr) ? m.psnr.toFixed(1) + ' dB' : '∞'}</span>${m.sizeMatch ? '' : `<span class="red">Size ${m.candidateWidth}×${m.candidateHeight} (expected ${m.width}×${m.height})</span>`}</div>` : ''}
+${m ? `<div class="metrics"><span>Differs <b>${pct(m.mismatch)}</b></span><span>Edge shifts ${pct(m.shift)}</span><span>Similarity ${m.ssim.toFixed(4)}</span><span>PSNR ${Number.isFinite(m.psnr) ? m.psnr.toFixed(1) + ' dB' : '∞'}</span>${patchText(m) ? `<span>${esc(patchText(m).replace(/^l/, 'L'))}</span>` : ''}${m.sizeMatch ? '' : `<span class="red">Size ${m.candidateWidth}×${m.candidateHeight} (expected ${m.width}×${m.height})</span>`}</div>` : ''}
 ${(r.reasons || []).length ? `<ul class="reasons">${r.reasons.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
 ${r.referenceNote ? `<p class="note">Reference: ${esc(r.referenceNote)}</p>` : ''}
-${regs.length ? `<table class="regions"><tr><th>Area</th><th>Differs</th><th>Pixels</th></tr>${regs.map((g) => `<tr><td>${esc(g.name)}</td><td>${pct(g.mismatch)}</td><td>${g.mismatchPixels.toLocaleString('en')}</td></tr>`).join('')}</table>` : ''}
+${regs.length ? `<table class="regions"><tr><th>Area</th><th>Differs</th><th>Pixels</th><th>Largest patch</th></tr>${regs.map((g) => `<tr><td>${esc(g.name)}</td><td>${pct(g.mismatch)}</td><td>${g.mismatchPixels.toLocaleString('en')}</td><td>${g.largestBlob != null ? g.largestBlob.toLocaleString('en') : ''}</td></tr>`).join('')}</table>` : ''}
 ${pics}
 <p class="muted small">Tests: ${esc((r.covers || []).join(', '))}</p>
 </section>`;
@@ -114,7 +120,7 @@ details{margin:16px 0}summary{cursor:pointer;font-weight:600}
 <h1>Card parity report</h1>
 <p class="muted">${esc(title)}. Engine: ${esc(ctx.engine?.engine || 'unknown')}. Card Conjurer ${esc(String(ctx.ccRef || '').slice(0, 7))}, references drawn ${esc(ctx.reference?.created || '')}.</p>
 <div class="totals"><div><b>${counts.pass}/${counts.total}</b>match</div><div><b style="color:var(--fail)">${counts.fail}</b>differ</div><div><b style="color:var(--warn)">${counts.error}</b>failed to render</div><div><b style="color:var(--warn)">${counts.noReference}</b>no reference</div><div><b>${ctx.renderSeconds}s</b>rendering</div><div><b>${ctx.compareSeconds}s</b>comparing</div></div>
-<p class="small muted">A card passes when at most ${pct(ctx.thresholds.maxMismatch)} of its pixels differ, no named area (title, rules text, art…) differs by more than ${pct(ctx.thresholds.maxRegionMismatch)}, similarity is at least ${ctx.thresholds.minSsim}, and it is the same size. Pixels that only moved by one pixel at an edge are counted separately (limit ${pct(ctx.thresholds.maxShift)}).</p>
+<p class="small muted">A card passes when at most ${pct(ctx.thresholds.maxMismatch)} of its pixels differ, no named area (title, rules text, art…) differs by more than ${pct(ctx.thresholds.maxRegionMismatch)}, similarity is at least ${ctx.thresholds.minSsim}, no connected patch of differing pixels is bigger than ${esc(ctx.thresholds.maxBlobPixels ?? '–')} pixels or has more than ${esc(ctx.thresholds.maxBlobCore ?? '–')} solid pixels (all four neighbours differ too, as in a wrong letter), and it is the same size. Pixels that only moved by one pixel at an edge are counted separately (limit ${pct(ctx.thresholds.maxShift)}).</p>
 ${rows.filter((r) => r.status !== 'pass').map(card).join('\n')}
 <details${counts.pass === counts.total ? ' open' : ''}><summary>${counts.pass} matching cards</summary><div class="grid">${passing.map((r) => `<a href="#${esc(r.key)}" title="${esc(r.name)}">${r.pics?.small ? `<img loading="lazy" src="${esc(r.pics.small)}">` : ''}${esc(r.key)}<br>${pct(r.metrics?.mismatch)} · ${r.metrics?.ssim.toFixed(4)}</a>`).join('')}</div></details>
 <details><summary>Coverage by feature</summary><table class="cov"><tr><th>Feature</th><th>Match</th><th>Cards that differ</th></tr>${cov.map((c) => `<tr><td>${esc(c.tag)}</td><td>${c.pass}/${c.total}</td><td class="small">${esc(c.keys.join(', '))}</td></tr>`).join('')}</table></details>

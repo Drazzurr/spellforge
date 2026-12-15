@@ -11,7 +11,7 @@ parentPort.on('message', (task) => {
     const t = Date.now();
     const ref = png.decode(fs.readFileSync(task.ref));
     const cand = png.decode(fs.readFileSync(task.cand));
-    const r = compare(ref, cand, { threshold: task.th.threshold, regions: task.regions, diffScale: 5 });
+    const r = compare(ref, cand, { threshold: task.th.threshold, blobMinPixels: task.th.blobMinPixels, regions: task.regions, diffScale: 5 });
     const verdict = judge(r, task.th);
     const pics = {};
     if (!verdict.pass || task.allPictures) {
