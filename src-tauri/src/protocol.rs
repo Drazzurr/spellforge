@@ -388,6 +388,12 @@ fn remember_picked(f: &Path) {
     }
 }
 
+/// Open backup reads and saves (Settings > Backup), for the one page that uses them.
+static BACKUPS: LazyLock<Mutex<crate::backup::Sessions>> = std::sync::LazyLock::new(Default::default);
+
+fn v_or(v: &Value, k: &str, fallback: &str) -> String {
+    v[k].as_str().filter(|x| !x.is_empty()).unwrap_or(fallback).to_string()
+}
 fn body_json(body: &[u8]) -> Value {
     serde_json::from_slice(body).unwrap_or(Value::Null)
 }
@@ -425,6 +431,77 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
         "library-set-thumb" => {
             let v = b();
             Ok(json!(state.library.lock().unwrap_or_else(|e| e.into_inner()).set_thumb(&s(&v, "key"), &s(&v, "dataUrl")).map_err(e)?))
+        }
+
+        // ---- Settings > Backup (src/ui/backup-zip.js; export only reads, import only adds)
+        "backup-library-open" => {
+            let snap = crate::backup::read_desktop_library(&state.library_dir, Some(&p.user_data));
+            let (id, mut info) = BACKUPS.lock().unwrap_or_else(|e| e.into_inner()).open_read(snap);
+            info["id"] = json!(id);
+            Ok(info)
+        }
+        "backup-library-rows" => {
+            let v = b();
+            let start = v["start"].as_u64().unwrap_or(0) as usize;
+            let sessions = BACKUPS.lock().unwrap_or_else(|e| e.into_inner());
+            Ok(match sessions.read(v["id"].as_u64().unwrap_or(0)) {
+                Some(snap) => crate::backup::rows(snap, &s(&v, "store"), start, v["count"].as_u64().unwrap_or(200) as usize),
+                None => json!({ "rows": [], "next": start, "problems": [] }),
+            })
+        }
+        "backup-library-close" => {
+            BACKUPS.lock().unwrap_or_else(|e| e.into_inner()).close_read(b()["id"].as_u64().unwrap_or(0));
+            Ok(Value::Null)
+        }
+        "backup-save-begin" => {
+            let dir = state.library_dir.parent().map(Path::to_path_buf).unwrap_or_else(|| p.documents.clone()).join("Backups");
+            fs::create_dir_all(&dir).map_err(e)?;
+            let name = crate::backup::clean_file_name(v_or(&b(), "name", "Spellforge backup.zip").as_str());
+            let picked = if state.automation {
+                // --selftest: no dialog, the backup goes to a folder of the test run's own.
+                let d = p.user_data.join("selftest-backups");
+                fs::create_dir_all(&d).map_err(e)?;
+                d.join(name)
+            } else {
+                let mut d = app.dialog().file().set_directory(&dir).set_file_name(name).add_filter("Spellforge backup", &["zip"]);
+                if let Some(w) = &window {
+                    d = d.set_parent(w);
+                }
+                let Some(picked) = d.blocking_save_file().and_then(|f| f.into_path().ok()) else { return Ok(Value::Null) };
+                picked
+            };
+            let final_path = if picked.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) { picked } else { PathBuf::from(format!("{}.zip", picked.display())) };
+            let id = BACKUPS.lock().unwrap_or_else(|e| e.into_inner()).begin_save(final_path.clone()).map_err(e)?;
+            Ok(json!({ "id": id, "path": final_path.display().to_string() }))
+        }
+        "backup-save-chunk" => {
+            let id = query_param(query, "id").and_then(|x| x.parse().ok()).unwrap_or(0);
+            BACKUPS.lock().unwrap_or_else(|e| e.into_inner()).write(id, body)?;
+            Ok(json!(true))
+        }
+        "backup-save-end" => {
+            let id = b()["id"].as_u64().unwrap_or(0);
+            let save = BACKUPS.lock().unwrap_or_else(|e| e.into_inner()).take_save(id).ok_or_else(|| "This backup was already closed.".to_string())?;
+            let res = crate::backup::finish_save(save)?;
+            crate::log(p, &format!("backup saved: {}", res["path"].as_str().unwrap_or_default()));
+            Ok(res)
+        }
+        "backup-save-abort" => {
+            BACKUPS.lock().unwrap_or_else(|e| e.into_inner()).abort(b()["id"].as_u64().unwrap_or(0));
+            Ok(Value::Null)
+        }
+        "backup-drop-all" => {
+            BACKUPS.lock().unwrap_or_else(|e| e.into_inner()).drop_all();
+            Ok(Value::Null)
+        }
+        "backup-version-count" => Ok(json!(state.library.lock().unwrap_or_else(|e| e.into_inner()).version_count(&s(&b(), "key")))),
+        "backup-add-version" => {
+            let v = b();
+            Ok(json!(state.library.lock().unwrap_or_else(|e| e.into_inner()).add_version(&s(&v, "key"), &s(&v, "json"), v["savedAt"].as_f64().unwrap_or(0.0)).map_err(e)?))
+        }
+        "backup-add-deleted" => {
+            let v = b();
+            Ok(json!(state.library.lock().unwrap_or_else(|e| e.into_inner()).add_deleted(&s(&v, "key"), &s(&v, "json"), v["deletedAt"].as_f64().unwrap_or(0.0)).map_err(e)?))
         }
 
         // ---- auto-save and crash recovery

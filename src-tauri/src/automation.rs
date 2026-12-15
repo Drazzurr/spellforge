@@ -325,11 +325,54 @@ pub fn run_selftest(w: &WebviewWindow, has_cc: bool, library_dir: &Path) -> i32 
     j("localStorage.setItem('Selftest Golem', JSON.stringify(spellforge.getCard()))");
     let hist = std::fs::read_dir(library_dir.join("history").join("Selftest-Golem")).map(|d| d.count()).unwrap_or(0);
     check("re-save keeps a history copy", hist >= 1, "");
+    // Settings > Backup: export everything to a zip (written, read back and checked by the app),
+    // delete the card, import the zip, and the card is back.
+    let bk = j(BACKUP_ROUND_TRIP);
+    let zip = bk["path"].as_str().map(PathBuf::from);
+    let saved = zip.as_ref().and_then(|z| std::fs::metadata(z).ok()).map(|m| m.len());
+    let parts = zip.as_ref().and_then(|z| z.parent()).and_then(|d| std::fs::read_dir(d).ok()).map(|d| d.flatten().filter(|e| e.file_name().to_string_lossy().contains(".part-")).count()).unwrap_or(0);
+    check(
+        "backup zip exports and reads back",
+        bk["exported"].as_f64().unwrap_or(0.0) >= 1.0 && saved.is_some() && saved == bk["size"].as_u64() && parts == 0,
+        &bk.to_string(),
+    );
+    check("backup import brings a deleted card back", bk["back"] == json!(true) && bk["cards"].as_f64().unwrap_or(0.0) >= 1.0, "");
+    check("importing the same backup again adds nothing", bk["again"] == json!(0), "");
     j("localStorage.removeItem('Selftest Golem')");
     let trash = std::fs::read_dir(library_dir.join("trash")).map(|d| d.count()).unwrap_or(0);
     check("delete moves card to trash", !file.exists() && trash >= 1, "");
     i32::from(!all_ok)
 }
+
+/// Settings > Backup in the page: export (no dialog under --selftest), delete the card, import.
+const BACKUP_ROUND_TRIP: &str = r#"(async () => {
+  for (const f of ['sfm-codec.js', 'sfm-legacy-web.js', 'sfm-zip.js', 'sfm-backup.js', 'backup-zip.js'])
+    if (!window.SpellforgeBackupZip) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = '/__spellforge/' + f; s.onload = ok; s.onerror = () => no(new Error(f)); document.head.append(s); });
+  const said = [];
+  const ctx = {
+    A: { platform: 'desktop', autoSave() {} },
+    ask: async (title, buttons, detail) => (said.push(`${title}: ${detail || ''}`), 'go'),
+    h: (tag, attrs, ...kids) => { const e = document.createElement(tag); if (attrs && attrs.text) e.textContent = attrs.text; for (const k of kids) e.append(k); return e; },
+    overlay: () => ({ close() {} }),
+    refresh() {},
+    toast: (m) => said.push(m),
+  };
+  const host = window.spellforgeHost;
+  const chunks = [];
+  const write = host.backupSaveChunk, end = host.backupSaveEnd;
+  let path = null;
+  host.backupSaveChunk = (id, bytes) => (chunks.push(bytes.slice()), write(id, bytes));
+  host.backupSaveEnd = (id) => end(id).then((r) => ((path = r && r.path), r));
+  let summary;
+  try { summary = await window.SpellforgeBackupZip.exportBackup(ctx); } finally { host.backupSaveChunk = write; host.backupSaveEnd = end; }
+  const file = new File(chunks, 'Spellforge backup.zip', { type: 'application/zip' });
+  localStorage.removeItem('Selftest Golem');
+  const gone = !host.libraryHas('Selftest Golem');
+  const counts = await window.SpellforgeBackupZip.importBackup(ctx, file);
+  const back = gone && host.libraryHas('Selftest Golem') && JSON.parse(host.libraryGet('Selftest Golem')).text.title.text === 'Selftest Golem';
+  const again = await window.SpellforgeBackupZip.importBackup(ctx, file);
+  return { exported: summary ? summary.cards : 0, path, size: file.size, back, cards: counts && counts.cards, again: again ? again.cards + again.versions + again.deleted : -1, said: said.slice(-3) };
+})()"#;
 
 // ------------------------------------------------------------------ --bench
 // Installed in the page: counters for real drawing work and main-thread stalls (as bench.js).

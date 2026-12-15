@@ -115,6 +115,57 @@ impl Library {
         self.write_index()
     }
 
+    /// The folder name a card's files use: its file's name, or for a name with no card here,
+    /// what its file would be called.
+    fn base_of(&self, key: &str) -> String {
+        match self.entry_file(key) {
+            Some(f) => f.trim_end_matches(".json").to_string(),
+            None => slug(key),
+        }
+    }
+
+    /// How many earlier versions a card has (Settings > Backup import keeps under the limit of 50).
+    pub fn version_count(&self, key: &str) -> usize {
+        fs::read_dir(self.dir.join("history").join(self.base_of(key)))
+            .map(|rd| rd.filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".json")).count())
+            .unwrap_or(0)
+    }
+
+    /// Adds an earlier version of a card from a backup, dated when it was saved. Never replaces
+    /// or prunes anything: "same" when that version is already here, else "added".
+    pub fn add_version(&self, key: &str, json_text: &str, saved_at: f64) -> std::io::Result<&'static str> {
+        let dir = self.dir.join("history").join(self.base_of(key));
+        fs::create_dir_all(&dir)?;
+        if has_same_file(&dir, json_text, |_| true) {
+            return Ok("same");
+        }
+        let mut ms = if saved_at > 0.0 { saved_at.floor() as i64 } else { chrono::Utc::now().timestamp_millis() };
+        let name_of = |ms: i64| format!("{}.json", stamp_of(ms));
+        while dir.join(name_of(ms)).exists() {
+            ms += 1;
+        }
+        write_atomic(&dir.join(name_of(ms)), json_text.as_bytes())?;
+        Ok("added")
+    }
+
+    /// Adds a deleted card from a backup to trash/, as the app's own delete would have left it.
+    /// "same" when the same deleted card is already there, else "added".
+    pub fn add_deleted(&self, key: &str, json_text: &str, deleted_at: f64) -> std::io::Result<&'static str> {
+        let trash = self.dir.join("trash");
+        fs::create_dir_all(&trash)?;
+        let numbered = regex::Regex::new(r"^\d+-.+\.json$").unwrap();
+        if has_same_file(&trash, json_text, |f| numbered.is_match(f)) {
+            return Ok("same");
+        }
+        let file = format!("{}.json", self.base_of(key));
+        let mut ms = if deleted_at > 0.0 { deleted_at.round() as i64 } else { chrono::Utc::now().timestamp_millis() };
+        while trash.join(format!("{ms}-{file}")).exists() {
+            ms += 1;
+        }
+        write_atomic(&trash.join(format!("{ms}-{file}")), json_text.as_bytes())?;
+        Ok("added")
+    }
+
     /// Deleted cards go to trash/ rather than vanishing.
     pub fn remove(&mut self, key: &str) -> std::io::Result<()> {
         let Some(entry) = self.cards().get(key).cloned() else { return Ok(()) };
@@ -301,6 +352,21 @@ fn unique_file_name(dir: &Path, key: &str) -> String {
     name
 }
 
+/// A history file's name for a moment: 2026-12-11T08-23-50-123Z (JavaScript's toISOString with : and . as -).
+fn stamp_of(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms).unwrap_or_default().format("%Y-%m-%dT%H-%M-%S-%3fZ").to_string()
+}
+
+/// True when a folder already holds a .json file with exactly this text (only same-size files are read).
+fn has_same_file(dir: &Path, text: &str, wanted: impl Fn(&str) -> bool) -> bool {
+    let Ok(rd) = fs::read_dir(dir) else { return false };
+    let size = text.len() as u64;
+    rd.filter_map(|e| e.ok()).any(|e| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        name.ends_with(".json") && wanted(&name) && e.metadata().is_ok_and(|m| m.len() == size) && fs::read(e.path()).is_ok_and(|b| b == text.as_bytes())
+    })
+}
+
 fn prune_history(dir: &Path, keep: usize) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     let mut files: Vec<String> = rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
@@ -409,6 +475,28 @@ mod tests {
         assert_eq!(lib.cards()["Llanowar Elves"]["set"], "s1");
         assert!(fs::read_dir(&d).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with("library.json.damaged-")));
         assert!(index_readable(&d));
+    }
+
+    #[test]
+    fn backup_import_adds_versions_and_deleted_cards_without_pruning() {
+        let d = tmp("backup-add");
+        let mut lib = Library::open(&d).unwrap();
+        lib.set("Bolt", "{\"v\":1}").unwrap();
+        assert_eq!(lib.version_count("Bolt"), 0);
+        assert_eq!(lib.add_version("Bolt", "{\"v\":0}", 1796119200000.0).unwrap(), "added");
+        assert!(d.join("history").join("Bolt").join("2026-12-01T10-00-00-000Z.json").exists());
+        assert_eq!(lib.add_version("Bolt", "{\"v\":0}", 1.0).unwrap(), "same");
+        assert_eq!(lib.add_version("Bolt", "{\"v\":2}", 1796119200000.0).unwrap(), "added");
+        assert!(d.join("history").join("Bolt").join("2026-12-01T10-00-00-001Z.json").exists());
+        assert_eq!(lib.version_count("Bolt"), 2);
+        // A name with no card here: its versions go under what its file would be called.
+        assert_eq!(lib.add_version("Café Bolt", "{}", 0.0).unwrap(), "added");
+        assert_eq!(lib.version_count("Café Bolt"), 1);
+        assert_eq!(lib.add_deleted("Gone", "{\"g\":1}", 1700000000000.4).unwrap(), "added");
+        assert!(d.join("trash").join("1700000000000-Gone.json").exists());
+        assert_eq!(lib.add_deleted("Gone", "{\"g\":1}", 5.0).unwrap(), "same");
+        assert_eq!(lib.add_deleted("Gone", "{\"g\":2}", 1700000000000.0).unwrap(), "added");
+        assert!(d.join("trash").join("1700000000001-Gone.json").exists());
     }
 
     #[test]

@@ -296,6 +296,16 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', installTitleBar);
   else installTitleBar();
 
+  // A backup still open when the page goes away: let go of its reads and remove its unfinished file.
+  const backupOpen = new Set();
+  addEventListener('pagehide', () => {
+    if (!backupOpen.size) return;
+    backupOpen.clear();
+    try {
+      fetch(url('backup-drop-all'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', keepalive: true }).catch(() => {});
+    } catch {}
+  });
+
   // ------------------------------------------------------------------ the host API
   window.spellforgeHost = {
     // file-backed card library (sync, used by the localStorage shim in bridge-early.js)
@@ -306,6 +316,25 @@
     libraryRemove: (key) => syncWrite('library-remove', { key }),
     libraryList: () => call('library-list'),
     librarySetThumb: (key, dataUrl) => call('library-set-thumb', { key, dataUrl }),
+    // Settings > Backup (src/ui/backup-zip.js): export reads the library; import only adds.
+    async backupLibraryOpen() {
+      const r = await call('backup-library-open');
+      backupOpen.add(`r${r.id}`);
+      return r;
+    },
+    backupLibraryRows: (id, store, start, count) => call('backup-library-rows', { id, store, start, count }),
+    backupLibraryClose: (id) => (backupOpen.delete(`r${id}`), call('backup-library-close', { id })),
+    async backupSaveBegin(name) {
+      const r = await call('backup-save-begin', { name });
+      if (r) backupOpen.add(`s${r.id}`);
+      return r;
+    },
+    backupSaveChunk: (id, bytes) => call(`backup-save-chunk?id=${encodeURIComponent(id)}`, null, bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)),
+    backupSaveEnd: (id) => call('backup-save-end', { id }).finally(() => backupOpen.delete(`s${id}`)),
+    backupSaveAbort: (id) => (backupOpen.delete(`s${id}`), call('backup-save-abort', { id })),
+    backupVersionCount: (key) => call('backup-version-count', { key }),
+    backupAddVersion: (key, json, savedAt) => call('backup-add-version', { key, json, savedAt }),
+    backupAddDeleted: (key, json, deletedAt) => call('backup-add-deleted', { key, json, deletedAt }),
     // No promptSync: WebView2 has a working window.prompt().
 
     autosave: (json) => call('autosave', { json }),
