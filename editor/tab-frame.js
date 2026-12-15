@@ -302,6 +302,8 @@ export function runAutoFrame(store = st.store, { history = false } = {}) {
   const style = effectiveAutoFrame(card, autoDefault(store));
   const nyx = alwaysNyx(store);
   if (!frameStyleConfig(style)) return false;
+  // JS, not the Rust core: this runs after every text edit, where a call into WebAssembly costs
+  // about 0.3 ms against 0.02 ms in JS (the card crosses as JSON). Same result (rust/tools/diff-autoframe.mjs).
   const next = autoFrameCard(card, style, { alwaysNyx: nyx });
   if (next === card) {
     priv.autoSig = autoFrameSignature(card, style, nyx);

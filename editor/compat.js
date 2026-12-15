@@ -13,16 +13,13 @@ import {
   fitArt,
   fitSetSymbol,
   fitWatermark,
-  scryfallFaces,
   firstImportIndex,
   scryfallCardFromText,
-  cardFromScryfallDetailed,
   lowerDefaultPT,
-  settleLayoutData,
   curlyQuotes,
 } from '../engine/catalog/index.js';
 import { isBlankPath, normalizePath } from '../engine/assets.js';
-import { ENGINE_NAME, ENGINE_VERSION } from '../engine/index.js';
+import { ENGINE_NAME, ENGINE_VERSION, getCore } from '../engine/index.js';
 import { STORAGE_PREFIX } from './state.js';
 
 /** Standalone library (no Spellforge host): cards under sfn:card:<name>, the list under sfn:cardKeys. */
@@ -98,33 +95,23 @@ export function addTextboxTo(card, type) {
  * ({ format: 'spellforge-card', card }), or a bare card. Returns [{ key, data }] (data = card object).
  */
 export function cardFileEntries(input) {
-  let v = input;
-  if (typeof v === 'string') v = JSON.parse(v);
-  const isCard = (c) => !!c && typeof c === 'object' && !Array.isArray(c) && (Array.isArray(c.frames) || typeof c.text === 'object');
-  const parse = (d) => {
-    if (typeof d === 'string') {
-      try {
-        return JSON.parse(d);
-      } catch {
-        return null;
-      }
-    }
-    return d;
-  };
-  if (Array.isArray(v)) {
-    const out = [];
-    for (const e of v) {
-      if (!e || typeof e !== 'object') continue;
-      if ('data' in e) {
-        const data = parse(e.data);
-        if (isCard(data)) out.push({ key: String(e.key || cardName(data)).trim() || cardName(data), data });
-      } else if (isCard(e)) out.push({ key: cardName(e), data: e });
-    }
-    return out;
+  // Every file shape Spellforge and Card Conjurer wrote (.sfcard v1/v2, .cardconjurer lists, a bare
+  // card, library records) is read by the core's readEnvelope; text that isn't JSON throws here.
+  const v = typeof input === 'string' ? JSON.parse(input.replace(/^\uFEFF/, '')) : input;
+  let entries;
+  try {
+    entries = getCore().readEnvelope(v);
+  } catch {
+    return []; // no card in it
   }
-  if (v && typeof v === 'object' && v.format === 'spellforge-card' && isCard(v.card)) return [{ key: v.card.sfKey || cardName(v.card), data: v.card }];
-  if (isCard(v)) return [{ key: v.sfKey || cardName(v), data: v }];
-  return [];
+  const isCard = (c) => !!c && typeof c === 'object' && !Array.isArray(c) && (Array.isArray(c.frames) || typeof c.text === 'object');
+  const out = [];
+  for (const e of entries || []) {
+    if (!e || !isCard(e.card)) continue;
+    const key = String((e.key != null && e.key !== '' ? e.key : e.card.sfKey) || '').trim();
+    out.push({ key: key || cardName(e.card), data: e.card });
+  }
+  return out;
 }
 
 /** "Name (1)", "Name (2)", ... the first that isn't taken. */
@@ -189,7 +176,7 @@ export function prepareOpenedCard(card) {
   // The old app lowered the default P/T box of every card it opened that lacked the mark.
   lowerDefaultPT(card);
   try {
-    settleLayoutData(card);
+    getCore().settleLayoutData(card);
   } catch (e) {
     console.warn('[spellforge editor] layout data', e);
   }
@@ -970,7 +957,7 @@ export function installCompat(ctx, win = window) {
 
   // ------------------------------------------------------------------ Scryfall import
   win.processScryfallCard = (obj, list) => {
-    for (const face of scryfallFaces(obj)) list.push(face);
+    for (const face of getCore().scryfallFaces(obj)) list.push(face);
     return list;
   };
   win.scryfallCardFromText = scryfallCardFromText;
@@ -1003,7 +990,7 @@ export function installCompat(ctx, win = window) {
 
   /** Fills "Select a specific card to import" and imports the first card in it. */
   function importCard(list) {
-    importList = Array.isArray(list) ? list : scryfallFaces(list);
+    importList = Array.isArray(list) ? list : getCore().scryfallFaces(list);
     const sel = $('#import-index');
     const allPrints = checked('#importAllPrints');
     if (sel) {
@@ -1038,7 +1025,7 @@ export function installCompat(ctx, win = window) {
     // The Set Symbol tab fetches the symbol itself (its source and lock options).
     const tabSetsSymbol = typeof SS.setSymbolFromImport === 'function';
     const lockedCode = typeof settings.lockSetSymbolCode === 'string' ? settings.lockSetSymbolCode : '';
-    const r = await cardFromScryfallDetailed(importList, {
+    const r = await getCore().cardFromScryfallDetailed(importList, {
       index,
       card: store.card,
       style,
@@ -1110,7 +1097,7 @@ export function installCompat(ctx, win = window) {
       return notify('Clipboard access failed. Press the button again and allow pasting.', 5);
     }
     if (!String(text || '').trim()) return notify('The clipboard has no text in it.', 4);
-    return track(importCard([scryfallCardFromText(text)]));
+    return track(importCard([getCore().scryfallCardFromText(text)]));
   };
 
   // ------------------------------------------------------------------ the editor's own API

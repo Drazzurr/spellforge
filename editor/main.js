@@ -14,7 +14,7 @@
  * }
  * window.spellforgeHost.resolveAsset is used when the config gives none.
  */
-import { createEngine } from '../engine/index.js';
+import { createEngine, startCore, getCore } from '../engine/index.js';
 import { loadOrBuildCatalog, indexedDBStore, buildCatalog } from '../engine/catalog/index.js';
 import { clearTextCache } from '../engine/text/index.js';
 import { store } from './state.js';
@@ -56,6 +56,11 @@ import * as popups from './popups.js';
     ...(cfg.fontCssPath ? { fontCssPath: cfg.fontCssPath } : {}),
   });
   store.engine = engine;
+  // The Rust core (WebAssembly): loaded once, in the background. Until it is in (or when it can't
+  // load within the timeout) the same functions run in JS; getCore() always answers at once.
+  startCore({ timeout: Number.isFinite(cfg.coreTimeout) ? cfg.coreTimeout : 3000, ...(cfg.coreWasm ? { wasm: cfg.coreWasm } : {}) }).then((c) =>
+    log(c.wasm ? `Rust core ${c.version} (WebAssembly)` : `Rust core not loaded, using the JS core (${c.loadError ? c.loadError.message || c.loadError : 'disabled'})`),
+  );
   const cardCanvas = doc.createElement('canvas');
   cardCanvas.width = 2010;
   cardCanvas.height = 2814;
@@ -224,6 +229,7 @@ import * as popups from './popups.js';
     redrawAll,
     ...compat,
   };
+  Object.defineProperty(window.spellforgeEditor, 'core', { enumerable: true, get: getCore });
   doc.dispatchEvent(new CustomEvent('spellforge:editor-ready'));
   loop.request({ immediate: true });
 })();

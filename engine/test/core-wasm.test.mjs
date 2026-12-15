@@ -195,3 +195,26 @@ test('unknown numbers keep their exact text through the WebAssembly core', { ski
   assert.deepEqual(env.card, JSON.parse(JSON.stringify(card)));
   assert.deepEqual(Object.keys(env.card), Object.keys(card));
 });
+
+test('picture data: URLs do not cross into the WebAssembly core and come back unchanged', { skip: !wasmCore }, () => {
+  const art = 'data:image/png;base64,' + 'A'.repeat(5000);
+  const back = 'data:image/png;base64,' + 'B'.repeat(5000);
+  const card = { version: 'm15Regular', artSource: art, frames: [], text: { type: { text: 'Creature — Elf' }, mana: { text: '{G}' } }, sfDFC: { other: { artSource: back, text: {} } } };
+  const n = wasmCore.normalizeCard(card);
+  assert.equal(n.artSource, art);
+  assert.equal(n.sfDFC.other.artSource, back);
+  const settled = { ...card, sfDFC: { other: { ...card.sfDFC.other } } };
+  wasmCore.settleLayoutData(settled);
+  assert.equal(settled.artSource, art);
+  assert.equal(settled.sfDFC.other.artSource, back);
+  const framed = wasmCore.autoFrameCard(card, 'M15Regular-1');
+  assert.equal(framed.artSource, art);
+  assert.deepEqual(framed.frames, jsCore.autoFrameCard(card, 'M15Regular-1').frames);
+});
+
+test('getCore answers at once; startCore falls back to the JS core after its timeout', async () => {
+  const { getCore, startCore } = await import('../core-wasm.js');
+  assert.equal(typeof getCore().autoFrameCard, 'function');
+  const c = await startCore({ timeout: 1 });
+  assert.equal(typeof c.normalizeCard, 'function');
+});

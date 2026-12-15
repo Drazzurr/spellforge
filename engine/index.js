@@ -10,6 +10,7 @@ import { renderCard, makeEnv } from './render.js';
 import { layoutTextBox } from './text/index.js';
 import { normalizeCard } from './card-model.js';
 import { withPtBaseline } from './pt-baseline.js';
+import { getCore } from './core-wasm.js';
 import { getLayout, clearLayoutCaches, layoutOptions } from './layouts/index.js';
 import { withText } from './layouts/common.js';
 
@@ -27,6 +28,8 @@ export const ENGINE_VERSION = '1.0.0-dev';
  *        shows when it opens a saved card; parity tooling). Default: the layouts module's default ('load').
  *        A render or layoutText call can override it with its own `layoutMode`.
  */
+export { startCore, getCore, loadCore } from './core-wasm.js';
+
 export function createEngine(opts = {}) {
   const assets = createAssets(opts);
   const layoutMode = opts.layoutMode === 'saved' || opts.layoutMode === 'load' ? opts.layoutMode : undefined;
@@ -95,6 +98,10 @@ export function createEngine(opts = {}) {
       return layoutMode || layoutOptions.mode;
     },
     ready: () => assets.ready(),
+    /** The Rust core (WebAssembly) once it has loaded (startCore), else its JS fallback. */
+    get core() {
+      return getCore();
+    },
     render,
     renderPNG,
     layoutText,
