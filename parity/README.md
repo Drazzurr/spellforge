@@ -28,7 +28,9 @@ here is part of the app's build or its dependencies.
 ## Where the reference images live
 
 They contain Card Conjurer's frame art, which isn't ours to publish, so **they are never
-committed and never uploaded as artifacts**. GitHub Actions keeps them in its private cache,
+committed or uploaded**. The only pictures that leave the cache are the small ones in a
+report (the cards that differ), kept with the run for 7 days and visible only to people
+with access to this private repository. GitHub Actions keeps the references in its cache,
 keyed by everything that can change them (presets, samples, art, app code, Card Conjurer
 commit, Playwright version), and redraws them when any of that changes. What is committed:
 

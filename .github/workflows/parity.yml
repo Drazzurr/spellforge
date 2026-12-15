@@ -48,7 +48,8 @@ permissions:
 
 concurrency:
   group: parity-${{ github.ref }}
-  cancel-in-progress: true
+  # Queue, don't cancel: a cancelled run throws away a half-drawn set of references.
+  cancel-in-progress: false
 
 env:
   PLAYWRIGHT_VERSION: 1.63.0
@@ -85,7 +86,7 @@ jobs:
 
       - name: Restore reference images
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: parity/.golden
           key: ${{ steps.key.outputs.key }}
@@ -99,6 +100,14 @@ jobs:
       - name: Draw reference images with today's app
         if: steps.cache.outputs.cache-hit != 'true' || inputs.resolve
         run: node parity/parity.js capture --out parity/.golden --jobs 4 ${{ inputs.resolve && '--resolve' || '' }}
+
+      # Saved straight away, so a failing comparison later in the run doesn't lose them.
+      - name: Keep reference images for later runs
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: parity/.golden
+          key: ${{ steps.key.outputs.key }}
 
       - name: Upload card data and fingerprints (no images)
         if: always()
