@@ -56,6 +56,7 @@ test('desktop library: every card, version, deleted card and the auto-save migra
   const d = makeDesktop();
   const before = hashTree(d.root);
   const snap = await encodeSnapshot(readDesktopLibrary({ libraryDir: d.libDir, userDataDir: d.userData }), M.codec);
+  assert.deepEqual(snap.unreadable, [], 'every file was read');
   const target = await M.migrate.idbTarget({}, 'spellforge-next');
   const report = await M.migrate.run({ source: M.legacyWeb.fromSnapshot(snap), target });
   assert.equal(report.status, 'done', JSON.stringify(report.verify.missing));
