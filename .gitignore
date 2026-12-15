@@ -7,3 +7,5 @@ dist
 /cardconjurer/
 src/main/update-config.json
 web/dist/
+src-tauri/target/
+src-tauri/gen/
