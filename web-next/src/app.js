@@ -405,7 +405,10 @@
       ctx.toast('Importing the backup…');
       try {
         const w = await migrationPage();
-        const res = await w.SpellforgeMigrate.restoreFile(file, { targetName: 'spellforge-next' });
+        // The migration page tells a file from text by its own File type, so the picked file is
+        // handed over as one of that page's Files (a File from this page would be read as text).
+        const own = new w.File([file], file.name || 'backup.zip', { type: file.type || '' });
+        const res = await w.SpellforgeMigrate.restoreFile(own, { targetName: 'spellforge-next' });
         if (res.report && res.report.status !== 'done') throw new Error('the import did not finish. Nothing you already had was changed.');
         const now = await w.SpellforgeMigrate.lastRun('spellforge-next').catch(() => null);
         S.markDirty();
