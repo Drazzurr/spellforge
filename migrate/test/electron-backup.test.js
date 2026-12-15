@@ -204,7 +204,11 @@ test('paths.json is left alone when a launch uses a library folder from the comm
   const file = bb.writePaths(app, normal);
   const before = fs.readFileSync(file, 'utf8');
   const logs = [];
-  assert.equal(bb.writePaths(app, path.join(docs, 'Scratch Library'), (m) => logs.push(m), { fromCommandLine: true }), null);
+  // Even when that folder is a real library (it has a library.json).
+  const scratch = path.join(docs, 'Scratch Library');
+  fs.mkdirSync(scratch, { recursive: true });
+  fs.writeFileSync(path.join(scratch, 'library.json'), '{"cards":{}}');
+  assert.equal(bb.writePaths(app, scratch, (m) => logs.push(m), { fromCommandLine: true }), null);
   assert.equal(fs.readFileSync(file, 'utf8'), before, 'still names the normal library');
   assert.match(logs.join('\n'), /command line/);
 });
