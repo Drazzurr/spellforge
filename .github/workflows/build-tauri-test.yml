@@ -1,0 +1,74 @@
+name: Build Spellforge Test (Tauri)
+
+# The Rust/Tauri test version of the desktop app. It installs as its own app,
+# "Spellforge Test", next to the normal Spellforge. Its builds are published as
+# pre-releases tagged test-v*, which the normal app's updater never picks up
+# (it only takes the latest full release).
+on:
+  workflow_dispatch:
+  push:
+    branches: [tauri-shell]
+    paths-ignore: ["web/**"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tauri-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm test
+
+      - name: Rust toolchain
+        shell: bash
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Set version
+        shell: bash
+        run: |
+          VERSION="0.3.${{ github.run_number }}"
+          node -e "const f='src-tauri/tauri.conf.json';const c=JSON.parse(require('fs').readFileSync(f));c.version=process.argv[1];require('fs').writeFileSync(f,JSON.stringify(c,null,2))" "$VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --release
+
+      - name: Build installer
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+
+      - name: Collect files
+        shell: bash
+        run: |
+          mkdir out
+          cp "src-tauri/target/release/bundle/nsis/Spellforge Test_${VERSION}_x64-setup.exe" "out/Spellforge-Test-Setup-$VERSION.exe"
+          cp src-tauri/target/release/spellforge-test.exe "out/Spellforge-Test-Portable-$VERSION.exe"
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Spellforge-Test-windows
+          path: out/*.exe
+          retention-days: 30
+
+      - name: Publish pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "test-v$VERSION" out/*.exe \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Spellforge Test $VERSION (Tauri test build)" \
+            --notes "Test version of the Rust (Tauri) desktop app. It installs as its own app, Spellforge Test, next to your normal Spellforge, and copies your cards, frames, fonts, templates, decks and settings on first start without changing the normal app."

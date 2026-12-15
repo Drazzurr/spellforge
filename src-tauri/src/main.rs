@@ -383,7 +383,7 @@ fn check_cc_updates(app: &AppHandle) {
 }
 
 /// Closing: let the page save the latest card first (it saves on pagehide), then close.
-fn request_close(app: &AppHandle) {
+pub fn request_close(app: &AppHandle) {
     let state = app.state::<AppState>();
     if state.closing.load(Ordering::SeqCst) {
         return;

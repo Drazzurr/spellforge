@@ -494,6 +494,9 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
             writeln!(out, "{v}").map_err(e)?;
             if v["exit"] == true {
                 crate::close_now(app);
+            } else if v["requestClose"] == true {
+                let app = app.clone();
+                std::thread::spawn(move || crate::request_close(&app));
             }
             Ok(json!(true))
         }
