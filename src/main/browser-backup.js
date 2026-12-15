@@ -29,8 +29,9 @@ const KEEP = 3;
 const MAX_BYTES = 1.5 * 1024 ** 3;
 /** A small file the cc:// protocol serves with no scripts: the hidden window's page. */
 const HIDDEN_PAGE = '/__spellforge/bridge.css';
-const HEAD_RE = /^\{"format":"spellforge-backup","version":\d+,"createdAt":"[^"]+","app":"spellforge-desktop-electron","summary":\{.*\},"legacy":\{"takenAt":/s;
-const TAIL = '},"next":null}';
+const HEAD_RE = /^\{"format":"spellforge-backup","version":\d+,"layout":"lines","createdAt":"[^"]+","app":"spellforge-desktop-electron"\}\n$/;
+/** The last line of a complete file. */
+const TAIL_RE = /\n\{"t":"end","summary":\{[^\n]*\}\n$/;
 
 /**
  * Runs in the page. Reads IndexedDB and the REAL localStorage (the editor replaces
@@ -38,8 +39,8 @@ const TAIL = '},"next":null}';
  * real one is read from a hidden same-origin about:blank frame), leaves the Sync token out
  * and builds the backup file's text as chunks kept in window.__sfBrowserBackup, yielding
  * between chunks. Resolves { ok, parts, chars, summary } or { ok: false, name, error }.
- * Chunk 0 holds only what changes on every run (createdAt, summary, takenAt); the other
- * chunks are the data, in the same JSON as before.
+ * The text is backup format 2 (one record per line). Chunk 0 is line 1 alone, the only part
+ * that changes on every run (createdAt); the other chunks are the data lines.
  */
 const COLLECT = `(async () => {
   const M = window.SpellforgeMigrate;
@@ -48,7 +49,7 @@ const COLLECT = `(async () => {
     const problems = [];
     let frame = null;
     let realLs = null;
-    let snap;
+    let legacy;
     try {
       try {
         frame = document.createElement('iframe');
@@ -65,18 +66,19 @@ const COLLECT = `(async () => {
         if (wrapped)
           problems.push({ where: 'localStorage', message: 'The real localStorage could not be reached, so it was read through the editor wrapper: "cardKeys" and any key named like a library card hold the library values, not the stored ones.' });
       }
-      snap = await M.legacyWeb.snapshot({ localStorage: realLs });
+      legacy = await M.backup.liveLegacy({ localStorage: realLs });
     } finally {
       try {
         if (frame) frame.remove();
       } catch (e) {}
     }
-    snap.errors = (snap.errors || []).concat(problems);
-    for (const k of Object.keys(snap.localStorage || {})) if (k === 'sf-sync') snap.localStorage[k] = M.backup.scrubSync(snap.localStorage[k]);
-    const summary = M.backup.summarize(snap, null);
+    legacy.ls.errors = (legacy.ls.errors || []).concat(problems);
+    // The time of the read is in line 1 (createdAt), so the data lines don't change unless the data does.
+    legacy.ls.takenAt = null;
     const parts = [];
     let buf = '';
     let chars = 0;
+    let summary = null;
     const flush = async () => {
       if (!buf) return;
       parts.push(buf);
@@ -84,46 +86,21 @@ const COLLECT = `(async () => {
       buf = '';
       await new Promise((r) => setTimeout(r, 0));
     };
-    const put = async (s) => {
-      buf += s;
-      if (buf.length >= CHUNK) await flush();
-    };
-    const skip = (x) => x === undefined || typeof x === 'function' || typeof x === 'symbol';
-    const plain = (v) => v !== null && typeof v === 'object' && typeof v.toJSON !== 'function' && (Array.isArray(v) || Object.prototype.toString.call(v) === '[object Object]');
-    // The same text JSON.stringify gives, but nested values (rows) are written one at a time,
-    // so no single string has to hold the whole library.
-    const emit = async (v, depth) => {
-      if (!plain(v) || depth >= 8) return put(JSON.stringify(v));
-      if (Array.isArray(v)) {
-        await put('[');
-        for (let i = 0; i < v.length; i++) {
-          if (i) await put(',');
-          if (skip(v[i])) await put('null');
-          else await emit(v[i], depth + 1);
-        }
-        return put(']');
-      }
-      await put('{');
-      let first = true;
-      for (const k of Object.keys(v)) {
-        if (skip(v[k])) continue;
-        await put((first ? '' : ',') + JSON.stringify(k) + ':');
+    // One record per line (backup format 2); the Sync key is left out by backupLines.
+    // Line 1 alone in part 0: it is the only part that changes on every run.
+    let first = true;
+    for await (const line of M.backup.backupLines({ legacy, app: 'spellforge-desktop-electron' })) {
+      if (first) {
+        parts.push(line);
+        chars += line.length;
         first = false;
-        await emit(v[k], depth + 1);
+        continue;
       }
-      return put('}');
-    };
-    parts.push('{"format":' + JSON.stringify(M.backup.FORMAT) + ',"version":' + JSON.stringify(M.backup.VERSION) + ',"createdAt":' + JSON.stringify(new Date().toISOString()) +
-      ',"app":"spellforge-desktop-electron","summary":' + JSON.stringify(summary) + ',"legacy":{"takenAt":' + JSON.stringify(snap.takenAt === undefined ? null : snap.takenAt));
-    chars += parts[0].length;
-    for (const k of Object.keys(snap)) {
-      if (k === 'takenAt' || skip(snap[k])) continue;
-      await put(',' + JSON.stringify(k) + ':');
-      await emit(snap[k], 1);
+      if (line.startsWith('{"t":"end"')) summary = JSON.parse(line).summary;
+      buf += line;
+      if (buf.length >= CHUNK) await flush();
     }
-    await put('},"next":null}');
     await flush();
-    snap = null;
     window.__sfBrowserBackup = { parts };
     return { ok: true, parts: parts.length, chars, summary };
   } catch (err) {
@@ -215,7 +192,7 @@ async function collect(exec, sink, { maxChars = MAX_BYTES, timeoutMs = 10 * 60 *
       if (typeof s !== 'string') throw new Error(`chunk ${i} is missing`);
       // A cheap shape check in place of parsing the whole file.
       if (i === 0 && !HEAD_RE.test(s)) throw new Error('unexpected backup shape');
-      if (i === meta.parts - 1 && !s.endsWith(TAIL)) throw new Error('unexpected backup shape (end)');
+      if (i === meta.parts - 1 && !TAIL_RE.test(s)) throw new Error('unexpected backup shape (end)');
       await sink(s, i);
     }
     return meta;

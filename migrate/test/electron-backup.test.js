@@ -77,21 +77,25 @@ test('desktop editor storage is copied to a dated backup file from the real stor
     assert.equal(await bb.run(null, app, () => {}, { openHidden: async () => page }), null, 'once a day');
     const text = fs.readFileSync(file, 'utf8');
     assert.ok(!text.includes('ghp_SECRETSECRET'));
-    const doc = JSON.parse(text);
-    assert.equal(doc.format, 'spellforge-backup');
-    assert.equal(doc.summary.templates, 1);
-    assert.equal(doc.summary.frames, 1);
-    assert.equal(doc.summary.fonts, 1);
-    assert.ok(doc.legacy.localStorage['sf-decks']);
-    const sync = JSON.parse(doc.legacy.localStorage['sf-sync']);
+    const lines = text.trimEnd().split('\n').map((l) => JSON.parse(l));
+    assert.equal(lines[0].format, 'spellforge-backup');
+    assert.equal(lines[0].version, 2, 'one record per line');
+    const end = lines.at(-1);
+    assert.equal(end.t, 'end');
+    assert.equal(end.summary.templates, 1);
+    assert.equal(end.summary.frames, 1);
+    assert.equal(end.summary.fonts, 1);
+    const ls = lines.find((l) => l.t === 'ls');
+    assert.ok(ls.values['sf-decks']);
+    const sync = JSON.parse(ls.values['sf-sync']);
     assert.equal(sync.token, undefined);
     assert.equal(sync.tokenRemovedForBackup, true);
     assert.equal(sync.owner, 'someone');
     // The real stored values, not what the wrapper shows.
-    assert.equal(doc.legacy.localStorage.cardKeys, JSON.stringify(['Old Loose Card']));
-    assert.equal(doc.legacy.looseCards['Old Loose Card'], real.getItem('Old Loose Card'));
-    assert.notEqual(doc.legacy.looseCards['Old Loose Card'], LIBRARY_COPY);
-    assert.deepEqual(doc.legacy.errors, []);
+    assert.equal(ls.values.cardKeys, JSON.stringify(['Old Loose Card']));
+    assert.equal(ls.looseCards['Old Loose Card'], real.getItem('Old Loose Card'));
+    assert.notEqual(ls.looseCards['Old Loose Card'], LIBRARY_COPY);
+    assert.deepEqual(ls.errors, []);
     assert.equal(JSON.stringify(real.dump()), before, 'page storage unchanged');
     assert.equal(globalThis.__sfBrowserBackup, undefined, 'nothing left in the page');
     restore();
@@ -111,8 +115,8 @@ test('if the real storage cannot be reached, the copy says so instead of passing
   try {
     const file = await bb.run(null, appFor(docsDir()), () => {}, { openHidden: async () => page });
     const text = fs.readFileSync(file, 'utf8');
-    const doc = JSON.parse(text);
-    assert.ok(doc.legacy.errors.some((e) => e.where === 'localStorage' && /wrapper/.test(e.message)));
+    const ls = text.split('\n').map((l) => l && JSON.parse(l)).find((l) => l && l.t === 'ls');
+    assert.ok(ls.errors.some((e) => e.where === 'localStorage' && /wrapper/.test(e.message)));
     assert.ok(!text.includes('ghp_SECRETSECRET'));
   } finally {
     restore();

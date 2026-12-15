@@ -108,6 +108,11 @@ async function collectFile(page) {
   expect(await page.evaluate(() => window.__sfBrowserBackup)).toBeUndefined();
   return chunks.join('');
 }
+/** A format 2 backup's lines: { head, ls, end, rows }. */
+function parseLines(text) {
+  const lines = text.trimEnd().split('\n').map((l) => JSON.parse(l));
+  return { head: lines[0], ls: lines.find((l) => l.t === 'ls'), end: lines[lines.length - 1], rows: lines.filter((l) => l.t === 'r') };
+}
 
 test('desktop storage copy reads the real localStorage behind the editor wrapper and leaves the sync token out', async ({ page }) => {
   await openEditorPage(page);
@@ -115,12 +120,14 @@ test('desktop storage copy reads the real localStorage behind the editor wrapper
   const text = await collectFile(page);
   expect(text.startsWith('{"format":"spellforge-backup"')).toBe(true);
   expect(text).not.toContain(TOKEN);
-  const doc = JSON.parse(text);
-  const ls = doc.legacy.localStorage;
+  const doc = parseLines(text);
+  expect(doc.head.version).toBe(2);
+  expect(doc.end.t).toBe('end');
+  const ls = doc.ls.values;
   // The stored values, not what the wrapper shows.
   expect(ls.cardKeys).toBe(JSON.stringify(['Old Loose Card']));
-  expect(doc.legacy.looseCards['Shadow Monarch']).toBe(STORED_CARD);
-  expect(doc.legacy.looseCards['Old Loose Card']).toBe(LOOSE_CARD);
+  expect(doc.ls.looseCards['Shadow Monarch']).toBe(STORED_CARD);
+  expect(doc.ls.looseCards['Old Loose Card']).toBe(LOOSE_CARD);
   expect(ls['sf-decks']).toBe(JSON.stringify([{ id: 'd1', name: 'Shadow Army', cards: [{ key: 'Shadow Monarch', count: 1 }] }]));
   expect(ls.autoFrame).toBe('M15Regular-1');
   expect(ls['sf-sync-state']).toBe(JSON.stringify({ last: 'abc' }));
@@ -129,9 +136,9 @@ test('desktop storage copy reads the real localStorage behind the editor wrapper
   expect(sync.tokenRemovedForBackup).toBe(true);
   expect(sync.owner).toBe('someone');
   expect(ls['ledger-character-1']).toBeUndefined();
-  expect(doc.legacy.errors).toEqual([]);
-  expect(doc.summary.templates).toBe(1);
-  expect(doc.legacy.idb['spellforge-studio'].stores.templates.rows.length).toBe(1);
+  expect(doc.ls.errors).toEqual([]);
+  expect(doc.end.summary.templates).toBe(1);
+  expect(doc.rows.filter((r) => r.db === 'spellforge-studio' && r.s === 'templates').length).toBe(1);
   // Read-only: the real storage is exactly as it was, and the wrapper is still in place.
   expect(await realDump(page)).toBe(before);
   expect(JSON.parse(before)['sf-sync']).toContain(TOKEN);
@@ -149,7 +156,7 @@ test('desktop storage copy says so when only the wrapper can be read, and still 
   });
   const text = await collectFile(page);
   expect(text).not.toContain(TOKEN);
-  const doc = JSON.parse(text);
-  expect(doc.legacy.errors.some((e) => e.where === 'localStorage' && /wrapper/.test(e.message))).toBe(true);
-  expect(doc.legacy.localStorage['sf-decks']).toBeTruthy();
+  const doc = parseLines(text);
+  expect(doc.ls.errors.some((e) => e.where === 'localStorage' && /wrapper/.test(e.message))).toBe(true);
+  expect(doc.ls.values['sf-decks']).toBeTruthy();
 });
