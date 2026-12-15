@@ -41,7 +41,7 @@ class MemStorage {
   }
 }
 
-const MIGRATE_FILES = ['codec.js', 'legacy-web.js', 'migrate.js', 'backup.js'];
+const MIGRATE_FILES = ['codec.js', 'legacy-web.js', 'migrate.js', 'backup.js', 'autorun.js'];
 
 /** Starts a fresh pretend browser and loads the migration code into it. */
 function fresh() {

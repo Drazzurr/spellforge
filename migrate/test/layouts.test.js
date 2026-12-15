@@ -8,7 +8,7 @@
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { fresh, dumpDb } = require('./helpers/env');
+const { fresh, dumpDb, sleep } = require('./helpers/env');
 const { seedLibrary, openEditor, cardFrom, presets } = require('./helpers/seed');
 
 const TARGET = 'spellforge-next';
@@ -70,6 +70,7 @@ test('migrating before and after the live tidy moves versions gives each version
   for (let i = 4; i < 12; i++) {
     host.librarySet('Igris, Blood-Red Commander', JSON.stringify(cardFrom(presets[1], 'Igris, Blood-Red Commander', { infoNote: `edit ${i}` })));
     await host.flush();
+    await sleep(2); // the speed update names versions by the millisecond
   }
   const before = (await dumpDb('spellforge')).stores.history.length;
   const first = await migrateNow(M);
@@ -98,6 +99,7 @@ test('a library that starts mixed (tidy cut short) migrates in one go', async ()
   for (let i = 4; i < 10; i++) {
     host.librarySet('Test Card 2', JSON.stringify(cardFrom(presets[2], 'Test Card 2', { infoNote: `edit ${i}` })));
     await host.flush();
+    await sleep(2); // the speed update names versions by the millisecond
   }
   const total = (await dumpDb('spellforge')).stores.history.length;
   await tidyMove(3);
@@ -105,4 +107,15 @@ test('a library that starts mixed (tidy cut short) migrates in one go', async ()
   assert.equal(report.status, 'done', JSON.stringify(report.verify.missing));
   assert.equal((await target.all('history')).length, total);
   target.close();
+});
+
+test('the status page counts older versions in either layout', async () => {
+  let M = fresh();
+  await seedLibrary({ layout: 'speed' });
+  let inv = await M.legacyWeb.inventory();
+  assert.equal(inv.databases.spellforge.stores.history.count + inv.databases.spellforge.versionsInState, 2);
+  M = fresh();
+  await seedLibrary();
+  inv = await M.legacyWeb.inventory();
+  assert.equal(inv.databases.spellforge.stores.history.count + inv.databases.spellforge.versionsInState, 2);
 });

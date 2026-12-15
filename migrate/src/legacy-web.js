@@ -178,6 +178,12 @@
         out.databases[name] = db ? { exists: true, version: db.version, stores: {} } : { exists: false };
         if (db) for (const s of stores) out.databases[name].stores[s] = await storeInfo(db, s);
       }
+      // After the speed update, older versions are 'hist:' rows in the state store.
+      const main = src.dbs.spellforge;
+      if (main && main.objectStoreNames.contains('state')) {
+        const range = (root.IDBKeyRange || IDBKeyRange).bound('hist:', 'hist:\uffff');
+        out.databases.spellforge.versionsInState = await reqP(main.transaction('state', 'readonly').objectStore('state').count(range));
+      }
       return out;
     } finally {
       src.close();

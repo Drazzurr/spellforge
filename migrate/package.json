@@ -1,0 +1,13 @@
+{
+  "name": "spellforge-migrate-tests",
+  "private": true,
+  "description": "Test tools for the Spellforge data migration (installed only in CI or by hand, not by the app).",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "test:browser": "playwright test --config e2e/playwright.config.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "fake-indexeddb": "6.2.9"
+  }
+}

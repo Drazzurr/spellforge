@@ -88,7 +88,8 @@
     const rows = (db, s) => (snap.idb[db] && snap.idb[db].stores[s] ? snap.idb[db].stores[s].rows.length : 0);
     return {
       cards: rows('spellforge', 'cards') + Object.keys(snap.looseCards || {}).length,
-      versions: rows('spellforge', 'history'),
+      // Before the speed update versions sit in 'history'; after it, in 'hist:' state rows.
+      versions: rows('spellforge', 'history') + (snap.idb.spellforge && snap.idb.spellforge.stores.state ? snap.idb.spellforge.stores.state.rows.filter((r) => typeof r.key === 'string' && r.key.startsWith('hist:')).length : 0),
       deleted: rows('spellforge', 'trash'),
       templates: rows('spellforge-studio', 'templates'),
       frames: rows('spellforge-frames', 'styles'),
