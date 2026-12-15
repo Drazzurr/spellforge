@@ -16,6 +16,17 @@ contextBridge.exposeInMainWorld('spellforgeHost', {
   /** [{ key, createdAt, updatedAt, thumb }] for the library gallery. */
   libraryList: () => ipcRenderer.invoke('library:list'),
   librarySetThumb: (key, dataUrl) => ipcRenderer.invoke('library:set-thumb', key, dataUrl),
+  // --- Settings > Backup (export reads the library; import only adds) ---
+  backupLibraryOpen: () => ipcRenderer.invoke('backup:library-open'),
+  backupLibraryRows: (id, store, start, count) => ipcRenderer.invoke('backup:library-rows', id, store, start, count),
+  backupLibraryClose: (id) => ipcRenderer.invoke('backup:library-close', id),
+  backupSaveBegin: (name) => ipcRenderer.invoke('backup:save-begin', name),
+  backupSaveChunk: (id, bytes) => ipcRenderer.invoke('backup:save-chunk', id, bytes),
+  backupSaveEnd: (id) => ipcRenderer.invoke('backup:save-end', id),
+  backupSaveAbort: (id) => ipcRenderer.invoke('backup:save-abort', id),
+  backupVersionCount: (key) => ipcRenderer.invoke('backup:version-count', key),
+  backupAddVersion: (key, json, savedAt) => ipcRenderer.invoke('backup:add-version', key, json, savedAt),
+  backupAddDeleted: (key, json, deletedAt) => ipcRenderer.invoke('backup:add-deleted', key, json, deletedAt),
   /** Electron has no window.prompt(); this shows a real dialog and blocks like prompt() does. */
   promptSync: (message, defaultValue) => ipcRenderer.sendSync('dialog:prompt', message, defaultValue),
 

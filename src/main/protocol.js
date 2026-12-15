@@ -54,6 +54,11 @@ function ownFiles(appRoot) {
     'help.js': path.join(appRoot, 'src', 'ui', 'help.js'),
     'sync-core.js': path.join(appRoot, 'src', 'ui', 'sync-core.js'),
     'sync.js': path.join(appRoot, 'src', 'ui', 'sync.js'),
+    'sfm-codec.js': path.join(appRoot, 'src', 'ui', 'sfm-codec.js'),
+    'sfm-legacy-web.js': path.join(appRoot, 'src', 'ui', 'sfm-legacy-web.js'),
+    'sfm-zip.js': path.join(appRoot, 'src', 'ui', 'sfm-zip.js'),
+    'sfm-backup.js': path.join(appRoot, 'src', 'ui', 'sfm-backup.js'),
+    'backup-zip.js': path.join(appRoot, 'src', 'ui', 'backup-zip.js'),
     'fonts/manrope.woff2': path.join(appRoot, 'src', 'ui', 'fonts', 'manrope.woff2'),
     'vendor/jszip.min.js': require.resolve('jszip/dist/jszip.min.js'),
   };
