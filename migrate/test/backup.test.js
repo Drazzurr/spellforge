@@ -20,8 +20,10 @@ test('a backup holds everything and leaves out the Sync key', async () => {
   assert.match(filename, /^Spellforge backup \d{4}-\d\d-\d\d\.sfbackup$/);
   assert.ok(!text.includes('ghp_SECRETSECRET'), 'GitHub key must not be in the backup');
   assert.ok(!text.includes('not ours'), "other apps' data must not be in the backup");
-  const doc = JSON.parse(text);
-  assert.equal(doc.format, 'spellforge-backup');
+  const lines = text.trimEnd().split('\n').map((l) => JSON.parse(l));
+  assert.equal(lines[0].format, 'spellforge-backup');
+  assert.equal(lines[0].version, 2);
+  assert.equal(lines.at(-1).t, 'end', 'the last line marks a complete file');
   assert.deepEqual(
     { cards: summary.cards, versions: summary.versions, deleted: summary.deleted, templates: summary.templates, frames: summary.frames, fonts: summary.fonts },
     { cards: 8, versions: 2, deleted: 1, templates: 1, frames: 1, fonts: 1 },

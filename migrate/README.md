@@ -15,22 +15,38 @@ Card Conjurer and Spellforge settings. `STORAGE-MAP.md` lists every place and it
 2. **Nothing is dropped.** Every card keeps its original text (`raw`) next to the new
    engine's version, byte for byte, even if the engine can't convert it yet.
 3. **Safe to run on every launch.** A rerun only adds what changed in the old app since. If
-   a run is cut short it carries on next time.
-4. **Never overwrites newer work.** A card edited in the new app keeps that edit; a later
-   change made in the old app is filed as an older version of it.
+   a run is cut short it carries on next time. A small ledger (`imp:` rows in `meta`) records
+   which text of each old item was copied, so something deleted in the new app stays deleted;
+   if the old app changes it afterwards, that newer text goes to Recently deleted (cards) or
+   `superseded` (everything else) instead of coming back.
+4. **Never overwrites newer work.** A card, template, frame or font edited in the new app keeps
+   that edit; a later change made in the old app is kept beside it (a card's as an older
+   version, anything else in the `superseded` store). A copy replaced by a newer one from the
+   old app is kept the same way.
 5. **Follows the old app's deletions, carefully.** A card deleted in the old app after it was
-   copied moves to the new app's Recently deleted, but only when the old trash holds exactly
-   the same text and the card wasn't edited in the new app. A card that is just missing
-   from the old storage is never removed.
+   copied moves to the new app's Recently deleted when the old trash holds the same text, or
+   one of the card's later versions (edited, then deleted, between two runs), and the card
+   wasn't edited in the new app. A card renamed in the old app goes from its old name. Its
+   text is always kept as a version first, each deletion is followed once (a card put back
+   in the new app stays), and a card that is just missing from the old storage is never removed.
 6. **Checks itself.** After each run every old item is looked up in the new storage and
    compared. If anything is missing or a step failed, the run is marked failed and the old
-   data stays the source.
-7. **Backups leave out the GitHub sync key** and other apps' data on the same site.
+   data stays the source. If some old files couldn't be read, it is marked `incomplete`.
+7. **Leaves room for the old app.** On the same site both apps share one storage allowance,
+   and when it fills up the old app's own saves fail. So `start()` checks free space first and
+   only copies when usage would stay under 80% of the allowance with room to spare; the run
+   stops at the first "storage full" error; after either it waits a day before trying again.
+   Settings has "Delete this version's copy" to give the space back.
+8. **Writes only its own storage.** The migration refuses any target other than
+   `spellforge-next` (test version) and `spellforge-v2` (after promotion).
+9. **Backups leave out the GitHub sync key** and other apps' data on the same site. A
+   restore only adds: nothing already there is replaced or deleted.
 
 Both web storage layouts are handled: the one friends run today, and the speed update's
 (`claude/speed`: older versions as `hist:` rows, `meta:` summaries), including a library
-where the speed update's daily tidy was cut short. Each older version is stored once,
-wherever the old app kept it.
+where the speed update's daily tidy was cut short. Older versions get an id from their card,
+save time and text, so a version is stored once wherever the old app kept it, also when the
+speed update starts putting new versions in `hist:` rows next to the old `history` store.
 
 ## Files
 
@@ -39,9 +55,10 @@ wherever the old app kept it.
 | `src/codec.js` | Turns any stored value (including binary) into JSON and back; fingerprints. |
 | `src/legacy-web.js` | Reads the old web storage, read-only. Also reads a backup's snapshot. |
 | `src/migrate.js` | The migration: `run`, `verify`, `reconvert`, `libraryView`. |
-| `src/backup.js` | Full backup file (`.sfbackup`), restore, ask the browser to keep storage. |
+| `src/backup.js` | Full backup file (`.sfbackup`), add-only restore, ask the browser to keep storage. |
 | `src/autorun.js` | Browser hook-up: `start()` on launch, `panel(el)` for Settings. |
 | `src/desktop-library.js` | Reads the desktop app's library folder (read-only). |
+| `src/desktop-paths.js` | Finds the folders the desktop app really uses (`paths.json`, `config.json`, Documents). |
 | `cli/desktop-backup.js` | Makes a `.sfbackup` from the desktop app's files. |
 | `page/check.html` | Status page: what the main app has, copy now, back up, restore. |
 | `build.js` | Copies the scripts and the page into a web build. |
@@ -66,6 +83,24 @@ full read when nothing changed since the last copy; it still reads everything at
 once a day, and `start({ force: true })` always does. Until a run has finished, `migrate.libraryView()`
 serves cards straight from the old storage.
 
+### Backup files
+
+A `.sfbackup` holds one JSON record per line, so a backup of any size is written and
+restored a record at a time (a single JSON document stops working past about 512 MB):
+
+```
+{ format: 'spellforge-backup', version: 2, layout: 'lines', createdAt, app }
+{ t: 'ls', values, looseCards, otherLocalStorageKeys, origin, takenAt, errors, unreadable }
+{ t: 'next', name, version }    then { t: 'n', s: <store>, v: <record> }   (the new app's storage)
+{ t: 'db', db, version }, { t: 'store', db, s, ... }, { t: 'r', db, s, k, v, ref? }   (the old app's)
+{ t: 'end', summary, lines }
+```
+
+Values use `codec.js`. A card text of 2 KB or more that is already in the new app's part is
+written once; the old app's row then has `ref` (the text's fingerprint) and `json: null`. A
+file without the `end` line is refused as cut short before its old part is restored.
+Version 1 files (one JSON document) still restore. The desktop command writes the same format.
+
 ### What the engine provides
 
 A converter: `{ id, version, convertCard(cardConjurerObject, { key, kind }) -> newCard }`.
@@ -78,18 +113,33 @@ storage's records are:
 - `templates`, `frames`, `fonts`: `{ id, ..., rawRecord }` (the old record whole)
 - `settings` `{ key, value }`, `state` `{ key, rawRecord }`, `meta` (run reports)
 
-When the new app edits a card it sets `editedAt` (later than `migratedAt`); that is what
-keeps a rerun from replacing the edit.
+- `superseded` `{ id, store, itemId, record, note, at }`: copies that lost to another copy
+  (never shown in lists; kept so nothing is lost)
+
+Rules for the new app (the migration relies on them):
+
+- When it edits a card, template, frame or font, or restores one from Recently deleted, it
+  sets `editedAt` (later than `migratedAt`). That is what keeps a rerun from replacing the edit.
+- It keeps each record's `source` as it is.
+- Its own localStorage keys start with `sfn:` (the old-settings read skips them). It doesn't
+  reuse old settings keys or the `autosave` state key for its own data.
 
 ## The test version beside the live app
 
 Jacob's rule: the rework is a separate test version, the main app stays as it is until he
 promotes it.
 
-- **Web.** If the test version is served from `drazzurr.github.io` like the live app, it
-  shares the site's storage. It must only read the live app's storage names and write its
-  own (`spellforge-next`). It must also keep its own localStorage key prefix and service
-  worker cache names, because the live service worker deletes other `sf-shell-*` caches.
+- **Web.** The test version is served from the same site as the live app, under its own
+  path (for example `/spellforge-next/`), so it can read the live data with nothing for
+  friends to do. On that site it must:
+  - only read the live app's databases, and write only `spellforge-next` (enforced);
+  - keep its localStorage keys under `sfn:`;
+  - register its service worker with a scope limited to its own path, and never unregister
+    another scope;
+  - name its caches `sfn-shell-*`, `sfn-cc-*` and `sfn-extras`, and delete only caches with
+    its own prefix (the live worker deletes other `sf-shell-*` caches, and the test worker
+    must not delete the live one's);
+  - leave room for the live app (see guarantee 7).
   From a different site it can't read the live data at all; then data moves with a backup
   file (Settings, Back up everything, then Restore in the test version).
 - **Desktop.** The test desktop app has its own data folder. Library files are read with
@@ -105,8 +155,9 @@ When Jacob says the test version is ready:
 1. The new app is deployed at the live address. On each friend's first visit, `start()`
    runs with `targetName: 'spellforge-v2'` and copies from the old app's storage on that
    device, exactly as the test version does. Friends do nothing.
-2. Anything made in the test version on the same site (`spellforge-next`) is added as a
-   second source, with the same newer-wins rules; nothing in it is deleted.
+2. Anything made in the test version on the same site (`spellforge-next`) should be added
+   with the same add-only rules as a restore; nothing in it is deleted. (Not built yet: until
+   then, a backup from the test version restored into the new one does the same.)
 3. The old databases stay where they are as a fallback. Removing them is a separate,
    later decision for Jacob.
 
@@ -132,3 +183,12 @@ GitHub Actions runs both on every change (`.github/workflows/migrate-tests.yml`)
   version.
 - The old desktop app's frames, fonts, templates, decks and favorites need the held Electron
   change (or the Tauri app's first-run import) to reach the new app.
+- Two different texts with the same fingerprint (two 32-bit hashes plus the length) would be
+  taken as the same. That is about one in 10^19 per pair; it is how a rerun recognises a
+  text it already copied.
+- If a device has too little free space, the copy waits (and says so in Settings) rather than
+  squeezing the live app. Nothing is lost, but that device's cards reach the test version only
+  once there is room, or through a backup file.
+- Full copies keep every card's art inside the card text, so the test version's copy takes
+  about as much space as the live library. That is on purpose: a copy without the art
+  couldn't stand in for the original.

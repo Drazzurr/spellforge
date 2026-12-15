@@ -20,12 +20,47 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const readline = require('node:readline');
 
 const SRC = path.join(__dirname, '..', 'src');
 for (const f of ['codec.js', 'legacy-web.js', 'migrate.js', 'backup.js']) vm.runInThisContext(fs.readFileSync(path.join(SRC, f), 'utf8'), { filename: f });
 const { codec, backup } = globalThis.SpellforgeMigrate;
 const { readDesktopLibrary, encodeSnapshot } = require('../src/desktop-library');
 const { resolveDesktopPaths, newestStorageBackup } = require('../src/desktop-paths');
+
+/** A backup file on disk as a re-readable line source (read a line at a time, never whole). */
+function fileLines(file) {
+  return {
+    async *lines() {
+      const rl = readline.createInterface({ input: fs.createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
+      try {
+        for await (const line of rl) if (line) yield line;
+      } finally {
+        rl.close();
+      }
+    },
+  };
+}
+
+/** Writes lines to a file, waiting when the disk falls behind. */
+async function writeLines(file, lines) {
+  const ws = fs.createWriteStream(file, { encoding: 'utf8' });
+  const done = new Promise((resolve, reject) => {
+    ws.on('finish', resolve);
+    ws.on('error', reject);
+  });
+  let summary = null;
+  try {
+    for await (const line of lines) {
+      if (line.startsWith('{"t":"end"')) summary = JSON.parse(line).summary;
+      if (!ws.write(line)) await new Promise((r) => ws.once('drain', r));
+    }
+  } finally {
+    ws.end();
+  }
+  await done;
+  return summary;
+}
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -47,18 +82,19 @@ async function main() {
     browserFile = newestStorageBackup(paths.backupsDir);
     console.log(browserFile ? `Desktop storage copy: ${browserFile}` : `No desktop storage copy in ${paths.backupsDir} (from ${paths.backupsFrom})`);
   }
-  if (browserFile) browserSnapshot = (await backup.readBackup(fs.readFileSync(browserFile, 'utf8'))).legacy;
+  if (browserFile) browserSnapshot = await backup.readLegacySnapshot(fileLines(browserFile));
 
   const snap = await encodeSnapshot(readDesktopLibrary({ libraryDir, userDataDir, browserSnapshot }), codec);
   if (snap.localStorage['sf-sync']) snap.localStorage['sf-sync'] = backup.scrubSync(snap.localStorage['sf-sync']);
   const createdAt = new Date().toISOString();
-  const doc = { format: backup.FORMAT, version: backup.VERSION, createdAt, app: { name: 'Spellforge desktop (Electron)', libraryDir }, summary: backup.summarize(snap, null), legacy: snap, next: null };
   const out = paths.outFile(createdAt.slice(0, 10));
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  fs.writeFileSync(`${out}.tmp`, JSON.stringify(doc));
+  // One record per line, written as it goes, so even a very large library never sits in memory as one string.
+  const lines = backup.backupLines({ legacy: backup.snapshotLegacy(snap), app: { name: 'Spellforge desktop (Electron)', libraryDir }, createdAt });
+  const summary = await writeLines(`${out}.tmp`, lines);
   fs.renameSync(`${out}.tmp`, out);
   console.log(`Backup written: ${out}`);
-  console.log(JSON.stringify(doc.summary));
+  console.log(JSON.stringify(summary));
   for (const p of snap.problems || []) console.log(`Note: ${p}`);
   const unreadable = snap.unreadable || [];
   if (unreadable.length) {

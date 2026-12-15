@@ -114,11 +114,11 @@ test('backup command: warns and exits 2 when files could not be read, still writ
   assert.equal(bad.status, 2, bad.stderr);
   assert.match(bad.stderr, /could not be read/);
   assert.ok(bad.stderr.includes(d.histFile) && bad.stderr.includes('EBUSY'));
-  const doc = JSON.parse(fs.readFileSync(out, 'utf8'));
-  assert.equal(doc.legacy.unreadable.length, 1);
+  const lsLine = (f) => fs.readFileSync(f, 'utf8').split('\n').map((l) => l && JSON.parse(l)).find((o) => o && o.t === 'ls');
+  assert.equal(lsLine(out).unreadable.length, 1);
   fs.rmSync(out);
   const good = spawnSync(process.execPath, args, { encoding: 'utf8', env });
   assert.equal(good.status, 0, good.stderr);
   assert.ok(fs.existsSync(out));
-  assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')).legacy.unreadable, []);
+  assert.deepEqual(lsLine(out).unreadable, []);
 });

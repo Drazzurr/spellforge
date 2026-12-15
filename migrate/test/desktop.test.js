@@ -99,7 +99,9 @@ test('desktop backup command writes a backup the test app restores', async () =>
   execFileSync(process.execPath, [path.join(__dirname, '..', 'cli', 'desktop-backup.js'), '--library', d.libDir, '--userdata', d.userData, '--out', out], { stdio: 'pipe' });
   assert.equal(hashTree(d.libDir), before);
   const M = fresh();
-  const res = await M.backup.restoreBackup(fs.readFileSync(out, 'utf8'), { targetName: 'spellforge-next' });
+  const text = fs.readFileSync(out, 'utf8');
+  assert.ok(text.split('\n').length > 4, 'one record per line');
+  const res = await M.backup.restoreBackup(text, { targetName: 'spellforge-next' });
   assert.equal(res.report.status, 'done', JSON.stringify(res.report.verify.missing));
   const T = await M.migrate.idbTarget({}, 'spellforge-next');
   assert.equal((await T.all('cards')).length, 3);
