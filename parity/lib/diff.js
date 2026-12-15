@@ -15,6 +15,13 @@
  *   psnr       peak signal-to-noise ratio in dB (Infinity when identical)
  *   regions    mismatch inside each named area of the card (title, rules text, art, ...)
  *   grid       mismatch per cell of a coarse grid, for the heat map
+ *   largestBlob the biggest connected patch (8-connected) of really differing pixels, in pixels,
+ *              and largestBlobBox where it is. Shares of large areas miss a small but solid
+ *              change, such as one wrong letter in the rules text.
+ *   largestCore the most "solid" pixels in one patch: really differing pixels whose four
+ *              neighbours really differ too. Anti-aliasing noise and sub-pixel offsets that
+ *              survive the 1px shift test are thin lines along edges and have none; a wrong
+ *              letter, a missing comma or a changed symbol has dozens even at small sizes.
  */
 
 const MAX_YIQ = 35215; // largest possible YIQ distance, as in pixelmatch
@@ -127,12 +134,87 @@ function ssim(p1, p2) {
   return count ? total / count : 1;
 }
 
+/** A region in 0..1 card coordinates as a pixel rectangle [x0, y0, x1, y1) clipped to the image. */
+function pixelRect(r, W, H) {
+  return [
+    Math.max(0, Math.floor(r.x * W)), Math.max(0, Math.floor(r.y * H)),
+    Math.min(W, Math.ceil((r.x + r.width) * W)), Math.min(H, Math.ceil((r.y + r.height) * H)),
+  ];
+}
+
+/** Pixel box [x0, y0, x1, y1) as [x, y, width, height] in 0..1 card coordinates, like bbox. */
+const unitBox = (b, W, H) => (b ? [b[0] / W, b[1] / H, (b[2] - b[0]) / W, (b[3] - b[1]) / H] : null);
+
+/**
+ * Connected patches (8-connectivity) of real differences (mask === 2), by breadth-first fill with
+ * one Int32Array queue (no recursion, each pixel queued once). The queue is shared by all patches,
+ * so a patch's pixels are queue[start..end) and are handed to onBlob(queue, start, end, box) with
+ * box = [x0, y0, x1, y1) in pixels. A pixel is solid ("core") when its 4 neighbours are real too.
+ */
+function findBlobs(mask, W, H, real, minPixels, onBlob) {
+  const out = { largest: 0, box: null, over: 0, count: 0, core: 0, coreSize: 0, coreBox: null, all: null };
+  if (!real) return out;
+  const N = W * H;
+  const seen = new Uint8Array(N);
+  const queue = new Int32Array(real);
+  let tail = 0;
+  for (let p = 0; p < N && tail < real; p++) {
+    if (mask[p] !== 2 || seen[p]) continue;
+    const start = tail;
+    let head = tail;
+    queue[tail++] = p;
+    seen[p] = 1;
+    let x0 = W, y0 = H, x1 = -1, y1 = -1, core = 0;
+    while (head < tail) {
+      const q = queue[head++];
+      const y = (q / W) | 0;
+      const x = q - y * W;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      const ya = y > 0 ? -1 : 0, yb = y < H - 1 ? 1 : 0;
+      const xa = x > 0 ? -1 : 0, xb = x < W - 1 ? 1 : 0;
+      if (xa && xb && ya && yb && mask[q - 1] === 2 && mask[q + 1] === 2 && mask[q - W] === 2 && mask[q + W] === 2) core++;
+      for (let dy = ya; dy <= yb; dy++) {
+        const row = q + dy * W;
+        for (let dx = xa; dx <= xb; dx++) {
+          const n = row + dx;
+          if (mask[n] === 2 && !seen[n]) {
+            seen[n] = 1;
+            queue[tail++] = n;
+          }
+        }
+      }
+    }
+    const size = tail - start;
+    out.count++;
+    if (size >= minPixels) out.over++;
+    const box = [x0, y0, x1 + 1, y1 + 1];
+    const all = out.all;
+    out.all = all ? [Math.min(all[0], box[0]), Math.min(all[1], box[1]), Math.max(all[2], box[2]), Math.max(all[3], box[3])] : box;
+    if (size > out.largest) {
+      out.largest = size;
+      out.box = box;
+    }
+    if (core > out.core) {
+      out.core = core;
+      out.coreSize = size;
+      out.coreBox = box;
+    }
+    if (onBlob) onBlob(queue, start, tail, box);
+  }
+  return out;
+}
+
 /**
  * Compares candidate against reference.
  * opts.threshold: colour distance above which a pixel counts as different (default 0.1, as pixelmatch)
  * opts.regions:   [{ name, x, y, width, height }] in 0..1 card coordinates
  * opts.grid:      [cols, rows] for the heat map (default [10, 14])
  * opts.diffScale: integer downscale for the diff picture (default 2; 0 = no picture)
+ * opts.blobMinPixels: patches at least this big are counted in blobsOver (default 40)
+ * opts.keepMask:  also return the per-pixel mask (0 same, 1 shift, 2 real), for tools and tests
  */
 function compare(ref, cand, opts = {}) {
   const threshold = opts.threshold ?? 0.1;
@@ -180,31 +262,50 @@ function compare(ref, cand, opts = {}) {
   const N = W * H;
 
   // regions
-  const regions = (opts.regions || []).map((r) => {
-    const x0 = Math.max(0, Math.floor(r.x * W)), y0 = Math.max(0, Math.floor(r.y * H));
-    const x1 = Math.min(W, Math.ceil((r.x + r.width) * W)), y1 = Math.min(H, Math.ceil((r.y + r.height) * H));
+  const rects = (opts.regions || []).map((r) => pixelRect(r, W, H));
+  const regions = (opts.regions || []).map((r, k) => {
+    const [x0, y0, x1, y1] = rects[k];
     let n = 0, bad = 0;
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       n++;
       if (mask[y * W + x] === 2) bad++;
     }
-    return { name: r.name, kind: r.kind, box: [r.x, r.y, r.width, r.height], pixels: n, mismatch: n ? bad / n : 0, mismatchPixels: bad };
+    return { name: r.name, kind: r.kind, box: [r.x, r.y, r.width, r.height], pixels: n, mismatch: n ? bad / n : 0, mismatchPixels: bad, largestBlob: 0 };
   });
   // pixels outside every region
+  let covered = null;
   if (regions.length) {
-    const covered = new Uint8Array(N);
-    for (const r of opts.regions) {
-      const x0 = Math.max(0, Math.floor(r.x * W)), y0 = Math.max(0, Math.floor(r.y * H));
-      const x1 = Math.min(W, Math.ceil((r.x + r.width) * W)), y1 = Math.min(H, Math.ceil((r.y + r.height) * H));
-      for (let y = y0; y < y1; y++) covered.fill(1, y * W + x0, y * W + x1);
-    }
+    covered = new Uint8Array(N);
+    for (const [x0, y0, x1, y1] of rects) for (let y = y0; y < y1; y++) covered.fill(1, y * W + x0, y * W + x1);
     let n = 0, bad = 0;
     for (let p = 0; p < N; p++) if (!covered[p]) {
       n++;
       if (mask[p] === 2) bad++;
     }
-    regions.push({ name: 'frame and border (outside named areas)', kind: 'other', box: null, pixels: n, mismatch: n ? bad / n : 0, mismatchPixels: bad });
+    regions.push({ name: 'frame and border (outside named areas)', kind: 'other', box: null, pixels: n, mismatch: n ? bad / n : 0, mismatchPixels: bad, largestBlob: 0 });
   }
+
+  // connected patches of real differences; each region keeps the biggest patch that touches it
+  const blobMin = opts.blobMinPixels ?? 40;
+  const blobs = findBlobs(mask, W, H, real, blobMin, regions.length ? (queue, start, end, box) => {
+    const size = end - start;
+    for (let k = 0; k < regions.length; k++) {
+      if (size <= regions[k].largestBlob) continue;
+      let touches = false;
+      if (k < rects.length) {
+        const [rx0, ry0, rx1, ry1] = rects[k];
+        if (box[0] >= rx1 || box[2] <= rx0 || box[1] >= ry1 || box[3] <= ry0) continue;
+        if (box[0] >= rx0 && box[2] <= rx1 && box[1] >= ry0 && box[3] <= ry1) touches = true;
+        else for (let j = start; j < end && !touches; j++) {
+          const q = queue[j], y = (q / W) | 0, x = q - y * W;
+          touches = x >= rx0 && x < rx1 && y >= ry0 && y < ry1;
+        }
+      } else {
+        for (let j = start; j < end && !touches; j++) touches = !covered[queue[j]];
+      }
+      if (touches) regions[k].largestBlob = size;
+    }
+  } : null);
 
   // grid
   const grid = [];
@@ -220,14 +321,6 @@ function compare(ref, cand, opts = {}) {
     grid.push(row);
   }
 
-  // bounding box of real differences
-  let bx0 = W, by0 = H, bx1 = -1, by1 = -1;
-  if (real) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mask[y * W + x] === 2) {
-    if (x < bx0) bx0 = x;
-    if (x > bx1) bx1 = x;
-    if (y < by0) by0 = y;
-    if (y > by1) by1 = y;
-  }
 
   const factor = Math.max(1, Math.round(Math.min(W, H) / 500));
   const s = ssim(lumaPlane(ref, factor), lumaPlane(c, factor));
@@ -250,10 +343,19 @@ function compare(ref, cand, opts = {}) {
     meanDelta: sumDelta / N,
     ssim: s,
     psnr: mse === 0 ? Infinity : 10 * Math.log10((255 * 255) / mse),
-    bbox: real ? [bx0 / W, by0 / H, (bx1 + 1 - bx0) / W, (by1 + 1 - by0) / H] : null,
+    bbox: unitBox(blobs.all, W, H), // bounding box of all real differences
+    largestBlob: blobs.largest,
+    largestBlobBox: unitBox(blobs.box, W, H),
+    largestCore: blobs.core,
+    largestCoreBlob: blobs.coreSize,
+    largestCoreBox: unitBox(blobs.coreBox, W, H),
+    blobs: blobs.count,
+    blobsOver: blobs.over,
+    blobMinPixels: blobMin,
     regions,
     grid,
     diffImage,
+    ...(opts.keepMask ? { mask } : {}),
   };
 }
 

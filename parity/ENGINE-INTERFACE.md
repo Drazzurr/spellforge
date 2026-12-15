@@ -92,7 +92,11 @@ Defaults (change per card in `parity/thresholds.json` with a reason):
   line, rules text, power and toughness, art, set symbol, watermark, collector line, each
   frame layer), at most 5% shifted pixels;
 - structural similarity (SSIM) of at least 0.995;
+- no connected patch of differing pixels bigger than 150 pixels (`maxBlobPixels`), and none
+  with more than 8 solid pixels, whose four neighbours differ too (`maxBlobCore`): shares of
+  large areas let a wrong letter or a missing comma through (0.03% of the rules text), while
+  anti-aliasing and half-pixel offsets only leave thin patches with no solid pixels;
 - the same size as the reference.
 
 Each failing card in the report shows the reference, the new picture and a difference
-picture (red = real differences, amber = edge shifts), with which areas differ and by how much.
+picture (red = real differences, amber = edge shifts), with which areas differ, by how much, and the largest patch.

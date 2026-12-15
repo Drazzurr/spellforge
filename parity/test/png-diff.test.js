@@ -4,6 +4,7 @@ const assert = require('node:assert');
 const zlib = require('node:zlib');
 const png = require('../lib/png');
 const { compare, resize, dhash } = require('../lib/diff');
+const { judge, DEFAULTS } = require('../lib/verdict');
 
 function make(w, h, fn) {
   const data = new Uint8Array(w * h * 4);
@@ -112,4 +113,87 @@ test('full card size compares in reasonable time', () => {
   assert.ok(r.mismatch > 0.03);
   assert.ok(ms < 30000, `${ms} ms`);
   console.log(`full-size compare: ${ms} ms`);
+});
+
+// ------------------------------------------------------------------ connected patches
+const GREY = [200, 200, 200, 255];
+const patchReasons = (r) => judge(r, DEFAULTS).reasons.filter((x) => /patch/.test(x));
+// 196 changed pixels either as one 14x14 block or as isolated dots 4px apart
+const block14 = (x, y) => x >= 100 && x < 114 && y >= 300 && y < 314;
+const dots196 = (x, y) => x >= 20 && y >= 20 && x % 4 === 0 && y % 4 === 0 && x < 20 + 14 * 4 && y < 20 + 14 * 4;
+
+test('a compact changed patch over the size limit fails and is located', () => {
+  const ref = make(600, 840, () => GREY);
+  const cand = make(600, 840, (x, y) => (block14(x, y) ? [0, 0, 0, 255] : GREY));
+  const r = compare(ref, cand, { diffScale: 0, regions: [{ name: 'text: rules', x: 0.1, y: 0.3, width: 0.8, height: 0.2 }] });
+  assert.equal(r.mismatchPixels, 196);
+  assert.equal(r.largestBlob, 196);
+  assert.equal(r.blobs, 1);
+  assert.equal(r.blobsOver, 1);
+  assert.equal(r.largestCore, 144); // the 12x12 inside of the block
+  assert.deepEqual(r.largestBlobBox.map((v) => +v.toFixed(4)), [+(100 / 600).toFixed(4), +(300 / 840).toFixed(4), +(14 / 600).toFixed(4), +(14 / 840).toFixed(4)]);
+  assert.deepEqual(r.bbox, r.largestBlobBox);
+  assert.equal(r.regions[0].largestBlob, 196);
+  assert.equal(r.regions[1].largestBlob, 0); // frame and border
+  // under the share limits: only the patch check catches it
+  assert.ok(r.mismatch < DEFAULTS.maxMismatch && r.regions[0].mismatch < DEFAULTS.maxRegionMismatch);
+  const reasons = patchReasons(r);
+  assert.equal(reasons.length, 1);
+  assert.match(reasons[0], /^a 196-pixel patch differs in text: rules near \(18%, 37%\) \(limit 150 pixels\)$/);
+});
+
+test('scattered single-pixel noise of the same count passes the patch check', () => {
+  const ref = make(600, 840, () => GREY);
+  const cand = make(600, 840, (x, y) => (dots196(x, y) ? [0, 0, 0, 255] : GREY));
+  const r = compare(ref, cand, { diffScale: 0 });
+  assert.equal(r.mismatchPixels, 196);
+  assert.equal(r.largestBlob, 1);
+  assert.equal(r.blobs, 196);
+  assert.equal(r.blobsOver, 0);
+  assert.equal(r.largestCore, 0);
+  assert.deepEqual(patchReasons(r), []);
+});
+
+test('a small but solid patch fails on its solid pixels; a thin line of the same size does not', () => {
+  const ref = make(600, 840, () => GREY);
+  const solid = compare(ref, make(600, 840, (x, y) => (x >= 50 && x < 60 && y >= 50 && y < 60 ? [0, 0, 0, 255] : GREY)), { diffScale: 0 });
+  assert.equal(solid.largestBlob, 100);
+  assert.equal(solid.largestCore, 64);
+  assert.match(patchReasons(solid)[0], /^a 100-pixel patch differs near \(9%, 7%\) with 64 solid pixels \(limit 8\)$/);
+  // a 1px line (as an anti-aliased edge that moved) has no solid pixels
+  const line = compare(ref, make(600, 840, (x, y) => (y === 400 && x >= 100 && x < 220 ? [0, 0, 0, 255] : GREY)), { diffScale: 0 });
+  assert.equal(line.largestBlob, 120);
+  assert.equal(line.largestCore, 0);
+  assert.deepEqual(patchReasons(line), []);
+  // diagonal neighbours belong to the same patch (8-connectivity)
+  const diag = compare(ref, make(600, 840, (x, y) => (x === y && x >= 100 && x < 300 ? [0, 0, 0, 255] : GREY)), { diffScale: 0 });
+  assert.equal(diag.blobs, 1);
+  assert.equal(diag.largestBlob, 200);
+  // limits can be turned off or raised per card, as the other limits
+  assert.deepEqual(judge(solid, { ...DEFAULTS, maxBlobCore: null }).reasons.filter((x) => /patch/.test(x)), []);
+  assert.deepEqual(judge(diag, { ...DEFAULTS, maxBlobPixels: 250 }).reasons.filter((x) => /patch/.test(x)), []);
+});
+
+test('patches are found quickly on a full-size noisy card, and one patch can cover it all', () => {
+  const W = 2010, H = 2814;
+  const base = (x, y) => [(x >> 3) & 255, (y >> 3) & 255, 90, 255];
+  let seed = 7;
+  const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296);
+  const ref = make(W, H, base);
+  // about 2800 isolated changed pixels: noise, not a change
+  const noisy = make(W, H, (x, y) => (rnd() < 0.0005 ? [255, 0, 255, 255] : base(x, y)));
+  let t = Date.now();
+  const r = compare(ref, noisy, { diffScale: 0, regions: [{ name: 'text: rules', x: 0.07, y: 0.6, width: 0.86, height: 0.27 }] });
+  const msNoise = Date.now() - t;
+  assert.ok(r.mismatchPixels > 1500, String(r.mismatchPixels));
+  assert.ok(r.largestBlob <= 4, String(r.largestBlob));
+  assert.deepEqual(judge(r, DEFAULTS), { pass: true, reasons: [] });
+  // every pixel different: one patch of 5.6 million pixels, no recursion to overflow
+  const inverted = make(W, H, (x, y) => base(x, y).map((v, k) => (k === 3 ? 255 : 255 - v)));
+  t = Date.now();
+  const all = compare(ref, inverted, { diffScale: 0 });
+  const msAll = Date.now() - t;
+  assert.ok(all.largestBlob > W * H * 0.8, String(all.largestBlob));
+  assert.ok(msNoise < 30000 && msAll < 60000, `${msNoise} / ${msAll} ms`);
+  console.log(`full-size compare with patches: noisy ${msNoise} ms, all different ${msAll} ms`);
 });
