@@ -129,7 +129,8 @@ fn extract(zip_path: &Path, out_dir: &Path, progress: impl Fn(u64, u64)) -> Resu
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
         let name = entry.name().to_string();
         let rel = name.splitn(2, '/').nth(1).unwrap_or_default().to_string();
-        if rel.is_empty() || rel.split('/').any(|p| p == "..") || !is_needed(&rel) {
+        // Only plain relative paths: no "..", backslashes, drive letters or absolute paths.
+        if rel.is_empty() || entry.enclosed_name().is_none() || rel.contains('\\') || rel.contains(':') || rel.split('/').any(|p| p == ".." || p == ".") || !is_needed(&rel) {
             continue;
         }
         let target = out_dir.join(&rel);

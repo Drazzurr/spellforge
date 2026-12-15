@@ -340,10 +340,8 @@ pub fn on_menu(app: &AppHandle, id: &str) {
 
 fn import_old_cards(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let added = {
-        let mut lib = state.library.lock().unwrap_or_else(|e| e.into_inner());
-        migrate::import_new_cards(&state.old_library_dir, &mut lib)
-    };
+    // Old files are read first; the library is locked only while each card is added.
+    let added = migrate::add_new_cards(&state.old_library_dir, &state.library);
     match added {
         Ok(0) => {
             message(app, MessageDialogKind::Info, "No new cards in the old Spellforge.", "Every card in its library is already here. Cards with the same name are never replaced.", None);
@@ -465,16 +463,25 @@ fn is_own_page(url: &url::Url) -> bool {
 }
 
 /// After the window is up: finish the first-run card copy, then bring over earlier versions.
+/// Clears COPYING when dropped, so the progress page never waits forever, even if the copy panics.
+struct CopyingDone;
+impl Drop for CopyingDone {
+    fn drop(&mut self) {
+        COPYING.store(false, Ordering::SeqCst);
+    }
+}
+
 fn after_start(app: &AppHandle, copy_pending: bool) {
     let state = app.state::<AppState>();
     let p = &state.paths;
     if copy_pending {
+        let copying = CopyingDone;
         let report = migrate::copy_library_once(&state.old_library_dir, &state.library_dir, &p.user_data.join("imported-from-electron.json"));
         match Library::open(&state.library_dir) {
             Ok(lib) => *state.library.lock().unwrap_or_else(|e| e.into_inner()) = lib,
             Err(e) => log(p, &format!("library open after import failed: {e}")),
         }
-        COPYING.store(false, Ordering::SeqCst);
+        drop(copying);
         if let Some(r) = &report {
             log(p, &format!("library import: {r}"));
             if r["found"] == true && r["ok"] != true {
@@ -509,7 +516,7 @@ fn test_script() -> String {
 fn main() {
     let args = automation::Args::parse(std::env::args().skip(1));
     let cli = args.cli();
-    if args.automated() {
+    if args.automated() || std::env::var_os("SPELLFORGE_DEBUG").is_some() {
         native::attach_console();
     }
     if cli {
@@ -571,7 +578,16 @@ fn main() {
             }
 
             let old_cfg = read_json(&paths.old_user_data.join("config.json"));
-            let old_library_dir = old_cfg.get("libraryDir").and_then(|v| v.as_str()).map(PathBuf::from).unwrap_or_else(|| paths.documents.join("Spellforge").join("Library"));
+            // The old app's library: its own setting first, then paths.json (written by newer old-app
+            // builds, read only), then the default folder.
+            let old_paths_json: Value = std::fs::read_to_string(paths.old_user_data.join("paths.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+            let old_library_dir = old_cfg
+                .get("libraryDir")
+                .and_then(|v| v.as_str())
+                .or_else(|| old_paths_json.get("library").and_then(|v| v.as_str()))
+                .filter(|d| !d.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| paths.documents.join("Spellforge").join("Library"));
             // The self test and the benchmark save and delete cards: by default they use a library
             // of their own in the temp folder, never the real one.
             let scratch = std::env::temp_dir().join(format!("spellforge-test-cli-{}", std::process::id()));
@@ -609,7 +625,12 @@ fn main() {
 
             let library = if copy_pending && !library_dir.join("library.json").exists() { Library::empty(&library_dir) } else { Library::open(&library_dir)? };
             if !cli {
-                previous_clean_exit = read_config(&paths).get("lastCleanExit").and_then(|v| v.as_str()).map(String::from);
+                let cfg = read_config(&paths);
+                // Never started before (no entry at all): the auto-save came from the old app, not a crash here.
+                previous_clean_exit = match cfg.get("lastCleanExit") {
+                    None => Some("9999".into()),
+                    Some(v) => v.as_str().map(String::from),
+                };
                 startup_recovery = std::fs::read_to_string(autosave_file(&paths)).ok().and_then(|t| serde_json::from_str(&t).ok());
                 write_config(&paths, json!({ "lastCleanExit": null }));
                 // First run: bring over the old app's frames, fonts, templates, decks and settings.

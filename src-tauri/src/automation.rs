@@ -194,6 +194,7 @@ pub fn run_render(w: &WebviewWindow, args: &Args, has_cc: bool) -> i32 {
     let jpeg_opt = if args.jpeg { "{type:'image/jpeg',quality:0.92}" } else { "" };
     let base_dir = input.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut failures = 0;
+    let mut sfcard_used: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     for (i, item) in items.iter().enumerate() {
         let is_cc_card = item["frames"].is_array() && !item["text"].is_null() && item["text"] != false;
         let name = if is_cc_card { item["text"]["title"]["text"].as_str() } else { item["name"].as_str() }.unwrap_or("").to_string();
@@ -229,7 +230,16 @@ pub fn run_render(w: &WebviewWindow, args: &Args, has_cc: bool) -> i32 {
             std::fs::write(&file, data_url_bytes(r["png"].as_str().unwrap_or_default())?).map_err(|e| e.to_string())?;
             if let Some(d) = &cards_out {
                 let payload = json!({ "format": "spellforge-card", "version": 1, "savedAt": crate::library::now_iso(), "engine": { "name": "cardconjurer" }, "card": r["card"] });
-                std::fs::write(d.join(format!("{}.sfcard", safe_name(&name))), serde_json::to_string_pretty(&payload).unwrap()).map_err(|e| e.to_string())?;
+                // Two cards with the same name in one run get name.sfcard, name-2.sfcard, ...
+                let base = safe_name(&name);
+                let mut target = d.join(format!("{base}.sfcard"));
+                let mut k = 2;
+                while sfcard_used.contains(&target) {
+                    target = d.join(format!("{base}-{k}.sfcard"));
+                    k += 1;
+                }
+                sfcard_used.insert(target.clone());
+                std::fs::write(&target, serde_json::to_string_pretty(&payload).unwrap()).map_err(|e| e.to_string())?;
             }
             Ok(file)
         });

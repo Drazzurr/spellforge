@@ -233,7 +233,7 @@ fn decode_ssv(b: &[u8], blobs: &[u64], db_blob_dir: &Path, depth: u8) -> Result<
             x => Err(format!("unknown value wrapping {x}")),
         };
     }
-    let mut r = V8 { b, pos: 0, objects: Vec::new() };
+    let mut r = V8 { b, pos: 0, objects: Vec::new(), depth: 0 };
     // Blink header: FF <version>; from version 21 a trailer offset follows (FE + 8 + 4 bytes).
     if r.peek() == Some(0xff) {
         r.pos += 1;
@@ -256,6 +256,7 @@ struct V8<'a> {
     b: &'a [u8],
     pos: usize,
     objects: Vec<Value>,
+    depth: u32,
 }
 
 impl V8<'_> {
@@ -299,8 +300,16 @@ impl V8<'_> {
 
     /// None stands for undefined.
     fn value(&mut self) -> Result<Option<Value>, String> {
+        // Real card data nests a few levels; a damaged record could nest without end and
+        // overflow the stack, which can't be caught. Such a record is reported as unreadable.
+        if self.depth >= 200 {
+            return Err("nested too deeply".into());
+        }
+        self.depth += 1;
         let t = self.tag()?;
-        self.value_of(t)
+        let r = self.value_of(t);
+        self.depth -= 1;
+        r
     }
 
     fn value_of(&mut self, t: u8) -> Result<Option<Value>, String> {

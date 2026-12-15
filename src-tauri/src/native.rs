@@ -154,6 +154,7 @@ pub fn install_watchdog(app: &AppHandle, w: &WebviewWindow) {
     let app = app.clone();
     let _ = w.with_webview(move |pv| unsafe {
         let Ok(core) = pv.controller().CoreWebView2() else { return };
+        let app2 = app.clone();
         let mut token: i64 = 0;
         let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
             let Some(args) = args else { return Ok(()) };
@@ -182,13 +183,15 @@ pub fn install_watchdog(app: &AppHandle, w: &WebviewWindow) {
             }
             Ok(())
         }));
-        let _ = core.add_ProcessFailed(&handler, &mut token);
+        if let Err(e) = core.add_ProcessFailed(&handler, &mut token) {
+            crate::log(&app2.state::<crate::AppState>().paths, &format!("crash watchdog not installed: {e}"));
+        }
     });
 }
 
 #[cfg(target_os = "linux")]
 pub fn install_watchdog(app: &AppHandle, w: &WebviewWindow) {
-    use webkit2gtk::{glib::prelude::*, WebViewExt, WebProcessTerminationReason};
+    use webkit2gtk::{WebViewExt, WebProcessTerminationReason};
     let app = app.clone();
     let _ = w.with_webview(move |pv| {
         let wv = pv.inner();
@@ -207,7 +210,6 @@ pub fn install_watchdog(app: &AppHandle, w: &WebviewWindow) {
                 on_failure(&a, Failure::Unresponsive);
             }
         });
-        let _ = wv.type_();
     });
 }
 

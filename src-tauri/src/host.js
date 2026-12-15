@@ -85,7 +85,8 @@
       console[level] = (...a) => {
         real(...a);
         try {
-          const message = a.map((x) => (typeof x === 'string' ? x : (() => { try { return JSON.stringify(x); } catch { return String(x); } })())).join(' ');
+          let message = a.map((x) => (typeof x === 'string' ? x : (() => { try { return JSON.stringify(x); } catch { return String(x); } })())).join(' ');
+          if (message.length > 2000) message = message.slice(0, 2000) + ` … (${message.length} characters)`;
           fetch(url('console'), { method: 'POST', body: JSON.stringify({ level, message }) }).catch(() => {});
         } catch {}
       };
@@ -269,7 +270,11 @@
         })
         .catch(() => {});
     syncMax();
-    window.addEventListener('resize', () => setTimeout(syncMax, 50));
+    let resizeTimer = 0;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(syncMax, 150);
+    });
 
     const interactive = (t) => !!t?.closest?.('button, a, input, select, textarea, label, summary, [role=button], [contenteditable=""], [contenteditable="true"], .sf-menu, #sf-winctl');
     document.addEventListener(

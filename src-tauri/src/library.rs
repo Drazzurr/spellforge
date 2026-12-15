@@ -304,6 +304,8 @@ fn unique_file_name(dir: &Path, key: &str) -> String {
 fn prune_history(dir: &Path, keep: usize) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     let mut files: Vec<String> = rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    // Files starting with "." are copies in progress (history import); never count or prune them.
+    files.retain(|f| !f.starts_with('.'));
     files.sort();
     let extra = files.len().saturating_sub(keep);
     for f in &files[..extra] {

@@ -143,16 +143,31 @@ fn merge_missing(old_dir: &Path, new_dir: &Path, report_file: &Path) -> Value {
     let have = read_index(new_dir);
     let old_index = read_index(old_dir);
     let mut missing = Vec::new();
+    // Same name in both apps with different contents: this app's card is kept, and the old
+    // app's version stays (unchanged) in the old app.
+    let mut kept_here = Vec::new();
     let mut cards = 0;
     for (key, e) in old_index["cards"].as_object().cloned().unwrap_or_default() {
         cards += 1;
-        let readable = e["file"].as_str().filter(|f| crate::library::plain_file_name(f)).map(|f| old_dir.join("cards").join(f).is_file()).unwrap_or(false);
-        if readable && have["cards"].get(&key).is_none() {
-            missing.push(key);
+        let old_file = e["file"].as_str().filter(|f| crate::library::plain_file_name(f)).map(|f| old_dir.join("cards").join(f));
+        let readable = old_file.as_ref().map(|f| f.is_file()).unwrap_or(false);
+        match have["cards"].get(&key) {
+            None if readable => missing.push(key),
+            Some(here) if readable => {
+                let here_file = here["file"].as_str().filter(|f| crate::library::plain_file_name(f)).map(|f| new_dir.join("cards").join(f));
+                let same = match (old_file.as_ref().and_then(|f| fs::read(f).ok()), here_file.and_then(|f| fs::read(f).ok())) {
+                    (Some(a), Some(b)) => a == b,
+                    _ => true,
+                };
+                if !same {
+                    kept_here.push(key);
+                }
+            }
+            _ => {}
         }
     }
     let ok = error.is_none() && missing.is_empty();
-    let report = json!({ "at": crate::library::now_iso(), "from": old_dir, "to": new_dir, "found": true, "ok": ok, "merged": true, "cards": cards, "added": added, "missing": missing, "error": error });
+    let report = json!({ "at": crate::library::now_iso(), "from": old_dir, "to": new_dir, "found": true, "ok": ok, "merged": true, "cards": cards, "added": added, "missing": missing, "keptHere": kept_here, "error": error });
     if ok {
         let _ = write_atomic(report_file, serde_json::to_string_pretty(&report).unwrap().as_bytes());
     }
@@ -178,7 +193,8 @@ fn copy_missing(from: &Path, to: &Path, count: &mut u64) -> std::io::Result<()> 
     for e in fs::read_dir(from)? {
         let e = e?;
         let name = e.file_name();
-        if name.to_string_lossy().contains(".tmp-") {
+        let n = name.to_string_lossy();
+        if n.contains(".tmp-") || n.ends_with(".copying") {
             continue;
         }
         let dst = to.join(&name);
@@ -187,11 +203,41 @@ fn copy_missing(from: &Path, to: &Path, count: &mut u64) -> std::io::Result<()> 
         } else if !dst.exists() {
             let tmp = to.join(format!(".{}.copying", name.to_string_lossy()));
             fs::copy(e.path(), &tmp)?;
-            fs::rename(&tmp, &dst)?;
+            if let Err(err) = fs::rename(&tmp, &dst) {
+                let _ = fs::remove_file(&tmp);
+                return Err(err);
+            }
             *count += 1;
         }
     }
     Ok(())
+}
+
+/// The menu's "Copy New Cards": like import_new_cards, but each old card is read before the
+/// library is locked, and the lock is held only while that one card is added, so the editor
+/// is never kept waiting for the whole copy.
+pub fn add_new_cards(old_dir: &Path, lib: &std::sync::Mutex<Library>) -> std::io::Result<u64> {
+    let old_index = read_index(old_dir);
+    let mut added = 0;
+    for (key, e) in old_index["cards"].as_object().cloned().unwrap_or_default() {
+        if lib.lock().unwrap_or_else(|e| e.into_inner()).has(&key) {
+            continue;
+        }
+        let Some(file) = e["file"].as_str().filter(|f| crate::library::plain_file_name(f)) else { continue };
+        let Ok(text) = fs::read_to_string(old_dir.join("cards").join(file)) else { continue };
+        let thumb = e.get("thumb").and_then(|t| t.as_str()).filter(|t| crate::library::plain_file_name(t)).and_then(|t| fs::read(old_dir.join("thumbs").join(t)).ok());
+        let mut l = lib.lock().unwrap_or_else(|e| e.into_inner());
+        if l.has(&key) {
+            continue; // saved in the editor meanwhile: never replaced
+        }
+        l.set(&key, &text)?;
+        if let Some(bytes) = thumb {
+            use base64::Engine;
+            let _ = l.set_thumb(&key, &format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)));
+        }
+        added += 1;
+    }
+    Ok(added)
 }
 
 /// Adds cards that are in the old library but not in this one (made in the old app later).
@@ -335,6 +381,39 @@ mod tests {
         assert_eq!(new.keys(), vec!["A", "B"]);
         assert!(new.get("A").unwrap().contains("new"));
         assert!(copy_library_once(&old, &base.join("new"), &base.join("report.json")).is_none());
+        assert_eq!(report["keptHere"], json!(["A"]), "same-name card kept here is listed");
+    }
+
+    #[test]
+    fn copy_new_cards_adds_only_missing_and_keeps_edits() {
+        let base = std::env::temp_dir().join(format!("sf-mig-add-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let old = base.join("old");
+        let mut o = Library::open(&old).unwrap();
+        o.set("A", r#"{"v":"old"}"#).unwrap();
+        o.set("C", r#"{"v":"c"}"#).unwrap();
+        let before = walk(&old);
+        let mut n = Library::open(&base.join("new")).unwrap();
+        n.set("A", r#"{"v":"mine"}"#).unwrap();
+        let lib = std::sync::Mutex::new(n);
+        assert_eq!(add_new_cards(&old, &lib).unwrap(), 1);
+        let l = lib.lock().unwrap();
+        assert_eq!(l.keys(), vec!["A", "C"]);
+        assert!(l.get("A").unwrap().contains("mine"));
+        assert_eq!(walk(&old), before, "old library only read");
+    }
+
+    #[test]
+    fn copying_files_are_skipped_and_never_pruned() {
+        let base = std::env::temp_dir().join(format!("sf-mig-dot-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("from")).unwrap();
+        fs::write(base.join("from").join("x.json"), "1").unwrap();
+        fs::write(base.join("from").join(".y.json.copying"), "half").unwrap();
+        let mut c = 0;
+        copy_missing(&base.join("from"), &base.join("to"), &mut c).unwrap();
+        assert_eq!(c, 1);
+        assert!(!base.join("to").join(".y.json.copying").exists());
     }
 
     fn walk(d: &Path) -> Vec<(String, Vec<u8>)> {

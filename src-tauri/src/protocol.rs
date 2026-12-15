@@ -566,7 +566,8 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
                 "state" if w.is_decorated().unwrap_or(false) && !state.automation => {
                     let _ = w.set_decorations(false);
                 }
-                "drag" => w.start_dragging().map_err(|x| x.to_string())?,
+                // Answer at once: the page is blocked until this call returns.
+                "drag" => return w.start_dragging().map(|_| Value::Null).map_err(|x| x.to_string()),
                 "minimize" => w.minimize().map_err(|x| x.to_string())?,
                 "toggle-maximize" => {
                     if w.is_maximized().unwrap_or(false) {
