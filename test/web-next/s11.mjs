@@ -215,7 +215,8 @@ async function runBase(base) {
   const ctx = await browser.newContext();
   const errors = [];
   ctx.on('page', (p) => {
-    p.on('pageerror', (e) => errors.push(`${new URL(p.url()).pathname}: ${String(e.message || e).slice(0, 300)}`));
+    // Text only: the message and where it was thrown (file:line, no page content).
+    p.on('pageerror', (e) => errors.push(`${new URL(p.url()).pathname}: ${String(e.message || e).slice(0, 200)} @ ${String(e.stack || '').split('\n').slice(1, 4).map((l) => l.trim().replace(/^at /, '').replace(/https?:\/\/[^/]+/g, '')).join(' < ')}`));
     p.on('dialog', (d) => d.dismiss().catch(() => {}));
   });
   const markerUrl = `${O}/__cc/${MARKER_PATH}`;
