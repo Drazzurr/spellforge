@@ -101,3 +101,22 @@ test('binary values survive the backup encoding', async () => {
   assert.equal(back.e, 'plain');
   assert.equal(back.$sf, 'tricky');
 });
+
+test('a backup made after copying restores with every item once (no duplicate versions)', async () => {
+  let M = fresh();
+  await seedLibrary();
+  const src = await M.legacyWeb.open();
+  const A = await M.migrate.idbTarget({}, TARGET);
+  await M.migrate.run({ source: src, target: A });
+  src.close();
+  const counts = {};
+  for (const s of Object.keys(M.migrate.TARGET_STORES)) if (s !== 'meta') counts[s] = (await A.keys(s)).length;
+  A.close();
+  const { text } = await makeBackupText(M, TARGET);
+  M = fresh();
+  const res = await M.backup.restoreBackup(text, { targetName: TARGET });
+  assert.equal(res.report.status, 'done');
+  const B = await M.migrate.idbTarget({}, TARGET);
+  for (const s of Object.keys(counts)) assert.equal((await B.keys(s)).length, counts[s], `${s} restored once each`);
+  B.close();
+});

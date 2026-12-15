@@ -38,7 +38,16 @@ async function main() {
   libraryDir = libraryDir || path.join(home, 'Documents', 'Spellforge', 'Library');
   if (!fs.existsSync(libraryDir)) throw new Error(`No Spellforge library at ${libraryDir}. Use --library to point at it.`);
   let browserSnapshot = null;
-  const browserFile = arg('browser');
+  // The desktop app's daily copy of its own browser storage (frames, fonts, templates,
+  // decks, favorites, settings), if it has made one: the newest is used unless --browser says.
+  let browserFile = arg('browser');
+  if (!browserFile) {
+    const dir = path.join(home, 'Documents', 'Spellforge', 'Backups');
+    try {
+      const newest = fs.readdirSync(dir).filter((f) => f.startsWith('Spellforge desktop storage ') && f.endsWith('.sfbackup')).sort().pop();
+      if (newest) browserFile = path.join(dir, newest);
+    } catch {}
+  }
   if (browserFile) browserSnapshot = (await backup.readBackup(fs.readFileSync(browserFile, 'utf8'))).legacy;
 
   const snap = await encodeSnapshot(readDesktopLibrary({ libraryDir, userDataDir, browserSnapshot }), codec);
