@@ -23,6 +23,11 @@ import {
 } from '../engine/catalog/index.js';
 import { isBlankPath, normalizePath } from '../engine/assets.js';
 import { ENGINE_NAME, ENGINE_VERSION } from '../engine/index.js';
+import { STORAGE_PREFIX } from './state.js';
+
+/** Standalone library (no Spellforge host): cards under sfn:card:<name>, the list under sfn:cardKeys. */
+export const LIBRARY_PREFIX = `${STORAGE_PREFIX}card:`;
+export const LIBRARY_KEYS = `${STORAGE_PREFIX}cardKeys`;
 
 // ============================================================================ pure helpers
 
@@ -357,29 +362,54 @@ export function installCompat(ctx, win = window) {
   // ------------------------------------------------------------------ names and the library
   win.getCardName = () => cardName(store.card);
   const host = () => win.spellforgeHost;
+  // Where saved cards live:
+  // - inside Spellforge's apps, the host's library. Its storage shim (bridge-early.js) sends card
+  //   keys of window.localStorage there, and bridge.js serves its own entries through it, so with
+  //   the shim cards are read and written through window.localStorage, as Card Conjurer did; a host
+  //   without the shim gets the host's library calls directly.
+  // - on its own, localStorage under `sfn:card:<name>`, with the list under `sfn:cardKeys`: the
+  //   new editor never writes a localStorage key outside `sfn:` (the migration relies on it).
+  const hostLibrary = () => {
+    const h = host();
+    return h && ['libraryKeys', 'libraryGet', 'librarySet', 'libraryRemove'].every((f) => typeof h[f] === 'function') ? h : null;
+  };
+  const realStorage = () => typeof win.Storage === 'function' && ls() instanceof win.Storage;
+  const libraryMode = () => (host() ? (hostLibrary() && realStorage() ? 'host' : 'shim') : 'local');
   const libraryKeys = () => {
     try {
-      return JSON.parse(ls().getItem('cardKeys')) || [];
+      const mode = libraryMode();
+      if (mode === 'host') return hostLibrary().libraryKeys() || [];
+      return JSON.parse(ls().getItem(mode === 'local' ? LIBRARY_KEYS : 'cardKeys')) || [];
     } catch {
       return [];
     }
   };
   const libraryHas = (k) => libraryKeys().includes(k);
-  /** Stores a card (JSON) under key. Outside Spellforge's apps the key list lives in localStorage too. */
+  /** A saved card's JSON, or null. */
+  function libraryGet(key) {
+    const mode = libraryMode();
+    if (mode === 'host') return hostLibrary().libraryGet(key);
+    return ls().getItem(mode === 'local' ? LIBRARY_PREFIX + key : key);
+  }
+  /** Stores a card (JSON) under key. */
   function libraryPut(key, json) {
-    ls().setItem(key, json);
-    if (!host()) {
-      const keys = libraryKeys();
-      if (!keys.includes(key)) {
-        keys.push(key);
-        keys.sort();
-        ls().setItem('cardKeys', JSON.stringify(keys));
-      }
+    const mode = libraryMode();
+    if (mode === 'host') return void hostLibrary().librarySet(key, json);
+    if (mode === 'shim') return void ls().setItem(key, json);
+    ls().setItem(LIBRARY_PREFIX + key, json);
+    const keys = libraryKeys();
+    if (!keys.includes(key)) {
+      keys.push(key);
+      keys.sort();
+      ls().setItem(LIBRARY_KEYS, JSON.stringify(keys));
     }
   }
   function libraryDelete(key) {
-    ls().removeItem(key);
-    if (!host()) ls().setItem('cardKeys', JSON.stringify(libraryKeys().filter((k) => k !== key)));
+    const mode = libraryMode();
+    if (mode === 'host') return void hostLibrary().libraryRemove(key);
+    if (mode === 'shim') return void ls().removeItem(key);
+    ls().removeItem(LIBRARY_PREFIX + key);
+    ls().setItem(LIBRARY_KEYS, JSON.stringify(libraryKeys().filter((k) => k !== key)));
   }
   const libraryLoad = async (keys) => {
     const h = host();
@@ -444,7 +474,7 @@ export function installCompat(ctx, win = window) {
   function loadCard(key) {
     let obj = null;
     try {
-      const json = ls().getItem(key);
+      const json = libraryGet(key);
       obj = json ? JSON.parse(json) : null;
     } catch {}
     if (!obj || typeof obj !== 'object') {
@@ -490,7 +520,7 @@ export function installCompat(ctx, win = window) {
     const all = [];
     for (const key of keys) {
       try {
-        const data = JSON.parse(ls().getItem(key));
+        const data = JSON.parse(libraryGet(key));
         if (data) all.push({ key, data });
       } catch {}
     }
@@ -545,7 +575,7 @@ export function installCompat(ctx, win = window) {
     for (const [i, key] of keys.entries()) {
       notify(`Drawing card ${i + 1} of ${keys.length}: ${key}`, 2);
       try {
-        const c = JSON.parse(ls().getItem(key));
+        const c = JSON.parse(libraryGet(key));
         const faces = c.sfDFC && c.sfDFC.other && c.sfFace ? [c, c.sfDFC.other] : [c];
         for (const face of faces) {
           const label = faces.length > 1 ? `${cardName(faces[0])} (${face === c ? c.sfFace.side || 'front' : face.sfFace?.side || 'back'})` : cardName(c) || key;
