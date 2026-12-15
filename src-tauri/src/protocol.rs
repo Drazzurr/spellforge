@@ -1,8 +1,10 @@
 //! The app's private cc:// protocol (port of src/main/protocol.js and the IPC handlers in
 //! src/main/main.js).
 //!
-//!   /creator/...        Card Conjurer's files from the local copy; its page gets
-//!                       Spellforge's scripts injected (its own files are never changed)
+//!   /creator/           the new editor's page (editor_page.rs); with the hidden legacy
+//!                       setting, Card Conjurer's own page with Spellforge's scripts injected
+//!   /...                Card Conjurer's files (images, fonts, frame packs) from the local copy
+//!                       (its own files are never changed)
 //!   /__spellforge/...   Spellforge's own scripts and styles (built into the app)
 //!   /__setup/...        first-run setup page
 //!   /sfx/...            extra assets, downloaded once and cached
@@ -131,7 +133,21 @@ pub fn handle(app: &AppHandle, req: Request<Vec<u8>>) -> Res {
         if name == "copying.html" {
             return respond(200, "text/html; charset=utf-8", COPYING_HTML.as_bytes());
         }
+        if name == crate::editor_page::CC_CREATOR_PAGE {
+            // Card Conjurer's own creator page as it is, for the new editor's frame catalog.
+            let Some(root) = cc_dir(&state.paths) else { return text(404, "Not found") };
+            return match fs::read(root.join("creator").join("index.html")) {
+                Ok(bytes) => respond(200, "text/html; charset=utf-8", bytes),
+                Err(_) => text(404, "Not found"),
+            };
+        }
         let tag = BUILD_TAG.as_str();
+        if let Some((bytes, ctype)) = crate::editor_page::bundled(name) {
+            if if_none_match.as_deref() == Some(tag) {
+                return not_modified(tag);
+            }
+            return cached(200, &ctype, tag, bytes);
+        }
         if if_none_match.as_deref() == Some(tag) && (name == "vendor/jszip.min.js" || [&INJECT, &UI, &PRESETS].iter().any(|d| d.get_file(name).is_some())) {
             return not_modified(tag);
         }
@@ -176,6 +192,9 @@ pub fn handle(app: &AppHandle, req: Request<Vec<u8>>) -> Res {
             let q = if query.is_empty() { String::new() } else { format!("?{query}") };
             return redirect(&format!("{}{q}", crate::editor_url()));
         }
+        if !hx && is_creator_path(&path) && !legacy_editor(&state.paths) {
+            return respond(200, "text/html; charset=utf-8", inject_into_html(&new_editor_page(&root)).into_bytes());
+        }
         let Ok(mut html) = fs::read_to_string(&file) else { return text(404, "Not found") };
         if hx {
             return respond(200, "text/html; charset=utf-8", html.into_bytes());
@@ -209,6 +228,23 @@ fn redirect(to: &str) -> Res {
 
 pub fn is_creator_path(rel: &str) -> bool {
     RE_CREATOR.is_match(rel)
+}
+
+/// Card Conjurer's own editor instead of the new one (hidden fallback, off by default):
+/// SPELLFORGE_LEGACY_EDITOR=1, or "legacyEditor": true in config.json.
+pub fn legacy_editor(p: &Paths) -> bool {
+    let env = std::env::var("SPELLFORGE_LEGACY_EDITOR").map(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false")).unwrap_or(false);
+    env || crate::read_config(p).get("legacyEditor").and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// The creator page for the new editor (editor/ on engine/); see editor_page.rs.
+fn new_editor_page(cc_root: &Path) -> String {
+    use crate::editor_page as ep;
+    let head = UI.get_file("shell-head.html").and_then(|f| f.contents_utf8()).unwrap_or("");
+    let tail = UI.get_file("shell-tail.html").and_then(|f| f.contents_utf8()).unwrap_or("");
+    let info = crate::ccmanager::read_source_info(cc_root);
+    let config = ep::config_script(ep::cc_ref(cc_root, info.as_ref()).as_deref(), &ep::font_css_path(cc_root));
+    ep::build_page(head, tail, &config)
 }
 
 pub fn wrap_fragment(fragment: &str) -> String {
@@ -644,6 +680,23 @@ mod tests {
         let out = inject_into_html("<html><head><title>x</title></head><body>hi</body></html>");
         assert!(out.starts_with(&format!("<html><head>{INJECT_HEAD}")));
         assert!(out.ends_with(&format!("hi{INJECT_BODY}</body></html>")));
+    }
+
+    #[test]
+    fn new_editor_page_with_bridge_last() {
+        let d = std::env::temp_dir().join(format!("sf-new-page-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("css")).unwrap();
+        fs::write(d.join("css/style-9.css"), "").unwrap();
+        let page = inject_into_html(&new_editor_page(&d));
+        let _ = fs::remove_dir_all(&d);
+        assert!(!page.contains("/js/main-1.js") && !page.contains("creator-23.js"));
+        let at = |s: &str| page.find(s).unwrap_or_else(|| panic!("missing {s}"));
+        assert!(at("bridge-early.js") < at("window.__SF_EDITOR__"));
+        assert!(at("\"fontCssPath\":\"/css/style-9.css\"") < at("</head>"));
+        assert!(at("/__spellforge/editor/main.js") < at("/__spellforge/studio-core.js"));
+        assert!(at("/__spellforge/home-desktop.js") < at("/__spellforge/bridge.js"));
+        assert_eq!(page.matches("/__spellforge/bridge.js").count(), 1);
     }
 
     #[test]

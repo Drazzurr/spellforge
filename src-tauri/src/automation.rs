@@ -273,6 +273,16 @@ pub fn run_selftest(w: &WebviewWindow, has_cc: bool, library_dir: &Path) -> i32 
     let is = |code: &str, want: Value| j(code) == want;
 
     check("bridge loaded", is(r#"typeof spellforge === "object" && spellforge.version === 1"#, json!(true)), "");
+    // The new editor (editor/ on engine/) unless the hidden fallback to Card Conjurer's is on.
+    if std::env::var("SPELLFORGE_LEGACY_EDITOR").map(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false")).unwrap_or(false) {
+        out("SKIP new editor checks (SPELLFORGE_LEGACY_EDITOR is set)");
+    } else {
+        check("new editor runs", is("typeof spellforgeEditor === 'object' && !document.querySelector('script[src*=\"main-1.js\"],script[src*=\"creator-\"]')", json!(true)), "");
+        let cat = j("Promise.resolve(spellforgeEditor.store.catalog).then((c) => !!c && typeof c === 'object')");
+        check("frame catalog loads", cat == json!(true), &if cat == json!(true) { String::new() } else { cat.to_string() });
+        let core = j("import('/__spellforge/engine/core-wasm.js').then((m) => m.loadCore()).then((c) => c.wasm === true ? 'wasm' : 'js: ' + String(c.loadError && c.loadError.message || c.loadError))");
+        check("engine WebAssembly core loads", core == json!("wasm"), &core.to_string());
+    }
     j(r#"spellforge.importSpec({ name: 'Selftest Golem', manaCost: '{3}', typeLine: 'Artifact Creature — Golem', rules: 'Vigilance', power: '3', toughness: '3' }, { frame: 'M15Regular-1' })"#);
     check("import spec sets title", is("card.text.title.text", json!("Selftest Golem")), "");
     check("auto frame added frames", j("card.frames.length").as_f64().unwrap_or(0.0) > 0.0, "");

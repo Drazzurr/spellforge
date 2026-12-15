@@ -5,6 +5,7 @@
 
 mod automation;
 mod ccmanager;
+mod editor_page;
 mod idb;
 mod ldb;
 mod library;
