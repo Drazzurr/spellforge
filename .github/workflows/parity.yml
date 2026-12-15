@@ -1,0 +1,141 @@
+name: Card parity check
+
+# Draws every preset and sample card with today's Spellforge (the reference images), then,
+# when a new engine is given, draws the same cards with it and compares them image by image.
+#
+# The reference images contain Card Conjurer frame art, so they are never committed: they live
+# in this private repository's Actions cache, keyed by everything that affects how they look,
+# and are only redrawn when one of those changes. Reports are uploaded as short-lived artifacts.
+#
+# The new engine's branch can call this workflow (workflow_call) with engine-command set to the
+# command that renders a jobs file, e.g. "cargo run --release -p spellforge-render -- {jobs} {out}".
+
+on:
+  workflow_dispatch:
+    inputs:
+      engine-command:
+        description: 'Command that renders a jobs file ({jobs} and {out} are replaced). Empty = references only.'
+        required: false
+        default: ''
+      selftest:
+        description: 'Also draw everything twice with today''s app and compare (proves the check is stable)'
+        type: boolean
+        default: false
+      resolve:
+        description: 'Rebuild the sample cards from parity/fixtures/samples.js'
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      engine-command:
+        type: string
+        required: false
+        default: ''
+      engine-setup:
+        description: 'Shell commands that build or install the engine before it runs'
+        type: string
+        required: false
+        default: ''
+      selftest:
+        type: boolean
+        default: false
+  push:
+    branches: ['parity/**']
+    paths: ['parity/**', '.github/workflows/parity.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parity-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PLAYWRIGHT_VERSION: 1.63.0
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Unit tests for the comparison tool
+        run: node --test parity/test/*.test.js
+
+      - name: Install app dependencies (no Electron download)
+        run: npm ci --ignore-scripts
+
+      - name: Build the phone web app
+        run: node web/build.js
+
+      - name: Reference cache key
+        id: key
+        run: |
+          H=$(cat src/presets/presets.json parity/fixtures/samples.js parity/fixtures/assets/art/* \
+                $(ls parity/fixtures/cards/*.json 2>/dev/null) \
+                parity/lib/capture.js parity/lib/server.js parity/lib/fixtures.js \
+                $(find src/inject src/ui src/assets web/src -type f | sort) | sha256sum | cut -c1-16)
+          CC=$(node -p "require('./src/main/cc-manager').PINNED_REF.slice(0,12)")
+          echo "key=parity-golden-${CC}-pw${PLAYWRIGHT_VERSION}-${H}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore reference images
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: parity/.golden
+          key: ${{ steps.key.outputs.key }}
+
+      - name: Install Playwright and Chromium
+        if: steps.cache.outputs.cache-hit != 'true' || inputs.selftest || github.event_name == 'push'
+        run: |
+          npm install --no-save --ignore-scripts "playwright@${PLAYWRIGHT_VERSION}"
+          npx playwright install --with-deps chromium
+
+      - name: Draw reference images with today's app
+        if: steps.cache.outputs.cache-hit != 'true' || inputs.resolve
+        run: node parity/parity.js capture --out parity/.golden --jobs 4 ${{ inputs.resolve && '--resolve' || '' }}
+
+      - name: Upload card data and fingerprints (no images)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-card-data
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            parity/fixtures/cards/
+            parity/golden-manifest.json
+            parity/.golden/capture.json
+
+      - name: Self-test (today's app against itself)
+        if: inputs.selftest || github.event_name == 'push'
+        run: node parity/parity.js selftest --jobs 4
+
+      - name: Set up the new engine
+        if: inputs.engine-setup != ''
+        run: ${{ inputs.engine-setup }}
+
+      - name: Compare the new engine with today's app
+        if: inputs.engine-command != ''
+        env:
+          ENGINE_COMMAND: ${{ inputs.engine-command }}
+        run: node parity/parity.js compare --engine "cmd:$ENGINE_COMMAND"
+
+      - name: Add the summary to this run's page
+        if: always()
+        run: |
+          for f in parity/out/*/summary.md; do [ -f "$f" ] && cat "$f" >> "$GITHUB_STEP_SUMMARY"; done; true
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-report
+          retention-days: 7
+          if-no-files-found: ignore
+          path: parity/out/

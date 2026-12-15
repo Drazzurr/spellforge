@@ -1,0 +1,4 @@
+# Reference images and reports contain Card Conjurer frame art: never commit them.
+/.golden/
+/out/
+/.renders/
