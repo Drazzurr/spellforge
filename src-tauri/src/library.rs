@@ -214,12 +214,28 @@ fn prune_history(dir: &Path, keep: usize) {
 
 /// Write to a temp file then rename, so a crash mid-write never corrupts a file.
 pub fn write_atomic(file: &Path, data: &[u8]) -> std::io::Result<()> {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = PathBuf::from(format!("{}.tmp-{}", file.display(), std::process::id()));
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = PathBuf::from(format!("{}.tmp-{}-{n}", file.display(), std::process::id()));
     fs::write(&tmp, data)?;
-    fs::rename(&tmp, file)
+    // Windows: a virus scanner or the search indexer can hold the target for a moment.
+    let mut tries = 0;
+    loop {
+        match fs::rename(&tmp, file) {
+            Ok(()) => return Ok(()),
+            Err(e) if tries < 8 && e.kind() == std::io::ErrorKind::PermissionDenied => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(40 * tries));
+            }
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                return Err(e);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

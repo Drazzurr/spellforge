@@ -105,7 +105,7 @@ pub fn handle(app: &AppHandle, req: Request<Vec<u8>>) -> Res {
         return redirect(&crate::setup_url());
     };
     let rel = path.trim_start_matches('/');
-    if rel.split('/').any(|p| p == "..") {
+    if !safe_rel(rel) {
         return text(403, "Forbidden");
     }
     let mut file = root.join(rel);
@@ -194,7 +194,7 @@ fn cc_fonts_css(root: &Path) -> String {
 fn urls_for(rel: &str) -> Vec<String> {
     let extras: Value = serde_json::from_str(EXTRAS).unwrap();
     let Some((source, file)) = rel.split_once('/') else { return vec![] };
-    if file.split('/').any(|p| p == ".." || p.is_empty()) {
+    if !safe_rel(file) || file.split('/').any(|p| p.is_empty()) {
         return vec![];
     }
     let src = &extras["sources"][source];
@@ -245,9 +245,9 @@ fn extra_file(rel: &str, p: &Paths) -> Res {
         }
     }
     let mut last = String::from("no mirror answered");
-    let client = reqwest::blocking_client();
+    let client = http();
     for (i, u) in urls.iter().enumerate() {
-        match tauri::async_runtime::block_on(async { client.get(u).header("User-Agent", "spellforge-desktop").send().await }) {
+        match tauri::async_runtime::block_on(async { client.get(u).send().await }) {
             Ok(res) if res.status().is_success() => {
                 let Ok(bytes) = tauri::async_runtime::block_on(res.bytes()) else { continue };
                 let buf = bytes.to_vec();
@@ -271,13 +271,16 @@ fn extra_file(rel: &str, p: &Paths) -> Res {
     text(504, format!("Offline and not downloaded yet: {rel} ({last})"))
 }
 
-mod reqwest {
-    pub use ::reqwest::*;
-    /// One shared client (connection reuse across the many small extra files).
-    pub fn blocking_client() -> Client {
-        static C: std::sync::OnceLock<Client> = std::sync::OnceLock::new();
-        C.get_or_init(Client::new).clone()
-    }
+/// One shared HTTP client (connection reuse across the many small extra files).
+fn http() -> reqwest::Client {
+    static C: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    C.get_or_init(|| reqwest::Client::builder().user_agent("spellforge-desktop").build().unwrap_or_default()).clone()
+}
+
+/// A relative path that stays inside its folder on every OS (no "..", drive letters or
+/// backslash tricks).
+fn safe_rel(rel: &str) -> bool {
+    !rel.contains(':') && !rel.contains('\\') && !rel.contains('\0') && rel.split('/').all(|p| p != ".." && p != ".")
 }
 
 // ------------------------------------------------------------------ host calls
@@ -461,6 +464,15 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
             }
             Ok(Value::Null)
         }
+        // keyboard shortcuts for the View menu (see host.js)
+        "menu-action" => {
+            let id = s(&b(), "id");
+            if ["zoom-in", "zoom-out", "zoom-reset", "fullscreen", "reload", "devtools"].contains(&id.as_str()) {
+                let app = app.clone();
+                let _ = app.clone().run_on_main_thread(move || crate::on_menu(&app, &id));
+            }
+            Ok(Value::Null)
+        }
         "close-ready" => {
             crate::close_now(app);
             Ok(Value::Null)
@@ -527,6 +539,8 @@ mod tests {
         assert_eq!(urls_for("keyrune/svg/khm.svg")[0], "https://cdn.jsdelivr.net/npm/keyrune@3.19.0/svg/khm.svg");
         assert!(urls_for("vectors/svg/optimized/watermark/d&d.svg")[0].ends_with("/svg/optimized/watermark/d%26d.svg"));
         assert!(urls_for("vectors/../x").is_empty());
+        assert!(urls_for("vectors/..\\x.svg").is_empty());
+        assert!(urls_for("vectors/C:/x.svg").is_empty());
         assert_eq!(urls_for("back/magic.png").len(), 2);
         assert!(urls_for("nope/x.png").is_empty());
     }

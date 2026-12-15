@@ -211,7 +211,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     MenuBuilder::new(app).items(&[&file, &edit, &cc, &view, &help]).build()
 }
 
-fn on_menu(app: &AppHandle, id: &str) {
+pub fn on_menu(app: &AppHandle, id: &str) {
     let state = app.state::<AppState>();
     let p = &state.paths;
     if let Some(cmd) = id.strip_prefix("cmd:") {
@@ -257,6 +257,7 @@ fn on_menu(app: &AppHandle, id: &str) {
             if let Some(w) = main_window(app) {
                 let _ = w.set_zoom(*z);
             }
+            write_config(p, json!({ "zoom": *z }));
         }
         "fullscreen" => {
             if let Some(w) = main_window(app) {
@@ -483,6 +484,7 @@ fn main() {
             if old_browser_data && read_config(&paths).get("importedBrowserData").is_none() {
                 start_url = format!("{}/__spellforge/import.html?next={}", origin(), percent_encoding::utf8_percent_encode(&start_url, percent_encoding::NON_ALPHANUMERIC));
             }
+            let zoom = read_config(&paths).get("zoom").and_then(|v| v.as_f64()).filter(|z| (0.3..=3.0).contains(z)).unwrap_or(1.0);
             let menu = build_menu(&handle)?;
             app.on_menu_event(|app, e| on_menu(app, e.id().as_ref()));
             app.manage(AppState {
@@ -492,7 +494,7 @@ fn main() {
                 old_library_dir,
                 startup_recovery: Mutex::new(startup_recovery),
                 previous_clean_exit,
-                zoom: Mutex::new(1.0),
+                zoom: Mutex::new(zoom),
                 closing: AtomicBool::new(false),
                 menu,
             });
@@ -507,6 +509,9 @@ fn main() {
                 .initialization_script(&test_script())
                 .disable_drag_drop_handler() // let Card Conjurer's own image drop work
                 .build()?;
+            if zoom != 1.0 {
+                let _ = window.set_zoom(zoom);
+            }
             let h = handle.clone();
             window.on_window_event(move |e| {
                 if let WindowEvent::CloseRequested { api, .. } = e {

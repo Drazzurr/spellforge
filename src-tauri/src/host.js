@@ -71,6 +71,12 @@
   window.addEventListener(
     'keydown',
     (e) => {
+      const view = { F11: 'fullscreen', F12: 'devtools' }[e.key] || ((e.ctrlKey || e.metaKey) && !e.altKey && ({ '=': 'zoom-in', '+': 'zoom-in', '-': 'zoom-out', _: 'zoom-out', 0: 'zoom-reset', r: e.shiftKey ? null : 'reload', I: e.shiftKey ? 'devtools' : null }[e.key]));
+      if (view) {
+        e.preventDefault();
+        call('menu-action', { id: view }).catch(() => {});
+        return;
+      }
       if (e.key === 'F1') {
         e.preventDefault();
         window.SpellforgeHelp?.openGuide?.();
