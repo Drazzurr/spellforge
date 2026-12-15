@@ -10,11 +10,11 @@
  *   fontCss, fontCssPath           the @font-face CSS (default: the engine's, '/css/style-9.css')
  *   ccRef                          Card Conjurer data revision (catalog cache key)
  *   catalog                        a ready catalog object (skips building one)
- *   settingsPrefix                 default 'sfn-'
+ *   settingsPrefix                 default 'sfn:' (must start with 'sfn:'; every key the editor writes does)
  * }
  * window.spellforgeHost.resolveAsset is used when the config gives none.
  */
-import { createEngine } from '../engine/index.js';
+import { createEngine, startCore, getCore } from '../engine/index.js';
 import { loadOrBuildCatalog, indexedDBStore, buildCatalog } from '../engine/catalog/index.js';
 import { clearTextCache } from '../engine/text/index.js';
 import { store } from './state.js';
@@ -46,12 +46,21 @@ import * as popups from './popups.js';
   const log = (...a) => console.info('[spellforge editor]', ...a);
 
   // ------------------------------------------------------------------ engine and canvases
+  // Layouts in 'saved' mode: the editor draws planeswalker colours, saga chapter heights, station
+  // badges, QR codes and dungeon plans from the card's own data, as the card was made. ('load'
+  // mode, what Card Conjurer shows on reopening a card, stays the engine default for parity tools.)
   const engine = createEngine({
+    layoutMode: 'saved',
     resolveAsset,
     ...(cfg.fontCss ? { fontCss: cfg.fontCss } : {}),
     ...(cfg.fontCssPath ? { fontCssPath: cfg.fontCssPath } : {}),
   });
   store.engine = engine;
+  // The Rust core (WebAssembly): loaded once, in the background. Until it is in (or when it can't
+  // load within the timeout) the same functions run in JS; getCore() always answers at once.
+  startCore({ timeout: Number.isFinite(cfg.coreTimeout) ? cfg.coreTimeout : 3000, ...(cfg.coreWasm ? { wasm: cfg.coreWasm } : {}) }).then((c) =>
+    log(c.wasm ? `Rust core ${c.version} (WebAssembly)` : `Rust core not loaded, using the JS core (${c.loadError ? c.loadError.message || c.loadError : 'disabled'})`),
+  );
   const cardCanvas = doc.createElement('canvas');
   cardCanvas.width = 2010;
   cardCanvas.height = 2814;
@@ -68,9 +77,9 @@ import * as popups from './popups.js';
     previewCanvas,
     options,
     previewSized: () => !!window.spellforgeUI,
-    onDrawn() {
+    onDrawn(info) {
       const before = previewCanvas ? `${previewCanvas.width}x${previewCanvas.height}` : '';
-      store.emit('rendered', {});
+      store.emit('rendered', { warnings: (info && info.warnings) || [] });
       doc.dispatchEvent(new CustomEvent('spellforge:drawn'));
       // Spellforge's ui.js resizes the preview when the card's shape changes and copies the
       // plain card into it; paint the shown picture (guidelines included) at the new size.
@@ -103,7 +112,7 @@ import * as popups from './popups.js';
   mountB('layout', layoutsTab, $('#creator-menu-sections'));
   const notify = (m) => window.notify(m, 5);
   try {
-    tabs.text = mountTextTab(store, { engine, notify, frameTabWatchesText: typeof frameTab.runAutoFrame === 'function' });
+    tabs.text = mountTextTab(store, { engine, notify, renderOptions: options, frameTabWatchesText: typeof frameTab.runAutoFrame === 'function' });
   } catch (e) {
     console.error('[spellforge editor] the Text tab could not start', e);
   }
@@ -220,6 +229,7 @@ import * as popups from './popups.js';
     redrawAll,
     ...compat,
   };
+  Object.defineProperty(window.spellforgeEditor, 'core', { enumerable: true, get: getCore });
   doc.dispatchEvent(new CustomEvent('spellforge:editor-ready'));
   loop.request({ immediate: true });
 })();

@@ -17,8 +17,8 @@
  */
 import { applyPlaneswalkerInputs, planeswalkerInputs, applySagaInputs, classInputs, applyClassInputs, hPx } from '../engine/catalog/layout-data.js';
 import { onloadName, geometry } from '../engine/layouts/common.js';
-import { parsePlan, dungeonState, _test as dungeonInternals } from '../engine/layouts/dungeon.js';
-import { stationDefaults, manaColors, _test as stationInternals } from '../engine/layouts/station.js';
+import { dungeonState, planRooms, roomBoxes, DEFAULT_PLAN } from '../engine/layouts/dungeon.js';
+import { stationDefaults, manaColors, fillStationDefaults } from '../engine/layouts/station.js';
 import { PLACEHOLDER_URL } from '../engine/layouts/qrcode.js';
 import { edit, el, checkbox, select, syncValue, syncChecked, liveInput, num } from './popups.js';
 
@@ -99,6 +99,7 @@ export const STRETCH = Object.freeze({
   },
   mysticalArchiveHorizontal: {
     match: 'Archive/jp/horizontal',
+    boxesFirst: true, // Card Conjurer sizes the text boxes before it looks for frames to stretch
     inputs: [
       { id: 'mah-change1', label: "Adjust the title bar's width:", min: 100, max: 1000, base: 270, step: 5, axis: 0, scale: 1500, entries: [0], box: ['title', 'width', 270 / 1500] },
       { id: 'mah-change2', label: "Adjust the type bar's width:", min: 150, max: 1000, base: 430, step: 5, axis: 0, scale: 1260, entries: [1, 2], box: ['type', 'width', 430 / 1500] },
@@ -129,19 +130,27 @@ export function stretchValues(card, kind) {
 }
 
 /**
- * Stretches the card's frames for one input. Returns false when the card has no frame to
- * stretch (then nothing changes, text box included, as before).
+ * Stretches the card's frames for one input. Returns false when nothing changed: the card has
+ * no frame to stretch (the Mystical Archive horizontal bars still size their text box then, as
+ * in Card Conjurer, which sizes the boxes before it looks for frames).
  */
 export function applyStretch(card, kind, index, value) {
   const def = STRETCH[kind].inputs[index];
   const n = Number(value);
   if (!def || !Number.isFinite(n)) return false;
   const frames = stretchFrames(card, kind);
-  if (!frames.length) return false;
   const change = stretchChange(def, n);
-  for (const f of frames) for (const e of def.entries) if (f.stretch[e]) f.stretch[e].change = change.slice();
   const [key, field, base] = def.box;
-  if (card.text && card.text[key]) card.text[key][field] = change[def.axis] + base;
+  const sizeBox = () => {
+    if (card.text && card.text[key]) card.text[key][field] = change[def.axis] + base;
+  };
+  if (!frames.length) {
+    if (!STRETCH[kind].boxesFirst || !(card.text && card.text[key])) return false;
+    sizeBox();
+    return true;
+  }
+  for (const f of frames) for (const e of def.entries) if (f.stretch[e]) f.stretch[e].change = change.slice();
+  sizeBox();
   return true;
 }
 
@@ -163,7 +172,7 @@ const PRESET_KEY = { white: 'w', blue: 'u', black: 'b', red: 'r', green: 'g', mu
 /** card.station, created with the engine's defaults when missing, every missing part filled in. */
 export function ensureStation(card) {
   if (!card.station || typeof card.station !== 'object') card.station = stationDefaults();
-  stationInternals.fillDefaults(card.station);
+  fillStationDefaults(card.station);
   const st = card.station;
   if (!st.colorModes[1]) st.colorModes[1] = 'auto';
   if (!st.colorModes[2]) st.colorModes[2] = 'auto';
@@ -325,7 +334,7 @@ export function resetStation(card) {
 
 // ------------------------------------------------------------------------------------ dungeon
 
-export const DUNGEON_PLAN = dungeonInternals.DEFAULT_PLAN;
+export const DUNGEON_PLAN = DEFAULT_PLAN;
 export const DUNGEON_COLORS = Object.freeze([
   ['W', 'White'],
   ['U', 'Blue'],
@@ -337,11 +346,7 @@ export const DUNGEON_COLORS = Object.freeze([
 
 /** Rooms of a plan, or null while the text isn't a usable plan (half-typed lines). */
 export function dungeonRooms(plan) {
-  const text = String(plan || '').trim();
-  if (!text) return null;
-  const rooms = parsePlan(text);
-  for (const r of rooms) if (r.length < 4 || r.some((v) => !Number.isFinite(v)) || r[2] < 0 || r[3] < 0) return null;
-  return rooms;
+  return planRooms(String(plan || ''));
 }
 
 /**
@@ -354,7 +359,7 @@ export function applyDungeonPlan(card, plan, color) {
   if (!rooms) return false;
   const saved = card.text || {};
   const base = dungeonState(Object.assign({}, card, { text: {} }), 'load').text || {};
-  const text = Object.assign({ title: base.title }, dungeonInternals.roomBoxes(rooms, geometry(card)));
+  const text = Object.assign({ title: base.title }, roomBoxes(rooms, geometry(card)));
   for (const k of Object.keys(text)) if (saved[k] && typeof saved[k] === 'object' && saved[k].text !== undefined) text[k].text = saved[k].text;
   card.text = text;
   card.dungeon = Object.assign({ abilities: [1, 1, 1, 0], count: 3, x: 0.1, width: 0.3947 }, card.dungeon || {}, { sfPlan: String(plan), sfColor: String(color || 'B') });

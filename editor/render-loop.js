@@ -161,12 +161,13 @@ const CORNER = '/img/frames/cornerCutout.png';
  * @param {HTMLCanvasElement} o.previewCanvas
  * @param {()=>object} o.options          renderOptions(...)
  * @param {()=>boolean} [o.previewSized]  true when another module sizes the preview
- * @param {()=>void} [o.onDrawn]
+ * @param {(info:{warnings:string[]})=>void} [o.onDrawn]
  */
 export function createPreviewRenderer(o) {
   const { store, engine, cardCanvas, previewCanvas } = o;
   let guideCanvas = null;
   let shown = cardCanvas;
+  let lastWarnings = [];
   const gesture = { on: false, overlay: null, art: null, corner: null, raf: 0, token: 0, read: null };
 
   function paintPreview() {
@@ -200,14 +201,17 @@ export function createPreviewRenderer(o) {
     const card = cloneCard(store.card);
     const opts = o.options();
     const base = { signal, options: opts.options, grayscaleArt: opts.grayscaleArt };
-    await engine.render(card, { ...base, canvas: cardCanvas });
+    const drawn = await engine.render(card, { ...base, canvas: cardCanvas });
+    let warnings = (drawn && drawn.warnings) || [];
     if (opts.guidelines) {
       if (!guideCanvas) guideCanvas = document.createElement('canvas');
-      await engine.render(card, { ...base, canvas: guideCanvas, guidelines: true });
+      const guides = await engine.render(card, { ...base, canvas: guideCanvas, guidelines: true });
+      if (guides && guides.warnings) warnings = [...new Set([...warnings, ...guides.warnings])];
       shown = guideCanvas;
     } else shown = cardCanvas;
+    lastWarnings = warnings;
     paintPreview();
-    if (o.onDrawn) o.onDrawn();
+    if (o.onDrawn) o.onDrawn({ warnings });
   }
 
   // ------------------------------------------------------------------ live art dragging
@@ -281,9 +285,9 @@ export function createPreviewRenderer(o) {
         engine.render(bare, { options: opts.options, guidelines: opts.guidelines }),
         engine.assets.image(CORNER).catch(() => null),
       ])
-        .then(([canvas, corner]) => {
+        .then(([drawn, corner]) => {
           if (gesture.token !== token || !gesture.on) return;
-          gesture.overlay = canvas;
+          gesture.overlay = drawn.canvas;
           gesture.corner = corner;
           paintGesture();
         })
@@ -318,6 +322,10 @@ export function createPreviewRenderer(o) {
     artGesture,
     get shownCanvas() {
       return shown;
+    },
+    /** Warnings of the last finished preview render (missing pictures, fonts, ...). */
+    get warnings() {
+      return lastWarnings;
     },
   };
 }

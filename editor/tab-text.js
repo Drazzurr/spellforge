@@ -44,6 +44,7 @@ export const pickerSignature = (text) =>
  * @param {object} store
  * @param {object} o
  * @param {object} o.engine       for layoutText (honest font size feedback)
+ * @param {()=>object} [o.renderOptions]  renderOptions(...) of render-loop.js (text switches for layoutText)
  * @param {(msg:string)=>void} o.notify
  * @param {Document} [o.doc]
  * @param {Window} [o.win]
@@ -157,7 +158,8 @@ export function mountTextTab(store, o = {}) {
   async function layout(key) {
     try {
       if (!o.engine || typeof o.engine.layoutText !== 'function') return null;
-      return await o.engine.layoutText(store.card, key);
+      const opts = typeof o.renderOptions === 'function' ? o.renderOptions() : null;
+      return await o.engine.layoutText(store.card, key, opts ? { options: opts.options } : undefined);
     } catch (e) {
       console.warn('[spellforge editor] text layout', e);
       return null;

@@ -513,3 +513,30 @@ test('layouts that need nothing extra, and cards without a layout script', () =>
   const noScript = pwCard({ onload: null });
   assert.equal(getLayout(noScript).preFrame, undefined);
 });
+
+test('dungeon: card.dungeon.sfPlan / sfColor drive the walls in both modes (defaults otherwise)', async () => {
+  const { DEFAULT_PLAN, roomBoxes, planRooms, wallColor } = await import('../layouts/dungeon.js');
+  const { fillStationDefaults } = await import('../layouts/station.js');
+  assert.equal(typeof fillStationDefaults, 'function');
+  assert.equal(typeof roomBoxes, 'function');
+  const plan = '0,0,16,8,4\n0,8,16,9';
+  const rooms = planRooms(plan);
+  assert.equal(rooms.length, 2);
+  const card = base({ version: 'dungeon', onload: '/js/frames/versionDungeon.js', dungeon: { sfPlan: plan, sfColor: 'g' }, text: { title: { text: 'Pit' }, dungeonRoom1: { text: 'Kept', x: 0.1, y: 0.2, width: 0.3, height: 0.1 } } });
+  const load = dungeonState(card, 'load');
+  assert.deepEqual(load.rooms, rooms);
+  assert.equal(load.texture, 'G');
+  assert.deepEqual(Object.keys(load.text).sort(), ['dungeonRoom1', 'dungeonRoom2', 'title']);
+  assert.equal(load.text.dungeonRoom1.text, 'Kept');
+  const saved = dungeonState(card, 'saved');
+  assert.deepEqual(saved.rooms, rooms);
+  assert.equal(saved.text, null, 'saved mode keeps the saved boxes');
+  assert.equal(saved.doors.length, 2, 'one doorway from the plan plus the entrance');
+  // no plan / a broken plan / an unknown colour: the built-in plan and black walls
+  const plain = base({ version: 'dungeon', onload: '/js/frames/versionDungeon.js', dungeon: { sfPlan: '1,2,x', sfColor: 'purple' }, text: {} });
+  const d = dungeonState(plain, 'load');
+  assert.deepEqual(d.rooms, parsePlan(DEFAULT_PLAN));
+  assert.equal(d.texture, 'B');
+  assert.equal(wallColor({}), 'B');
+  assert.equal(planRooms(''), null);
+});

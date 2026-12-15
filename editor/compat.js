@@ -13,16 +13,18 @@ import {
   fitArt,
   fitSetSymbol,
   fitWatermark,
-  scryfallFaces,
   firstImportIndex,
   scryfallCardFromText,
-  cardFromScryfallDetailed,
   lowerDefaultPT,
-  settleLayoutData,
   curlyQuotes,
 } from '../engine/catalog/index.js';
 import { isBlankPath, normalizePath } from '../engine/assets.js';
-import { ENGINE_NAME, ENGINE_VERSION } from '../engine/index.js';
+import { ENGINE_NAME, ENGINE_VERSION, getCore } from '../engine/index.js';
+import { STORAGE_PREFIX } from './state.js';
+
+/** Standalone library (no Spellforge host): cards under sfn:card:<name>, the list under sfn:cardKeys. */
+export const LIBRARY_PREFIX = `${STORAGE_PREFIX}card:`;
+export const LIBRARY_KEYS = `${STORAGE_PREFIX}cardKeys`;
 
 // ============================================================================ pure helpers
 
@@ -93,33 +95,23 @@ export function addTextboxTo(card, type) {
  * ({ format: 'spellforge-card', card }), or a bare card. Returns [{ key, data }] (data = card object).
  */
 export function cardFileEntries(input) {
-  let v = input;
-  if (typeof v === 'string') v = JSON.parse(v);
-  const isCard = (c) => !!c && typeof c === 'object' && !Array.isArray(c) && (Array.isArray(c.frames) || typeof c.text === 'object');
-  const parse = (d) => {
-    if (typeof d === 'string') {
-      try {
-        return JSON.parse(d);
-      } catch {
-        return null;
-      }
-    }
-    return d;
-  };
-  if (Array.isArray(v)) {
-    const out = [];
-    for (const e of v) {
-      if (!e || typeof e !== 'object') continue;
-      if ('data' in e) {
-        const data = parse(e.data);
-        if (isCard(data)) out.push({ key: String(e.key || cardName(data)).trim() || cardName(data), data });
-      } else if (isCard(e)) out.push({ key: cardName(e), data: e });
-    }
-    return out;
+  // Every file shape Spellforge and Card Conjurer wrote (.sfcard v1/v2, .cardconjurer lists, a bare
+  // card, library records) is read by the core's readEnvelope; text that isn't JSON throws here.
+  const v = typeof input === 'string' ? JSON.parse(input.replace(/^\uFEFF/, '')) : input;
+  let entries;
+  try {
+    entries = getCore().readEnvelope(v);
+  } catch {
+    return []; // no card in it
   }
-  if (v && typeof v === 'object' && v.format === 'spellforge-card' && isCard(v.card)) return [{ key: v.card.sfKey || cardName(v.card), data: v.card }];
-  if (isCard(v)) return [{ key: v.sfKey || cardName(v), data: v }];
-  return [];
+  const isCard = (c) => !!c && typeof c === 'object' && !Array.isArray(c) && (Array.isArray(c.frames) || typeof c.text === 'object');
+  const out = [];
+  for (const e of entries || []) {
+    if (!e || !isCard(e.card)) continue;
+    const key = String((e.key != null && e.key !== '' ? e.key : e.card.sfKey) || '').trim();
+    out.push({ key: key || cardName(e.card), data: e.card });
+  }
+  return out;
 }
 
 /** "Name (1)", "Name (2)", ... the first that isn't taken. */
@@ -181,8 +173,10 @@ export function prepareOpenedCard(card) {
   if (!card.sfEngine && card.watermarkLeft === 'none' && typeof card.watermarkSource === 'string' && !isBlankPath(card.watermarkSource)) {
     card.watermarkLeft = '#b79d58';
   }
+  // The old app lowered the default P/T box of every card it opened that lacked the mark.
+  lowerDefaultPT(card);
   try {
-    settleLayoutData(card);
+    getCore().settleLayoutData(card);
   } catch (e) {
     console.warn('[spellforge editor] layout data', e);
   }
@@ -357,29 +351,54 @@ export function installCompat(ctx, win = window) {
   // ------------------------------------------------------------------ names and the library
   win.getCardName = () => cardName(store.card);
   const host = () => win.spellforgeHost;
+  // Where saved cards live:
+  // - inside Spellforge's apps, the host's library. Its storage shim (bridge-early.js) sends card
+  //   keys of window.localStorage there, and bridge.js serves its own entries through it, so with
+  //   the shim cards are read and written through window.localStorage, as Card Conjurer did; a host
+  //   without the shim gets the host's library calls directly.
+  // - on its own, localStorage under `sfn:card:<name>`, with the list under `sfn:cardKeys`: the
+  //   new editor never writes a localStorage key outside `sfn:` (the migration relies on it).
+  const hostLibrary = () => {
+    const h = host();
+    return h && ['libraryKeys', 'libraryGet', 'librarySet', 'libraryRemove'].every((f) => typeof h[f] === 'function') ? h : null;
+  };
+  const realStorage = () => typeof win.Storage === 'function' && ls() instanceof win.Storage;
+  const libraryMode = () => (host() ? (hostLibrary() && realStorage() ? 'host' : 'shim') : 'local');
   const libraryKeys = () => {
     try {
-      return JSON.parse(ls().getItem('cardKeys')) || [];
+      const mode = libraryMode();
+      if (mode === 'host') return hostLibrary().libraryKeys() || [];
+      return JSON.parse(ls().getItem(mode === 'local' ? LIBRARY_KEYS : 'cardKeys')) || [];
     } catch {
       return [];
     }
   };
   const libraryHas = (k) => libraryKeys().includes(k);
-  /** Stores a card (JSON) under key. Outside Spellforge's apps the key list lives in localStorage too. */
+  /** A saved card's JSON, or null. */
+  function libraryGet(key) {
+    const mode = libraryMode();
+    if (mode === 'host') return hostLibrary().libraryGet(key);
+    return ls().getItem(mode === 'local' ? LIBRARY_PREFIX + key : key);
+  }
+  /** Stores a card (JSON) under key. */
   function libraryPut(key, json) {
-    ls().setItem(key, json);
-    if (!host()) {
-      const keys = libraryKeys();
-      if (!keys.includes(key)) {
-        keys.push(key);
-        keys.sort();
-        ls().setItem('cardKeys', JSON.stringify(keys));
-      }
+    const mode = libraryMode();
+    if (mode === 'host') return void hostLibrary().librarySet(key, json);
+    if (mode === 'shim') return void ls().setItem(key, json);
+    ls().setItem(LIBRARY_PREFIX + key, json);
+    const keys = libraryKeys();
+    if (!keys.includes(key)) {
+      keys.push(key);
+      keys.sort();
+      ls().setItem(LIBRARY_KEYS, JSON.stringify(keys));
     }
   }
   function libraryDelete(key) {
-    ls().removeItem(key);
-    if (!host()) ls().setItem('cardKeys', JSON.stringify(libraryKeys().filter((k) => k !== key)));
+    const mode = libraryMode();
+    if (mode === 'host') return void hostLibrary().libraryRemove(key);
+    if (mode === 'shim') return void ls().removeItem(key);
+    ls().removeItem(LIBRARY_PREFIX + key);
+    ls().setItem(LIBRARY_KEYS, JSON.stringify(libraryKeys().filter((k) => k !== key)));
   }
   const libraryLoad = async (keys) => {
     const h = host();
@@ -444,7 +463,7 @@ export function installCompat(ctx, win = window) {
   function loadCard(key) {
     let obj = null;
     try {
-      const json = ls().getItem(key);
+      const json = libraryGet(key);
       obj = json ? JSON.parse(json) : null;
     } catch {}
     if (!obj || typeof obj !== 'object') {
@@ -490,7 +509,7 @@ export function installCompat(ctx, win = window) {
     const all = [];
     for (const key of keys) {
       try {
-        const data = JSON.parse(ls().getItem(key));
+        const data = JSON.parse(libraryGet(key));
         if (data) all.push({ key, data });
       } catch {}
     }
@@ -545,12 +564,13 @@ export function installCompat(ctx, win = window) {
     for (const [i, key] of keys.entries()) {
       notify(`Drawing card ${i + 1} of ${keys.length}: ${key}`, 2);
       try {
-        const c = JSON.parse(ls().getItem(key));
+        const c = JSON.parse(libraryGet(key));
         const faces = c.sfDFC && c.sfDFC.other && c.sfFace ? [c, c.sfDFC.other] : [c];
         for (const face of faces) {
           const label = faces.length > 1 ? `${cardName(faces[0])} (${face === c ? c.sfFace.side || 'front' : face.sfFace?.side || 'back'})` : cardName(c) || key;
-          const blob = await engine.renderPNG(prepareOpenedCard(JSON.parse(serializeCard(face))), { options: opts.options, grayscaleArt: opts.grayscaleArt });
-          zip.file(fileName(label), blob);
+          const { png, warnings } = await engine.renderPNG(prepareOpenedCard(JSON.parse(serializeCard(face))), { options: opts.options, grayscaleArt: opts.grayscaleArt });
+          if (warnings && warnings.length) console.warn(`[spellforge editor] "${label}":`, warnings.join('; '));
+          zip.file(fileName(label), png);
         }
       } catch (e) {
         failed++;
@@ -937,7 +957,7 @@ export function installCompat(ctx, win = window) {
 
   // ------------------------------------------------------------------ Scryfall import
   win.processScryfallCard = (obj, list) => {
-    for (const face of scryfallFaces(obj)) list.push(face);
+    for (const face of getCore().scryfallFaces(obj)) list.push(face);
     return list;
   };
   win.scryfallCardFromText = scryfallCardFromText;
@@ -970,7 +990,7 @@ export function installCompat(ctx, win = window) {
 
   /** Fills "Select a specific card to import" and imports the first card in it. */
   function importCard(list) {
-    importList = Array.isArray(list) ? list : scryfallFaces(list);
+    importList = Array.isArray(list) ? list : getCore().scryfallFaces(list);
     const sel = $('#import-index');
     const allPrints = checked('#importAllPrints');
     if (sel) {
@@ -1005,7 +1025,7 @@ export function installCompat(ctx, win = window) {
     // The Set Symbol tab fetches the symbol itself (its source and lock options).
     const tabSetsSymbol = typeof SS.setSymbolFromImport === 'function';
     const lockedCode = typeof settings.lockSetSymbolCode === 'string' ? settings.lockSetSymbolCode : '';
-    const r = await cardFromScryfallDetailed(importList, {
+    const r = await getCore().cardFromScryfallDetailed(importList, {
       index,
       card: store.card,
       style,
@@ -1077,7 +1097,7 @@ export function installCompat(ctx, win = window) {
       return notify('Clipboard access failed. Press the button again and allow pasting.', 5);
     }
     if (!String(text || '').trim()) return notify('The clipboard has no text in it.', 4);
-    return track(importCard([scryfallCardFromText(text)]));
+    return track(importCard([getCore().scryfallCardFromText(text)]));
   };
 
   // ------------------------------------------------------------------ the editor's own API

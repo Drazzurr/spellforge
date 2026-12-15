@@ -36,7 +36,7 @@ pub fn card_defaults() -> Vec<(&'static str, Value)> {
         ("watermarkRight", Value::from("none")),
         ("watermarkOpacity", js::num(0.4)),
         ("version", Value::from("")),
-        ("showsFlavorBar", Value::Bool(true)),
+        // showsFlavorBar has no default: missing means false, as in Card Conjurer.
     ]
 }
 
@@ -323,7 +323,7 @@ impl Card {
         margins => "margins", false;
         landscape => "landscape", false;
         no_corners => "noCorners", false;
-        shows_flavor_bar => "showsFlavorBar", true;
+        shows_flavor_bar => "showsFlavorBar", false;
         art_grayscale => "artGrayscale", false;
         hide_bottom_info_border => "hideBottomInfoBorder", false;
         sf_engraved => "sfEngraved", false;
@@ -575,7 +575,7 @@ mod tests {
         assert_eq!(l[0].opacity(), 50.0);
         assert_eq!(l[0].bounds().unwrap().y, 0.5);
         assert_eq!(c.other_face().unwrap().version(), "back");
-        assert!(c.shows_flavor_bar());
+        assert!(!c.shows_flavor_bar(), "a missing showsFlavorBar means false");
         assert!(is_card_like(&c.into_value()));
         assert!(!is_card_like(&json!({"format": CARD_FORMAT, "frames": []})));
     }

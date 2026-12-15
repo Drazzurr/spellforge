@@ -270,6 +270,40 @@ function jsCore(cause) {
   return core;
 }
 
+// Picture fields that may hold a data: URL (megabytes). Calls that take a card and never read its
+// pictures send a short stand-in instead and put the picture back in the result, so a call costs
+// the same with or without an uploaded picture (a 1.4 MB data: URL made a call 30-60x slower).
+const PICTURE_FIELDS = ['artSource', 'setSymbolSource', 'watermarkSource'];
+const STAND_IN = '\u0000sf-picture:';
+function slimCard(card) {
+  if (!isPlain(card)) return { card, put: (v) => v };
+  let slim = null;
+  const kept = {};
+  for (const k of PICTURE_FIELDS) {
+    const v = card[k];
+    if (typeof v === 'string' && v.length > 256) {
+      if (!slim) slim = { ...card };
+      kept[k] = v;
+      slim[k] = STAND_IN + k;
+    }
+  }
+  // the other face of a two-sided card carries its own pictures
+  const dfc = card.sfDFC;
+  const inner = isPlain(dfc) && isPlain(dfc.other) ? slimCard(dfc.other) : null;
+  if (inner && inner.card !== dfc.other) {
+    if (!slim) slim = { ...card };
+    slim.sfDFC = { ...dfc, other: inner.card };
+  }
+  if (!slim) return { card, put: (v) => v };
+  const put = (out) => {
+    if (!isPlain(out)) return out;
+    for (const [k, v] of Object.entries(kept)) if (out[k] === STAND_IN + k) out[k] = v;
+    if (inner && isPlain(out.sfDFC)) inner.put(out.sfDFC.other);
+    return out;
+  };
+  return { card: slim, put };
+}
+
 function wasmCore(mod) {
   const call = (name, args) => {
     let n = args.length;
@@ -288,15 +322,23 @@ function wasmCore(mod) {
   core.readEnvelope = (json) => call('readEnvelope', [json]);
   // Unchanged cards come back as the caller's own object, as in JS.
   core.autoFrameCard = (card, ...rest) => {
-    const out = call('autoFrameCardOrNull', [card, ...rest]);
-    return out === null ? card : out;
+    const s = slimCard(card);
+    const out = call('autoFrameCardOrNull', [s.card, ...rest]);
+    return out === null ? card : s.put(out);
+  };
+  core.normalizeCard = (card) => {
+    const s = slimCard(card);
+    return s.put(call('normalizeCard', [s.card]));
   };
   core.settleLayoutData = (card, scripts) => {
     if (!isPlain(card)) return card;
-    return patchInPlace(card, call('settleLayoutData', [card, scripts]));
+    const s = slimCard(card);
+    return patchInPlace(card, s.put(call('settleLayoutData', [s.card, scripts])));
   };
   core.sizeSagaChapters = (card) => {
-    if (isPlain(card)) patchInPlace(card, call('sizeSagaChapters', [card]));
+    if (!isPlain(card)) return;
+    const s = slimCard(card);
+    patchInPlace(card, s.put(call('sizeSagaChapters', [s.card])));
   };
   // The frame catalog and image measuring live in JS: those imports run in JS.
   const needsJS = (o) => o && (o.catalog || typeof o.measureImage === 'function');
@@ -325,7 +367,8 @@ export function loadCore(opts = {}) {
     if (opts.disable || typeof WebAssembly !== 'object') return jsCore(opts.disable ? null : new Error('WebAssembly is not available'));
     try {
       const mod = await import('./wasm/spellforge_wasm.js');
-      await mod.default(opts.wasm !== undefined ? { module_or_path: opts.wasm } : undefined);
+      // The .wasm file next to this module, wherever the host serves the engine from.
+      await mod.default({ module_or_path: opts.wasm !== undefined ? opts.wasm : new URL('./wasm/spellforge_wasm_bg.wasm', import.meta.url) });
       return wasmCore(mod);
     } catch (e) {
       return jsCore(e);
@@ -337,4 +380,35 @@ export function loadCore(opts = {}) {
 /** The core if it has finished loading, else null (for code that cannot wait). */
 export function coreIfLoaded() {
   return loaded;
+}
+
+let started = null;
+let jsOnly = null;
+
+/**
+ * Starts loading the core once (hosts call it at start-up) and resolves with the core in use:
+ * the WebAssembly core, or the JS core when WebAssembly did not load within `timeout` ms (it may
+ * still arrive later; getCore() then returns it). Never rejects.
+ * @param {{ timeout?: number, wasm?: any, disable?: boolean }} [opts]
+ */
+export function startCore(opts = {}) {
+  if (started && !opts.reload) return started;
+  const timeout = Number.isFinite(opts.timeout) ? opts.timeout : 3000;
+  const p = loadCore(opts);
+  let timer = null;
+  started = Promise.race([p, new Promise((res) => (timer = setTimeout(() => res(null), timeout)))]).then((core) => {
+    clearTimeout(timer);
+    return core || getCore();
+  });
+  return started;
+}
+
+/**
+ * The core to call now, without waiting: the loaded core (WebAssembly or its JS fallback), or the
+ * JS core while WebAssembly is still loading. Same functions and results either way.
+ */
+export function getCore() {
+  if (loaded) return loaded;
+  if (!jsOnly) jsOnly = jsCore(new Error('the WebAssembly core has not loaded (yet)'));
+  return jsOnly;
 }

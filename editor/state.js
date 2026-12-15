@@ -40,6 +40,28 @@ export const SETTING_DEFAULTS = Object.freeze({
   defaultCollector: null,
 });
 
+/**
+ * Every localStorage key the new editor writes starts with this (the migration contract: the old
+ * app's keys are only read, and the migration's old-settings read skips `sfn:` keys).
+ */
+export const STORAGE_PREFIX = 'sfn:';
+/** Reserved for the migration; the editor never writes it. */
+export const RESERVED_KEYS = Object.freeze(['sfn:migrate-hold']);
+/** The test build's first settings key (before the contract fixed the prefix); read once, never written. */
+const OLD_TEST_SETTINGS_KEY = 'sfn-settings';
+
+/** A settings prefix that keeps every key under `sfn:` ('sfn:' itself, or 'sfn:<something>'). */
+export function safePrefix(p) {
+  const s = typeof p === 'string' ? p : '';
+  return s.startsWith(STORAGE_PREFIX) ? s : STORAGE_PREFIX;
+}
+
+/** True when the editor may write this localStorage key. */
+export function writableKey(key) {
+  const k = String(key);
+  return k.startsWith(STORAGE_PREFIX) && !RESERVED_KEYS.includes(k);
+}
+
 // Card Conjurer's own localStorage names, read once (never written) so people keep their choices
 // the first time they open the new editor.
 const LEGACY_SETTING_NAMES = {
@@ -179,17 +201,28 @@ function legacySettings(storage) {
   return out;
 }
 
+/** Only the known settings, with a value of the default's type. */
+function pickSettings(src) {
+  const out = {};
+  for (const [k, d] of Object.entries(SETTING_DEFAULTS)) {
+    if (!(k in src)) continue;
+    const v = src[k];
+    if (d === null || typeof v === typeof d) out[k] = v;
+  }
+  return out;
+}
+
 /**
  * @param {object} [o]
  * @param {object} [o.card]            starting card (default: blankCard())
- * @param {string} [o.settingsPrefix]  'sfn-' in the test build
+ * @param {string} [o.settingsPrefix]  default 'sfn:'; anything not starting with 'sfn:' is replaced by 'sfn:'
  * @param {Storage} [o.storage]        where settings live (default: localStorage)
  * @param {(fn:Function, ms:number)=>any} [o.setTimeout]
  * @param {Document} [o.document]      for the 'spellforge:edited' event
  */
 export function createStore(o = {}) {
   const storage = o.storage !== undefined ? o.storage : globalThis.localStorage;
-  const prefix = o.settingsPrefix || 'sfn-';
+  const prefix = safePrefix(o.settingsPrefix);
   const setT = o.setTimeout || ((fn, ms) => setTimeout(fn, ms));
   const clearT = o.clearTimeout || ((id) => clearTimeout(id));
   const doc = o.document !== undefined ? o.document : globalThis.document;
@@ -222,20 +255,24 @@ export function createStore(o = {}) {
 
   // ------------------------------------------------------------------ settings
   const settingsKey = `${prefix}settings`;
+  const write = (key, value) => {
+    if (!storage || !writableKey(key)) return;
+    try {
+      storage.setItem(key, value);
+    } catch {}
+  };
   let stored = readJSON(storage, settingsKey);
   if (!isObj(stored)) {
-    stored = legacySettings(storage);
-    try {
-      storage && storage.setItem(settingsKey, JSON.stringify(stored));
-    } catch {}
+    // First start: the test build's earlier key, else Card Conjurer's own names (both only read).
+    const early = readJSON(storage, OLD_TEST_SETTINGS_KEY);
+    stored = isObj(early) ? pickSettings(early) : legacySettings(storage);
+    write(settingsKey, JSON.stringify(stored));
   }
   const values = { ...SETTING_DEFAULTS, ...stored };
   const saveSettings = () => {
     const changed = {};
     for (const k of Object.keys(values)) if (values[k] !== SETTING_DEFAULTS[k]) changed[k] = values[k];
-    try {
-      storage && storage.setItem(settingsKey, JSON.stringify(changed));
-    } catch {}
+    write(settingsKey, JSON.stringify(changed));
   };
   const settings = new Proxy(values, {
     set(target, key, value) {

@@ -25,15 +25,47 @@ The compatibility API is our own implementation of an interface; no Card Conjure
 ```js
 import { store } from './state.js';
 store.card                     // current card object (plain JSON, never holds Image objects)
-store.update(fn, { frames=false, text=false, art=false, all=false, history=true })   // fn(card) mutates; schedules redraw of the named parts; pushes undo
-store.replace(card, { history=true })   // whole card (load)
-store.on('change', (info) => {})        // after update/replace; info = { parts, source }
-store.on('rendered', () => {})
-store.engine                   // the engine instance (createEngine)
+store.update(fn, { frames, text, art, all, history = true, source = 'edit' })   // fn(card) mutates; schedules redraw of the named parts; pushes undo
+store.replace(card, { history = true, source = 'load' })   // whole card (load)
+store.touch(parts), store.redraw(parts)                    // a change made elsewhere (window.card) / a redraw only
+store.on('change', ({ parts, source }) => {}), store.off(...)   store.on('rendered', () => {})
+store.undo() / store.redo() / store.checkpoint() / store.canUndo / store.canRedo
+store.idle(), store.busy       // wait for pending renders and tracked work
+store.engine                   // the engine instance (createEngine, layoutMode 'saved')
 store.catalog                  // Promise<catalog> (engine/catalog loadOrBuildCatalog)
 store.assets.url(path)         // resolve an asset path for <img> thumbnails
 store.selectedText             // key of the selected text box
 store.selectFrameLayer(index)  // opens the frame image editor
-store.settings                 // { autoFrame, autoFit, enableCollectorInfo, hideReminderText, ... } persisted
-                               // under the host's settings prefix (test build: 'sfn-'), never under Card Conjurer's names
+store.savedText                // text typed in boxes a frame version removed (comes back with the box)
+store.hooks                    // set by the tabs: addFrame, removeFrame, loadScript, loadFrameVersion,
+                               // selectFrameLayer, textboxEditor
+store.settings                 // { autoFrame, autoFit, enableCollectorInfo, hideReminderText, ... } persisted;
+                               // every localStorage key the editor writes starts with 'sfn:' (STORAGE_PREFIX)
 ```
+
+## Opening a card (compat.js prepareOpenedCard)
+Fills `text` / `frames`, gives an old card with a watermark and a 'none' left colour White (as the old
+editor did; not for cards saved by this editor, `sfEngine`), lowers the default P/T box once
+(`lowerDefaultPT`, engine/pt-baseline.js, as the old app's bridge did on every card it opened), settles
+layout data through the Rust core (`getCore().settleLayoutData`) and stamps `sfEngine`.
+
+## Frame tab (tab-frame.js)
+- `loadGroup(id)`, `loadPack(id, { applyVersion })`, `applyFrameVersion(pack)`, `addSelectedFrame()`,
+  `runAutoFrame(store)` (JS auto-frame: it runs after text edits, where JS is faster than WebAssembly).
+- `store.hooks.loadFrameVersion(pack)` (My Frames, `spellforgeEditor.loadFrameVersion`): the group and pack
+  pickers switch to that pack first, then its frame version is applied.
+- A layer added from a pack takes the stretch of the card's frames from the same folder (`inheritStretch`).
+
+## Layouts tab (tab-layouts.js): frame stretch
+`STRETCH` (Mystical Archive JP, its horizontal frames, Kamigawa basics), `applyStretch(card, kind, i, value)`
+sets `change` on the matching frames' `stretch` entries and sizes the bar's text box (the horizontal bars
+size their boxes even with no frame to stretch, as Card Conjurer). The engine reshapes the SVG when it
+draws (frames.js `applySvgStretch`).
+
+## window.spellforgeEditor
+`{ store, engine, core (getter: getCore()), loop, view, ready, artGesture, idle(o), redrawAll(),
+openCard(obj, o), serializeCard(), loadFrameVersion(packId|pack), autoFitArt(force), libraryKeys(),
+notify(), frameEditedByHand(), curlyQuotes() }`, dispatched with `spellforge:editor-ready`.
+At start-up the editor calls `startCore()` (timeout `__SF_EDITOR__.coreTimeout`, default 3000 ms;
+`__SF_EDITOR__.coreWasm` to hand it the .wasm bytes or URL). Saved-card files (`uploadSavedCards`,
+`cardFileEntries`) are read with the core's `readEnvelope`; Scryfall import goes through the core.

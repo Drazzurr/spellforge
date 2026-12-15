@@ -23,6 +23,7 @@ import {
 } from '../tab-layouts.js';
 import { maskRect } from '../../engine/frames.js';
 import { applyPlaneswalkerInputs, planeswalkerInputs } from '../../engine/catalog/layout-data.js';
+import { inheritStretch } from '../../engine/catalog/catalog.js';
 import { PLACEHOLDER_URL } from '../../engine/layouts/qrcode.js';
 import { createStore } from '../state.js';
 
@@ -302,6 +303,23 @@ test('frame stretching (Mystical Archive, Kamigawa basics)', () => {
   assert.ok(Math.abs(ma.text.type.width - (0.1 + 430 / 1500)) < 1e-12);
   assert.deepEqual(stretchValues(ma, 'mysticalArchive'), [270, 556]);
   assert.deepEqual(stretchChange(STRETCH.mysticalArchiveHorizontal.inputs[0], 420), [0.1, 0]);
+  // Card Conjurer sizes the horizontal bars' text boxes before it looks for frames
+  const h = card({ frames: [], text: { title: { width: 0.2 }, type: {} } });
+  assert.equal(applyStretch(h, 'mysticalArchiveHorizontal', 0, '420'), true);
+  assert.ok(Math.abs(h.text.title.width - (0.1 + 270 / 1500)) < 1e-12);
+});
+
+test('a frame added from a pack comes in with the stretch its folder already has on the card', () => {
+  const st = (d) => [{ name: 'a', targets: [1], change: [0, d] }, { name: 'b', targets: [2], change: [0, d] }];
+  const c = card({ frames: [{ src: '/img/frames/neo/basics/w.svg', stretch: st(0.1) }] });
+  const added = [{ src: '/img/frames/neo/basics/u.svg', stretch: st(0) }, { src: '/img/frames/other/x.png' }];
+  inheritStretch(c, added);
+  assert.deepEqual(added[0].stretch.map((e) => e.change), [[0, 0.1], [0, 0.1]]);
+  assert.equal(added[0].stretch[0].name, 'a');
+  assert.notEqual(added[0].stretch[0].change, c.frames[0].stretch[0].change, 'copied, not shared');
+  const other = [{ src: '/img/frames/mysticalArchive/jp/w.svg', stretch: st(0) }];
+  inheritStretch(c, other);
+  assert.deepEqual(other[0].stretch[0].change, [0, 0], 'another folder: unchanged');
 });
 
 test('station: auto colours, square modes, fields, reset', () => {

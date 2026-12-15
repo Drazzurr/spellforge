@@ -23,6 +23,7 @@ export {
   manaSymbolsFor,
   versionScriptDefaults,
   layersForFrame,
+  inheritStretch,
 } from './catalog.js';
 export { applyFrameVersion, applyFrameVersionDetailed, fitArt, fitSetSymbol, fitWatermark, collectorInfoBoxes, lowerDefaultPT } from './frame-version.js';
 export {

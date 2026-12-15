@@ -34,7 +34,8 @@ export const CARD_DEFAULTS = Object.freeze({
   watermarkRight: 'none',
   watermarkOpacity: 0.4,
   version: '',
-  showsFlavorBar: true,
+  // showsFlavorBar has no default: a card without it draws {flavor} as {oldflavor}, as in Card
+  // Conjurer (only loading a frame version sets it to true).
 });
 
 /** Top-level fields that are numbers; saved cards sometimes hold them as strings (form values). */

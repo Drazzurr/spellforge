@@ -16,6 +16,7 @@ import {
   getPack,
   packsForVersion,
   layersForFrame,
+  inheritStretch,
   frameThumb,
   applyFrameVersionDetailed,
   autoFrameStyles,
@@ -301,6 +302,8 @@ export function runAutoFrame(store = st.store, { history = false } = {}) {
   const style = effectiveAutoFrame(card, autoDefault(store));
   const nyx = alwaysNyx(store);
   if (!frameStyleConfig(style)) return false;
+  // JS, not the Rust core: this runs after every text edit, where a call into WebAssembly costs
+  // about 0.3 ms against 0.02 ms in JS (the card crosses as JSON). Same result (rust/tools/diff-autoframe.mjs).
   const next = autoFrameCard(card, style, { alwaysNyx: nyx });
   if (next === card) {
     priv.autoSig = autoFrameSignature(card, style, nyx);
@@ -486,6 +489,17 @@ export async function applyFrameVersion(pack = st.pack) {
   return true;
 }
 
+/**
+ * Applies a pack's frame version from outside the tab (My Frames, spellforgeEditor.loadFrameVersion):
+ * the pickers first switch to that pack, as they did when the old app loaded the pack's script and
+ * pressed Load Frame Version.
+ */
+export async function loadFrameVersionOf(pack) {
+  const id = pack && pack.id;
+  if (id && id !== st.packId && st.catalog && getPack(st.catalog, id) && ui.pack) await loadPack(id, { applyVersion: false });
+  return applyFrameVersion(id && st.catalog && getPack(st.catalog, id) ? getPack(st.catalog, id) : pack);
+}
+
 // ---------------------------------------------------------------------------- picker DOM
 
 /**
@@ -577,6 +591,7 @@ export function addSelectedFrame(store = st.store, extraMasks = []) {
   edit(store, (card) => {
     handEditHook(card, store);
     if (!Array.isArray(card.frames)) card.frames = [];
+    inheritStretch(card, layers);
     card.frames.unshift(...layers);
   }, PARTS.frames);
 }
@@ -850,7 +865,7 @@ export function mount(container, store) {
   store.hooks.addFrame = (masks, loadingFrame) => addFrame(store, masks, loadingFrame);
   store.hooks.removeFrame = (index) => removeFrame(store, Number(index));
   store.hooks.loadScript = (path) => handleScript(path);
-  store.hooks.loadFrameVersion = (pack) => applyFrameVersion(pack || st.pack);
+  store.hooks.loadFrameVersion = (pack) => loadFrameVersionOf(pack || st.pack);
   if (typeof window !== 'undefined') {
     // Spellforge's My Frames empties and then watches window.availableFrames while a pack loads.
     try {
