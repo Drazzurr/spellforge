@@ -117,6 +117,51 @@ class Library {
     return true;
   }
 
+  /** The folder name a card's files use: its file's name, or for a name with no card here, what its file would be called. */
+  #base(key) {
+    const entry = this.index.cards[key];
+    return entry ? entry.file.replace(/\.json$/, '') : fileBase(key);
+  }
+
+  /** How many earlier versions a card has (also for a name with no card, whose versions stay under that name). */
+  versionCount(key) {
+    try {
+      return fs.readdirSync(path.join(this.dir, 'history', this.#base(key))).filter((f) => f.endsWith('.json')).length;
+    } catch {
+      return 0;
+    }
+  }
+
+  /**
+   * Adds an earlier version of a card from a backup, dated when it was saved. Never replaces
+   * or prunes anything: returns 'same' when that version is already here, else 'added'.
+   */
+  addVersion(key, json, savedAt) {
+    const dir = path.join(this.dir, 'history', this.#base(key));
+    fs.mkdirSync(dir, { recursive: true });
+    if (hasSameFile(dir, json, () => true)) return 'same';
+    let ms = Number(savedAt) > 0 ? Number(savedAt) : Date.now();
+    let name = `${new Date(ms).toISOString().replace(/[:.]/g, '-')}.json`;
+    while (fs.existsSync(path.join(dir, name))) name = `${new Date(++ms).toISOString().replace(/[:.]/g, '-')}.json`;
+    writeAtomic(path.join(dir, name), json);
+    return 'added';
+  }
+
+  /**
+   * Adds a deleted card from a backup to the trash folder, as the app's own delete would have
+   * left it. Returns 'same' when the same deleted card is already there, else 'added'.
+   */
+  addDeleted(key, json, deletedAt) {
+    const trash = path.join(this.dir, 'trash');
+    fs.mkdirSync(trash, { recursive: true });
+    if (hasSameFile(trash, json, (f) => /^\d+-.+\.json$/.test(f))) return 'same';
+    const file = `${this.#base(key)}.json`;
+    let ms = Number(deletedAt) > 0 ? Math.round(Number(deletedAt)) : Date.now();
+    while (fs.existsSync(path.join(trash, `${ms}-${file}`))) ms++;
+    writeAtomic(path.join(trash, `${ms}-${file}`), json);
+    return 'added';
+  }
+
   history(key) {
     const entry = this.index.cards[key];
     if (!entry) return [];
@@ -135,11 +180,34 @@ function setIdOf(json) {
   return m ? m[1] : null;
 }
 
+function fileBase(key) {
+  return String(key).normalize('NFKD').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 80) || 'card';
+}
+
 function uniqueFileName(dir, key) {
-  const base = key.normalize('NFKD').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 80) || 'card';
+  const base = fileBase(key);
   let name = `${base}.json`;
   for (let i = 2; fs.existsSync(path.join(dir, name)); i++) name = `${base}-${i}.json`;
   return name;
+}
+
+/** True when a folder already holds a file with exactly this text (only files of the same size are read). */
+function hasSameFile(dir, text, wanted) {
+  const size = Buffer.byteLength(text, 'utf8');
+  let names = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return false;
+  }
+  for (const f of names) {
+    if (!f.endsWith('.json') || !wanted(f)) continue;
+    const file = path.join(dir, f);
+    try {
+      if (fs.statSync(file).size === size && fs.readFileSync(file, 'utf8') === text) return true;
+    } catch {}
+  }
+  return false;
 }
 
 function pruneHistory(dir, keep) {

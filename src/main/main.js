@@ -14,6 +14,7 @@ const { Library, writeAtomic } = require('./library');
 const { parseArgs, runRender, runSelfTest } = require('./render-cli');
 const updater = require('./updater');
 const { runBench } = require('./bench');
+const { registerBackupIpc } = require('./backup-zip');
 
 protocolMod.registerPrivileges();
 
@@ -304,6 +305,17 @@ function registerIpc() {
   });
   ipcMain.handle('library:list', () => library.list());
   ipcMain.handle('library:set-thumb', (_e, k, dataUrl) => library.setThumb(k, dataUrl));
+  // Settings > Backup (export and import of everything, as one zip file)
+  registerBackupIpc({
+    ipcMain,
+    dialog,
+    BrowserWindow,
+    getLibrary: () => library,
+    libraryDir,
+    userDataDir: () => app.getPath('userData'),
+    backupsDir: () => path.join(app.getPath('documents'), 'Spellforge', 'Backups'),
+    log,
+  });
 
   // window.prompt() replacement: answer asynchronously, the page stays blocked like a real prompt.
   let promptSeq = 0;

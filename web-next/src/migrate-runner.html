@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Spellforge Test: your cards from the main app</title>
+<!--
+  The test version's migration page (served as __spellforge/migrate/runner.html).
+  Loaded by the launcher in a hidden frame: it has the browser's own storage APIs (no sfn-env.js),
+  because the migration must read the live app's storage as it is. The migration only reads the
+  live app's databases and keys, and writes only 'spellforge-next' and 'sfn:migrate-hold'.
+  With ?panel it shows the Settings rows instead: what was copied, Back up everything, Restore a
+  backup, Copy again, Delete this version's copy.
+-->
+<style>
+  html, body { margin: 0; background: transparent; color: #e8e4f0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .sf-migrate { padding: 4px 2px; }
+  .sf-migrate-status { margin: 0 0 10px; }
+  .sf-migrate-note { margin: 10px 0 0; color: #a59cb5; min-height: 1.5em; }
+  button, .sf-migrate-restore span { font: inherit; padding: .45rem .9rem; margin: .3rem .4rem .3rem 0; border-radius: 8px; border: 1px solid #4a4360; background: #2a2638; color: inherit; cursor: pointer; display: inline-block; }
+  button:hover, .sf-migrate-restore span:hover { background: #343046; }
+</style>
+</head>
+<body>
+<div id="panel"></div>
+<script src="codec.js"></script>
+<script src="legacy-web.js"></script>
+<script src="migrate.js"></script>
+<script src="zip.js"></script>
+<script src="backup.js"></script>
+<script src="autorun.js"></script>
+<script>
+  (function () {
+    'use strict';
+    if (!new URLSearchParams(location.search).has('panel')) return;
+    var el = document.getElementById('panel');
+    window.SpellforgeMigrate.panel(el, { targetName: 'spellforge-next' });
+    // Tell the launcher how tall the rows are, so its frame fits them.
+    var post = function () {
+      if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'sfn-panel-height', height: document.documentElement.scrollHeight }, location.origin);
+    };
+    if (typeof ResizeObserver === 'function') new ResizeObserver(post).observe(document.body);
+    post();
+  })();
+</script>
+</body>
+</html>

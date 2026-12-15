@@ -10,6 +10,12 @@
 (() => {
   const host = window.spellforgeHost;
   if (!host || typeof window.card === 'undefined' || !document.querySelector('#load-card-options')) return;
+  // Spellforge's own editor (editor/, test build) draws with engine/ and already does what the
+  // Card Conjurer fixes below do (missing frames, art size, P/T baseline, text sizes, batched and
+  // per-box redraws, auto-frame per card). Those wraps are skipped there; the library, undo,
+  // auto-save, presets and commands below work the same with either page.
+  const editor = window.spellforgeEditor || null;
+  const NEW_EDITOR = !!editor;
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const TEMP_KEY = '__spellforge_temp__';
@@ -23,7 +29,7 @@
     [/\/borderless\/m15GenericShowcaseFrameV\.png$/, '/borderless/m15GenericShowcaseFrameA.png'],
     [/\/innerCrowns\/new\/fullart\/([a-z]+)\.png$/, '/innerCrowns/new/nyx/$1.png'],
   ];
-  if (typeof window.fixUri === 'function') {
+  if (!NEW_EDITOR && typeof window.fixUri === 'function') {
     const ccFixUri = window.fixUri;
     window.fixUri = (input) => {
       if (typeof input === 'string' && input.includes('/img/frames/')) for (const [re, to] of MISSING_FRAMES) input = input.replace(re, to);
@@ -70,7 +76,7 @@
     const out = seeThrough ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.92);
     return isBlob || out.length < src.length ? out : src;
   }
-  if (typeof window.uploadArt === 'function') {
+  if (!NEW_EDITOR && typeof window.uploadArt === 'function') {
     const ccUploadArt = window.uploadArt;
     window.uploadArt = function uploadArt(src, ...rest) {
       if (typeof src !== 'string' || !(src.startsWith('blob:') || (src.startsWith('data:image/') && src.length > ART_KEEP_CHARS))) return ccUploadArt(src, ...rest);
@@ -268,7 +274,7 @@
   // cost about a second and a half on a phone, so those draws wait and merge into the
   // opened card's first draw.
   const startParams = new URLSearchParams(location.search);
-  let holdDraws = !startParams.has('automation') && ['open', 'template', 'blank', 'frame', 'preset'].some((p) => startParams.has(p));
+  let holdDraws = !NEW_EDITOR && !startParams.has('automation') && ['open', 'template', 'blank', 'frame', 'preset'].some((p) => startParams.has(p));
   function releaseDraws() {
     if (!holdDraws) return;
     holdDraws = false;
@@ -387,7 +393,7 @@
     scheduleDraw();
   }
 
-  if (typeof rawDrawFrames === 'function' && typeof rawDrawCard === 'function') {
+  if (!NEW_EDITOR && typeof rawDrawFrames === 'function' && typeof rawDrawCard === 'function') {
     window.drawFrames = function drawFrames() {
       if (inFlush) return rawDrawFrames();
       render.framesPending = true;
@@ -446,10 +452,12 @@
     };
     ctx.sfFastArt = true;
   }
-  try {
-    fastArtDraw(window.cardCanvas?.getContext('2d'));
-    fastArtDraw(window.previewContext);
-  } catch {}
+  if (!NEW_EDITOR) {
+    try {
+      fastArtDraw(window.cardCanvas?.getContext('2d'));
+      fastArtDraw(window.previewContext);
+    } catch {}
+  }
 
   // ---------------------------------------------------------------- live art dragging
   // Moving or pinching the art redraws the whole full-size card (art, every frame layer,
@@ -467,6 +475,7 @@
     }
   };
   const canFastArt = () =>
+    !NEW_EDITOR &&
     typeof rawDrawCard === 'function' && window.previewContext && window.cardCanvas && window.art && typeof window.scaleX === 'function' && !window.card?.landscape;
   function artGestureStart() {
     if (gesture.on || !canFastArt()) return false;
@@ -571,7 +580,7 @@
       t.sfPtBaseline = 1;
     }
   }
-  if (typeof window.loadTextOptions === 'function') {
+  if (!NEW_EDITOR && typeof window.loadTextOptions === 'function') {
     const rawLoadTextOptions = window.loadTextOptions;
     window.loadTextOptions = function loadTextOptions(textObject, ...rest) {
       try {
@@ -609,7 +618,7 @@
       if (hasSize(size)) t.fontSize = size;
     }
   }
-  if (typeof window.loadTextOptions === 'function') {
+  if (!NEW_EDITOR && typeof window.loadTextOptions === 'function') {
     const rawLoadTextOptions = window.loadTextOptions;
     window.loadTextOptions = function loadTextOptions(textObject, ...rest) {
       try {
@@ -625,7 +634,7 @@
   // mana cost or type line) rebuilds the text box list and selects the FIRST box. You
   // could be typing rules text, pause, and the next keys went into the mana cost. The box
   // you had selected now stays selected, with the cursor where it was.
-  if (typeof window.loadTextOptions === 'function') {
+  if (!NEW_EDITOR && typeof window.loadTextOptions === 'function') {
     const rawLoadTextOptions = window.loadTextOptions;
     window.loadTextOptions = function loadTextOptions(...args) {
       const editor = document.querySelector('#text-editor');
@@ -653,7 +662,7 @@
   }
   // Card Conjurer shows a box's font size in a number field, which complains about the
   // value "undefined" for boxes with no size set.
-  const sizeField = document.querySelector('#text-editor-font-size');
+  const sizeField = NEW_EDITOR ? null : document.querySelector('#text-editor-font-size');
   if (sizeField) {
     const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
     Object.defineProperty(sizeField, 'value', {
@@ -667,7 +676,7 @@
     });
   }
 
-  if (typeof window.importCard === 'function') {
+  if (!NEW_EDITOR && typeof window.importCard === 'function') {
     const rawImportCard = window.importCard;
     window.importCard = function importCard(...args) {
       savedFontSizes.clear();
@@ -693,6 +702,7 @@
     const sel = autoSel();
     if (!sel || ![...sel.options].some((o) => o.value === value)) return;
     sel.value = value;
+    if (NEW_EDITOR) return; // the new editor keeps the style on the card (and its own settings)
     try {
       window.localStorage.setItem('autoFrame', value);
     } catch {}
@@ -709,7 +719,7 @@
       showAutoFrame('false');
     }
   }
-  document.addEventListener('spellforge:card-loaded', syncAutoFrameToCard);
+  if (!NEW_EDITOR) document.addEventListener('spellforge:card-loaded', syncAutoFrameToCard);
   let handEditNoticeAt = 0;
   function frameEditedByHand() {
     if (restoring || !window.card) return;
@@ -724,14 +734,14 @@
       toast('Auto-frame is now off for this card, so your frame changes stay. Turn it back on under "Automatically update frame".');
     }
   }
-  if (typeof window.addFrame === 'function') {
+  if (!NEW_EDITOR && typeof window.addFrame === 'function') {
     const rawAddFrame = window.addFrame;
     window.addFrame = function addFrame(additionalMasks = [], loadingFrame = false) {
       if (!loadingFrame) frameEditedByHand(); // loadingFrame = a card or auto-frame restoring its layers
       return rawAddFrame.call(this, additionalMasks, loadingFrame);
     };
   }
-  if (typeof window.removeFrame === 'function') {
+  if (!NEW_EDITOR && typeof window.removeFrame === 'function') {
     const rawRemoveFrame = window.removeFrame;
     window.removeFrame = function removeFrame(...args) {
       frameEditedByHand();
@@ -739,10 +749,12 @@
     };
   }
   const layerEditor = () => document.querySelector('#frame-element-editor');
-  for (const ev of ['change', 'input']) {
-    document.addEventListener(ev, (e) => layerEditor()?.contains(e.target) && frameEditedByHand(), true);
+  if (!NEW_EDITOR) {
+    for (const ev of ['change', 'input']) {
+      document.addEventListener(ev, (e) => layerEditor()?.contains(e.target) && frameEditedByHand(), true);
+    }
   }
-  if (typeof window.setAutoFrame === 'function') {
+  if (!NEW_EDITOR && typeof window.setAutoFrame === 'function') {
     const rawSetAutoFrame = window.setAutoFrame;
     window.setAutoFrame = function setAutoFrame(...args) {
       if (window.card) window.card.sfAutoFrame = autoSel()?.value ?? 'false';
@@ -772,7 +784,7 @@
   // thumbnails), which made the first keystroke on a card the slowest of all. When the frame
   // stays as it is, nothing from the pack is needed.
   let skipPackLoad = false;
-  if (typeof window.autoFrame === 'function') {
+  if (!NEW_EDITOR && typeof window.autoFrame === 'function') {
     const rawAutoFrame = window.autoFrame;
     window.autoFrame = function autoFrame(...args) {
       skipPackLoad = false;
@@ -783,7 +795,7 @@
       }
     };
   }
-  if (typeof window.autoFrameUnified === 'function') {
+  if (!NEW_EDITOR && typeof window.autoFrameUnified === 'function') {
     const rawUnified = window.autoFrameUnified;
     window.autoFrameUnified = async function autoFrameUnified(...args) {
       const keep = (window.card.frames || []).filter(isKeptLayer);
@@ -915,7 +927,7 @@
       boxCache.delete(name);
     }
   }
-  if (typeof window.drawText === 'function' && typeof window.writeText === 'function') {
+  if (!NEW_EDITOR && typeof window.drawText === 'function' && typeof window.writeText === 'function') {
     const rawDrawText = window.drawText;
     window.drawText = async function drawText() {
       const tc = window.textContext;
@@ -961,7 +973,7 @@
       return null;
     }
   }
-  if (typeof window.fontSizedEdited === 'function') {
+  if (!NEW_EDITOR && typeof window.fontSizedEdited === 'function') {
     const rawFontSizedEdited = window.fontSizedEdited;
     window.fontSizedEdited = function fontSizedEdited(...args) {
       const key = selectedTextKey();
@@ -1007,7 +1019,7 @@
   // Typing: Card Conjurer waits a fixed 500 ms after each keystroke before redrawing text.
   // Use the time the last text redraw actually took instead, so fast machines feel instant
   // and slow phones don't redraw on every key.
-  if (typeof window.drawText === 'function') {
+  if (!NEW_EDITOR && typeof window.drawText === 'function') {
     window.drawTextBuffer = function drawTextBuffer() {
       clearTimeout(window.writingText);
       render.textPending = true;
@@ -1026,7 +1038,7 @@
   }
 
   // The collector line is redrawn once per frame added; merge overlapping redraws into one.
-  if (typeof window.bottomInfoEdited === 'function') {
+  if (!NEW_EDITOR && typeof window.bottomInfoEdited === 'function') {
     const rawBottom = window.bottomInfoEdited;
     let running = null;
     let again = false;
@@ -1046,7 +1058,7 @@
   }
 
   // Frame packs and versions arrive as <script> tags; count the ones still loading.
-  if (typeof window.loadScript === 'function') {
+  if (!NEW_EDITOR && typeof window.loadScript === 'function') {
     const rawLoadScript = window.loadScript;
     window.loadScript = function loadScript(src) {
       if (skipPackLoad && /\/js\/frames\/pack/.test(String(src))) return Promise.resolve();
@@ -1060,13 +1072,22 @@
     };
   }
 
+  // The new editor draws on its own; its finished drawings count as the last draw.
+  if (NEW_EDITOR) document.addEventListener('spellforge:drawn', () => (render.lastDrawAt = performance.now()));
   /** Resolves when images, scripts and text have loaded and nothing has drawn for a moment. */
   async function whenIdle({ timeoutMs = 20000, quietMs = 200 } = {}) {
     const start = Date.now();
     if (document.fonts?.ready) await document.fonts.ready;
     while (Date.now() - start < timeoutMs) {
       await sleep(40);
-      const busy = artPending > 0 || (anyPending() && !holdDraws) || render.textPending || render.scripts > 0 || (window.__spellforgePendingImages && window.__spellforgePendingImages() > 0);
+      const busy =
+        artPending > 0 ||
+        (anyPending() && !holdDraws) ||
+        render.textPending ||
+        render.scripts > 0 ||
+        // The new editor loads every picture a drawing needs inside that drawing, so its own
+        // state says it all (thumbnails in the menus, some never loading while hidden, don't count).
+        (NEW_EDITOR ? editor.store.busy || !!editor.store.renderBusy?.() : window.__spellforgePendingImages && window.__spellforgePendingImages() > 0);
       if (busy) continue;
       if (performance.now() - render.lastDrawAt >= quietMs) return true;
     }
@@ -1177,7 +1198,9 @@
         window.localStorage.setItem('autoFrame', preset.autoFrame);
       } catch {}
     }
-    await loadCardObject(preset.card);
+    // The new editor's frame tab shows the opened card's own auto-frame style, so the card
+    // carries it from the start.
+    await loadCardObject(NEW_EDITOR ? { ...preset.card, sfAutoFrame: preset.autoFrame || 'false' } : preset.card);
     window.card.sfAutoFrame = preset.autoFrame || 'false';
     document.dispatchEvent(new CustomEvent('spellforge:preset-applied', { detail: { id: preset.id } }));
     await whenIdle();
@@ -1285,7 +1308,9 @@
     await loadCardObject(unpack(lastSnapshot));
     toast('Redone');
   }
-  ['input', 'change', 'mouseup', 'drop', 'spellforge:art-moved'].forEach((ev) => document.addEventListener(ev, scheduleSnapshot, true));
+  // spellforge:edited: the new editor's changes that come from no input event (dragging the art,
+  // automatic frame changes, a tab's buttons).
+  ['input', 'change', 'mouseup', 'drop', 'spellforge:art-moved', 'spellforge:edited'].forEach((ev) => document.addEventListener(ev, scheduleSnapshot, true));
 
   document.addEventListener(
     'keydown',
@@ -2126,9 +2151,10 @@
     openPresetPicker,
     command: runCommand,
     toast,
-    artGesture: { start: artGestureStart, move: artGestureMove, end: artGestureEnd },
+    artGesture: NEW_EDITOR ? editor.artGesture : { start: artGestureStart, move: artGestureMove, end: artGestureEnd },
     /** Forget the drawing shortcuts (reused text boxes, frame layers, card under the text) and redraw everything. */
     redrawAll: () => {
+      if (NEW_EDITOR) return Promise.resolve(editor.redrawAll()).then(() => whenIdle());
       boxCache.clear();
       lastFramesSig = null;
       underlay.ok = false;
@@ -2142,7 +2168,7 @@
   // Let Card Conjurer finish its own start-up first (it loads the default frame version asynchronously).
   // Card fonts load on first use, so text drawn a moment earlier comes out in a fallback
   // font. Start the common ones now, and redraw text whenever more fonts finish loading.
-  if (document.fonts) {
+  if (document.fonts && !NEW_EDITOR) {
     let fontTimer = 0;
     document.fonts.addEventListener('loadingdone', () => {
       clearTimeout(fontTimer);
@@ -2155,7 +2181,7 @@
   }
   // Card Conjurer bug: on the very first run it stores these settings as on but leaves the
   // checkboxes unticked, so new users get cards without a collector line.
-  for (const [id, key] of [['#enableCollectorInfo', 'enableCollectorInfo'], ['#art-update-autofit', 'autoFit']]) {
+  for (const [id, key] of NEW_EDITOR ? [] : [['#enableCollectorInfo', 'enableCollectorInfo'], ['#art-update-autofit', 'autoFit']]) {
     const box = document.querySelector(id);
     try {
       if (box && !box.checked && window.localStorage.getItem(key) === 'true') box.checked = true;
@@ -2192,6 +2218,11 @@
   (async () => {
     await warmFonts();
     const start = Date.now();
+    if (NEW_EDITOR) {
+      // The editor's fonts are loaded and its first card drawn (it has no default frame to wait for).
+      await Promise.race([editor.ready, sleep(15000)]).catch(() => {});
+      return;
+    }
     while (!window.card.version && Date.now() - start < 15000) await sleep(30);
     // Opening a card: Card Conjurer's default card is never drawn (holdDraws), so don't wait
     // for its pictures to load and settle, only for its scripts. The opened card's own load
