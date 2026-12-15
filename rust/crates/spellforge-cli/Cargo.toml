@@ -1,0 +1,15 @@
+[package]
+name = "spellforge-cli"
+description = "Spellforge command line: validate, import, render-prep, tts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "spellforge"
+path = "src/main.rs"
+
+[dependencies]
+spellforge-core = { path = "../spellforge-core", features = ["png"] }
+serde_json = { workspace = true }

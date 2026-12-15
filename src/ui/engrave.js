@@ -6,12 +6,15 @@
  * of its line canvas, so every font, size and colour still applies.
  */
 (() => {
-  if (typeof window.writeText !== 'function') return;
+  // Spellforge's own editor (window.spellforgeEditor) draws chiseled text itself from
+  // card.sfEngraved; only the switch below is needed there.
+  const ownEditor = !!window.spellforgeEditor;
+  if (!ownEditor && typeof window.writeText !== 'function') return;
 
   let active = false; // true while a card text box (not mana cost, not collector info) is drawn
 
   const rawWriteText = window.writeText;
-  window.writeText = function writeText(textObject, targetContext) {
+  if (!ownEditor) window.writeText = function writeText(textObject, targetContext) {
     const on =
       !!window.card?.sfEngraved &&
       !!textObject &&
@@ -60,7 +63,7 @@
       carve(fill, this, text, x, y, rest);
     };
   }
-  wrapContext(window.lineContext);
+  if (!ownEditor) wrapContext(window.lineContext);
 
   // ------------------------------------------------------------------ Text tab switch
   const box = document.createElement('div');

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Spellforge engine: render jobs</title></head>
+<body style="margin:0;background:#000">
+<script type="module">
+// Page used by engine/tools/render-jobs.js: one engine per page, one card at a time per page,
+// so the warnings returned with a picture are that card's own.
+import { createEngine, ENGINE_VERSION } from '../index.js';
+
+const t0 = performance.now();
+const resolveAsset = (p) => (/^(data:|blob:|https?:)/i.test(p) ? p : '/' + String(p).replace(/^\/+/, ''));
+const engine = createEngine({ resolveAsset });
+let busy = false;
+
+window.renderJob = async (card, opts = {}) => {
+  if (busy) throw new Error('renderJob: page is busy (one card at a time per page)');
+  busy = true;
+  try {
+    const t = performance.now();
+    await engine.ready();
+    const tReady = performance.now();
+    const warnings = [];
+    const canvas = document.createElement('canvas');
+    // engine.render() sets lastWarnings when it finishes; this page never runs two renders at once
+    await engine.render(card, { canvas, ...opts });
+    for (const w of engine.lastWarnings || []) warnings.push(String(w));
+    if (document.fonts && document.fonts.status !== 'loaded') await document.fonts.ready;
+    const tDrawn = performance.now();
+    const png = canvas.toDataURL('image/png');
+    const tEncoded = performance.now();
+    return {
+      png,
+      width: canvas.width,
+      height: canvas.height,
+      warnings,
+      ms: { ready: tReady - t, draw: tDrawn - tReady, encode: tEncoded - tDrawn },
+    };
+  } finally {
+    busy = false;
+  }
+};
+window.__engineInfo = { version: ENGINE_VERSION, loadedMs: performance.now() - t0 };
+window.__engineReady = true;
+</script>
+</body></html>

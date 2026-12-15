@@ -1,0 +1,29 @@
+name: Engine parity
+
+# Draws every parity card with the new engine (engine/tools/render-jobs.js, headless Chromium) and
+# compares the pictures with today's app, using the shared check on parity/cards-on-speed.
+# The repository is public: reports are text only; reference images stay in the Actions cache and
+# Card Conjurer files are downloaded into the runner's temp folder only (never committed or uploaded).
+
+on:
+  push:
+    branches: ['rework/engine-parity']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    uses: Drazzurr/spellforge/.github/workflows/parity.yml@parity/cards-on-speed
+    with:
+      parity-ref: parity/cards-on-speed
+      # The check skips its own Playwright install when its reference cache is warm, so install it here.
+      # engine/wasm/ is committed; no build step is needed.
+      engine-setup: |
+        set -e
+        npm install --no-save --ignore-scripts "playwright@${PLAYWRIGHT_VERSION:-1.63.0}"
+        npx playwright install --with-deps chromium
+        node --version
+        node -e "console.log('playwright', require('playwright/package.json').version)"
+      engine-command: node engine/tools/render-jobs.js {jobs} {out} --jobs 4 --warm-timing
