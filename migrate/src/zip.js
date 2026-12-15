@@ -202,7 +202,8 @@
             crc = crc32(b, crc);
             size += b.length;
             await w.ready;
-            w.write(b).catch(() => {});
+            // Waits until the compressor has taken this chunk, so it never runs ahead of the file being written.
+            await w.write(b);
           }
           await w.close();
         } catch (err) {
