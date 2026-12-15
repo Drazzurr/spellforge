@@ -52,6 +52,20 @@
       r.readAsDataURL(data instanceof Blob ? data : new Blob([data]));
     });
 
+  // SPELLFORGE_DEBUG=1: the page's console goes to the app's output, as in the old app.
+  if (window.__sfDebugConsole) {
+    for (const level of ['log', 'info', 'warn', 'error']) {
+      const real = console[level].bind(console);
+      console[level] = (...a) => {
+        real(...a);
+        try {
+          const message = a.map((x) => (typeof x === 'string' ? x : (() => { try { return JSON.stringify(x); } catch { return String(x); } })())).join(' ');
+          fetch(url('console'), { method: 'POST', body: JSON.stringify({ level, message }) }).catch(() => {});
+        } catch {}
+      };
+    }
+  }
+
   // ------------------------------------------------------------------ menu commands, progress
   const commandHandlers = [];
   const progressHandlers = [];

@@ -549,6 +549,7 @@ fn main() {
                 .title("Spellforge Test")
                 .theme(Some(tauri::Theme::Dark))
                 .background_color(tauri::window::Color(0x14, 0x14, 0x19, 0xff))
+                .initialization_script(if std::env::var_os("SPELLFORGE_DEBUG").is_some() { "window.__sfDebugConsole = true;" } else { "" })
                 .initialization_script(HOST_JS)
                 .initialization_script(&test_script())
                 .disable_drag_drop_handler(); // let Card Conjurer's own image drop work

@@ -494,6 +494,10 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
             }
             Ok(json!({ "maximized": w.is_maximized().unwrap_or(false), "fullscreen": w.is_fullscreen().unwrap_or(false) }))
         }
+        "console" if std::env::var_os("SPELLFORGE_DEBUG").is_some() => {
+            println!("[page] {}", s(&b(), "message"));
+            Ok(Value::Null)
+        }
         // ---- results of --render / --selftest / --bench / --screenshot (automation.rs)
         "automation-result" if state.automation => {
             crate::automation::deliver(b());
