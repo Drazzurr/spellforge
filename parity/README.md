@@ -47,10 +47,14 @@ Every push to a `parity/` branch runs, in GitHub Actions:
 
 1. the tool's own tests;
 2. the self-test: today's app draws all 171 cards again, and all must match;
-3. the noise test: today's app draws them with different font hinting, a stand-in for a
-   different text rasterizer (informational: it shows how much harmless noise the limits see);
-4. the mutation test: 100 cards drawn with one small text change each (a letter in the rules
+3. the mutation test: 100 cards drawn with one small text change each (a letter in the rules
    text, a missing comma, a power/toughness digit, a letter of the name), and every one must fail.
+   A change the card's layout doesn't draw at all (pixel-identical result) is listed, not failed.
+
+`PARITY_CHROMIUM_ARGS` passes extra switches to the browser. With
+`--font-render-hinting=none --disable-font-subpixel-positioning`, today's app fails 162 of 171
+cards against its own references: other font metrics move line breaks and whole words. So the
+new engine has to lay text out with the same font metrics as Chromium, not just similar ones.
 
 ## What isn't covered
 

@@ -130,17 +130,22 @@ async function runCompare(opts) {
 
   if (opts.mutate) {
     // Every changed card should have failed: a pass is a change the check missed.
-    const missed = rows.filter((r) => r.status === 'pass');
+    // A changed card drawn pixel for pixel like its reference shows the changed text nowhere
+    // (that layout doesn't draw the field): nothing for the check to catch, so it isn't a miss.
+    const hidden = rows.filter((r) => r.status === 'pass' && r.metrics?.mismatchPixels === 0 && !r.metrics?.shift);
+    const missed = rows.filter((r) => r.status === 'pass' && !hidden.includes(r));
     const broken = rows.filter((r) => r.status === 'error' || r.status === 'no-reference');
     const byKind = {};
     for (const r of rows) {
+      if (hidden.includes(r)) continue;
       const k = (byKind[r.mutation.kind] ||= { total: 0, caught: 0 });
       k.total++;
       if (r.status === 'fail') k.caught++;
     }
-    const text = `mutation test: caught ${rows.length - missed.length - broken.length} of ${rows.length} changed cards (${Object.entries(byKind).map(([k, v]) => `${k} ${v.caught}/${v.total}`).join(', ')})${broken.length ? `; ${broken.length} could not be checked` : ''}`;
+    const shown = rows.length - hidden.length;
+    const text = `mutation test: caught ${shown - missed.length - broken.length} of ${shown} changed cards (${Object.entries(byKind).map(([k, v]) => `${k} ${v.caught}/${v.total}`).join(', ')})${broken.length ? `; ${broken.length} could not be checked` : ''}${hidden.length ? `; ${hidden.length} change(s) not drawn by that card's layout: ${hidden.map((r) => r.key).join(', ')}` : ''}`;
     fs.mkdirSync(opts.report, { recursive: true });
-    fs.writeFileSync(path.join(opts.report, 'mutations.json'), JSON.stringify({ text, byKind, missed: missed.map((r) => ({ key: r.key, mutation: r.mutation, metrics: r.metrics && { mismatch: r.metrics.mismatch, largestBlob: r.metrics.largestBlob, largestCore: r.metrics.largestCore, ssim: r.metrics.ssim } })), broken: broken.map((r) => ({ key: r.key, reasons: r.reasons })) }, null, 1));
+    fs.writeFileSync(path.join(opts.report, 'mutations.json'), JSON.stringify({ text, byKind, missed: missed.map((r) => ({ key: r.key, mutation: r.mutation, metrics: r.metrics && { mismatch: r.metrics.mismatch, largestBlob: r.metrics.largestBlob, largestCore: r.metrics.largestCore, ssim: r.metrics.ssim } })), broken: broken.map((r) => ({ key: r.key, reasons: r.reasons })), notDrawn: hidden.map((r) => ({ key: r.key, mutation: r.mutation })) }, null, 1));
     fs.writeFileSync(path.join(opts.report, 'summary.md'), `### Mutation test\n\n${text}\n\n${missed.map((r) => `- missed **${r.key}**: ${JSON.stringify(r.mutation.from).slice(0, 80)} → ${JSON.stringify(r.mutation.to).slice(0, 80)} (largest patch ${r.metrics?.largestBlob} px, ${r.metrics?.largestCore} solid)`).join('\n')}\n`);
     log(text);
     for (const r of missed) log(`  missed ${r.key}: largest patch ${r.metrics?.largestBlob} px, ${r.metrics?.largestCore} solid, ${r.metrics?.mismatchPixels} pixels differ`);

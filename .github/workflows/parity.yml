@@ -118,16 +118,6 @@ jobs:
         if: inputs.selftest || github.event_name == 'push'
         run: node parity/parity.js selftest --jobs 4
 
-      # Other font hinting stands in for a different text rasterizer: shows how much harmless
-      # drawing noise the limits see. Informational, it doesn't fail the run.
-      - name: Noise test (today's app with other font hinting)
-        timeout-minutes: 40
-        continue-on-error: true
-        if: inputs.selftest || github.event_name == 'push'
-        env:
-          PARITY_CHROMIUM_ARGS: --font-render-hinting=none --disable-font-subpixel-positioning
-        run: node parity/parity.js selftest --jobs 4 --report parity/out/noise
-
       - name: Mutation test (one wrong letter, comma, number or name must fail)
         timeout-minutes: 40
         if: inputs.selftest || github.event_name == 'push'
