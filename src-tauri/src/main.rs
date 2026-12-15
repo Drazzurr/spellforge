@@ -148,7 +148,7 @@ pub fn go_to(app: &AppHandle, url: &str) {
 /// Shows a message; returns true when the first button was chosen.
 pub fn message(app: &AppHandle, kind: MessageDialogKind, msg: &str, detail: &str, buttons: Option<(&str, &str)>) -> bool {
     let text = if detail.is_empty() { msg.to_string() } else { format!("{msg}\n\n{detail}") };
-    let mut b = app.dialog().message(text).title("Spellforge").kind(kind);
+    let mut b = app.dialog().message(text).title("Spellforge Test").kind(kind);
     if let Some(w) = main_window(app) {
         b = b.parent(&w);
     }
