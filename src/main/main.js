@@ -96,7 +96,8 @@ function createMainWindow() {
   if (ccDir()) {
     mainWindow.loadURL(`${protocolMod.ORIGIN}/creator/`);
     // Once a day, copy the editor's own browser storage (frames, fonts, templates, decks,
-    // favorites, settings) to Documents\Spellforge\Backups for the new Spellforge. Read-only.
+    // favorites, settings) to Documents\Spellforge\Backups for the new Spellforge. Read-only;
+    // read in a hidden window on the same session, so the editor isn't held up.
     if (!args.screenshot)
       mainWindow.webContents.once('did-finish-load', () =>
         setTimeout(() => {
@@ -510,6 +511,8 @@ app.whenReady().then(async () => {
     startupRecovery = null;
   }
   writeConfig({ lastCleanExit: null });
+  // Where this app keeps things, for the new Spellforge's desktop backup command.
+  require('./browser-backup').writePaths(app, libraryDir(), log);
   buildMenu();
   createMainWindow();
   updater.init(() => mainWindow);
