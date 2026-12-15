@@ -208,6 +208,12 @@
   /** Puts the standard card layout (text boxes, art window) on the card, keeping its text. */
   async function ensureStandardLayout() {
     if (window.card.version === 'm15Regular') return;
+    // Spellforge's own editor applies the frame version straight from its frame catalog.
+    if (window.spellforgeEditor) {
+      await window.spellforgeEditor.loadFrameVersion('M15Regular-1');
+      await window.spellforge?.whenIdle?.();
+      return;
+    }
     const group = document.querySelector('#selectFrameGroup');
     group.value = 'Standard-3';
     window.loadScript('/js/frames/groupStandard-3.js');
@@ -307,6 +313,7 @@
       } catch {}
     }
     window.card.sfFrameStyle = { id: style.id, name: style.name, pt: style.pt, crown: style.crown };
+    if (window.spellforgeEditor) window.card.sfAutoFrame = 'false'; // its frame tab shows the card's own setting
     setLayers(window.card.sfFrameStyle, style.frame);
     // Fit the art to where this frame shows it (borderless and full-art frames show more).
     try {

@@ -1,0 +1,252 @@
+<!--
+  Spellforge editor page fragment (test build). The host wraps it in shell-head.html / shell-tail.html.
+  Text, Art and Import/Save sections: EDITOR-A (wired by tab-text.js, tab-art.js, tab-import.js).
+  Frame, Set Symbol, Watermark and Collector sections and the two popups: EDITOR-B's modules fill
+  the empty containers below when main.js mounts them.
+  Ids and the handler attributes (onclick="toggleTextTag('i')", oninput="uploadArt...") are the
+  ones Spellforge's modules and help tips look for; they call the globals editor/compat.js defines.
+-->
+<div class="main-content">
+	<!-- EDITOR-B: Frame Image Editor popup (popups.js) -->
+	<div id="frame-element-editor" class="frame-element-editor"></div>
+	<!-- EDITOR-B: Textbox Editor popup (popups.js) -->
+	<div id="textbox-editor" class="textbox-editor"></div>
+
+	<div class="creator-container">
+		<canvas class="creator-canvas box-shadow" id="previewCanvas" width="1005" height="1407" aria-label="Card preview"></canvas>
+		<div class="creator-menu box-shadow">
+			<!-- Without Spellforge's ui.js this strip switches sections; ui.js builds its own rail. -->
+			<div id="creator-menu-tabs" class="creator-menu-tabs">
+				<h3 class="selectable readable-background" onclick="toggleCreatorTabs(event, 'frame')">Frame</h3>
+				<h3 class="selectable readable-background" onclick="toggleCreatorTabs(event, 'text')">Text</h3>
+				<h3 class="selectable readable-background" onclick="toggleCreatorTabs(event, 'art')">Art</h3>
+				<h3 class="selectable readable-background" onclick="toggleCreatorTabs(event, 'setSymbol')">Set Symbol</h3>
+				<h3 class="selectable readable-background" onclick="toggleCreatorTabs(event, 'watermark')">Watermark</h3>
+				<h3 class="selectable readable-background" onclick="toggleCreatorTabs(event, 'bottomInfo')">Collector</h3>
+				<h3 class="selectable readable-background" onclick="toggleCreatorTabs(event, 'import')">Import/Save</h3>
+			</div>
+			<div id="creator-menu-sections" class="margin-bottom">
+				<!-- EDITOR-B: Frame tab (tab-frame.js), including the "Automatically update frame" block -->
+				<div id="creator-menu-frame"></div>
+
+				<!-- ============================================================ Text -->
+				<div id="creator-menu-text" class="hidden">
+					<div class="readable-background padding margin-bottom">
+						<h5 class="margin-bottom padding input-description">Choose the text box to edit</h5>
+						<div id="text-options" class="input-grid"></div>
+					</div>
+					<div class="readable-background padding margin-bottom">
+						<h5 class="margin-bottom padding input-description">Card text</h5>
+						<textarea id="text-editor" class="input margin-bottom" oninput="textEdited();" aria-label="Card text editor" spellcheck="true"></textarea>
+						<div class="padding input-grid">
+							<button type="button" class="input" onclick="toggleTextTag('i');">Italic</button>
+							<button type="button" class="input" onclick="toggleTextTag('bold');">Bold</button>
+						</div>
+						<h5 class="margin-bottom padding input-description">Move or resize the chosen text box</h5>
+						<button type="button" class="input" onclick="textboxEditor();">Edit Bounds</button>
+						<h5 class="margin-bottom padding input-description">Font size (pixels added to the box's normal size)</h5>
+						<input id="text-editor-font-size" class="input" type="number" placeholder="0" step="1" oninput="fontSizedEdited(event);" aria-label="Font size adjustment">
+					</div>
+					<div class="readable-background padding margin-bottom">
+						<h5 class="collapsible collapsed padding input-description" onclick="toggleCollapse(event);">Text codes and mana symbol codes</h5>
+						<div class="padding sf-code-reference">
+							<h5 class="margin-top">Text codes</h5>
+							<div class="text-codes margin-bottom padding">
+								<h5>Code</h5><h5>What it does</h5>
+								<h5>{cardname} or ~</h5><h5>The card's name</h5>
+								<h5>{-}</h5><h5>An em dash (—)</h5>
+								<h5>{i} {/i}</h5><h5>Italics on / off</h5>
+								<h5>{bold} {/bold}</h5><h5>Bold on / off</h5>
+								<h5>{lns}</h5><h5>New line with no paragraph gap</h5>
+								<h5>{divider}</h5><h5>New line with the flavor text bar</h5>
+								<h5>{flavor}</h5><h5>New line with the flavor bar, then italics</h5>
+								<h5>{oldflavor}</h5><h5>Italics with line breaks, no bar</h5>
+								<h5>{fontsize#pt}</h5><h5>Font size # points from here on</h5>
+								<h5>{fontsize#}</h5><h5>Font size # pixels bigger (negative: smaller), like {fontsize-12}</h5>
+								<h5>{fontcolor…}</h5><h5>Text colour, like {fontcolor#00FF00} or {fontcolorred}</h5>
+								<h5>{left} {center} {right}</h5><h5>Line alignment</h5>
+								<h5>{justify-left} {justify-center} {justify-right}</h5><h5>Justified, last line aligned that way</h5>
+								<h5>{permashift#,$}</h5><h5>Moves the rest # pixels right and $ down (for big moves)</h5>
+								<h5>{up#} {down#} {left#} {right#}</h5><h5>Moves the rest # pixels that way</h5>
+								<h5>{shadow#} {shadowcolor…}</h5><h5>Shadow distance (0 removes it) and colour</h5>
+								<h5>{outline#} {outlinecolor…}</h5><h5>Outline width (turns it on) and colour</h5>
+								<h5>{bullet}</h5><h5>A bullet point (•)</h5>
+								<h5>{indent} {/indent}</h5><h5>Indent the rest of the paragraph to here / stop</h5>
+								<h5>{kerning#}</h5><h5>Letter spacing</h5>
+								<h5>{roll…}</h5><h5>Dice-roll lines: the text after it is bold and every other paragraph is shaded</h5>
+								<h5>{ruby:base:annotation}</h5><h5>Small reading text above the base text (set the size by hand)</h5>
+							</div>
+							<h5>Colours can be names (green), hex (#00FF00) or rgb(0,255,0).</h5>
+							<h5 class="margin-top">Mana symbol codes</h5>
+							<div class="text-codes margin-bottom padding">
+								<h5>Code</h5><h5>Symbol</h5>
+								<h5>{1} … {20}</h5><h5>Generic mana</h5>
+								<h5>{w} {u} {b} {r} {g}</h5><h5>Coloured mana</h5>
+								<h5>{wu} {ub} … {2w} {2u} …</h5><h5>Hybrid mana</h5>
+								<h5>{pw} {pu} …</h5><h5>Phyrexian mana</h5>
+								<h5>{wup} {ubp} …</h5><h5>Hybrid Phyrexian mana</h5>
+								<h5>{t} {untap}</h5><h5>Tap and untap</h5>
+								<h5>{oldtap} {originaltap}</h5><h5>Older tap symbols</h5>
+								<h5>{x} {y} {z}</h5><h5>Variable mana</h5>
+								<h5>{c}</h5><h5>Colorless mana</h5>
+								<h5>{s}</h5><h5>Snow mana</h5>
+								<h5>{e}</h5><h5>Energy</h5>
+								<h5>{+1} {-2} …</h5><h5>Loyalty icons</h5>
+								<h5>{planeswalker}</h5><h5>Planeswalker icon</h5>
+								<h5>{chaos}</h5><h5>Chaos (Planechase)</h5>
+								<h5>{p}</h5><h5>Paw print</h5>
+							</div>
+							<h5>Hybrid and Phyrexian symbols are for W, U, B, R and G.</h5>
+						</div>
+					</div>
+					<div class="readable-background padding margin-bottom">
+						<label class="checkbox-container input">Hide reminder text
+							<input id="hide-reminder-text" type="checkbox">
+							<span class="checkmark"></span>
+						</label>
+					</div>
+					<div class="readable-background padding margin-bottom">
+						<label class="checkbox-container input">Auto-italicize reminder text
+							<input id="italicize-reminder-text" type="checkbox">
+							<span class="checkmark"></span>
+						</label>
+					</div>
+					<div class="readable-background padding">
+						<h5 class="padding input-description">Add a text box to the card</h5>
+						<div class="padding input-grid">
+							<button type="button" class="input" onclick="addTextbox('Nickname');">Nickname</button>
+							<button type="button" class="input" onclick="addTextbox('Power/Toughness');">Power/Toughness</button>
+							<button type="button" class="input" onclick="addTextbox('DateStamp');">Date Stamp</button>
+						</div>
+					</div>
+				</div>
+
+				<!-- ============================================================ Art -->
+				<div id="creator-menu-art" class="hidden">
+					<div class="readable-background padding margin-bottom">
+						<h5 class="margin-bottom padding input-description">Choose or upload your art</h5>
+						<div class="input-grid margin-bottom">
+							<div class="padding drop-area">
+								<h5 class="margin-bottom padding input-description">Drag and drop</h5>
+								<input type="file" multiple accept=".png, .svg, .jpg, .jpeg, .bmp, .webp" class="input" aria-label="Art file"
+									oninput="uploadFiles(event.target.files, uploadArt, document.querySelector('#art-update-autofit').checked ? 'autoFit' : ''); event.target.value = '';">
+							</div>
+							<div>
+								<input type="url" placeholder="Via URL" class="input" aria-label="Art web address"
+									onchange="imageURL(this.value, uploadArt, document.querySelector('#art-update-autofit').checked ? 'autoFit' : '');">
+								<h5 class="input-description margin-bottom"></h5>
+								<label class="checkbox-container input">Autofit when setting art
+									<input id="art-update-autofit" type="checkbox">
+									<span class="checkmark"></span>
+								</label>
+							</div>
+							<button type="button" class="input margin-bottom" onclick="pasteArt();">Paste from clipboard</button>
+						</div>
+						<h5 class="margin-bottom padding input-description">Or use a real card's art</h5>
+						<input id="art-name" type="text" placeholder="Enter Card Name" class="input margin-bottom" aria-label="Enter Card Name"
+							onchange="fetchScryfallData(this.value, artFromScryfall, 'art');">
+						<h5 class="padding margin-bottom input-description">Pick which art</h5>
+						<select class="input margin-bottom" id="art-index" onchange="changeArtIndex();" aria-label="Select specific card art"></select>
+						<h5 class="margin-bottom padding input-description">Credit the artist</h5>
+						<div class="input-grid">
+							<input id="art-artist" type="text" class="input" oninput="artistEdited(this.value);" placeholder="Artist" aria-label="Artist">
+						</div>
+					</div>
+					<div class="readable-background padding margin-bottom">
+						<h5 class="margin-bottom padding input-description">Position, scale and rotate your art (X, Y, Scale, Rotation). You can also drag the art on the card: hold Shift to scale or Ctrl to rotate.</h5>
+						<div class="input-grid margin-bottom">
+							<input id="art-x" type="number" class="input" oninput="artEdited();" value="0" aria-label="Art X Position">
+							<input id="art-y" type="number" class="input" oninput="artEdited();" value="0" aria-label="Art Y Position">
+							<input id="art-zoom" type="number" class="input" oninput="artEdited();" value="100" step="0.1" min="0" aria-label="Art Scale">
+							<input id="art-rotate" type="number" class="input" oninput="artEdited();" value="0" step="1" min="0" max="360" aria-label="Art Rotation">
+						</div>
+						<div class="input-grid">
+							<button type="button" class="input" onclick="autoFitArt(true);">Auto Fit Art</button>
+							<label class="checkbox-container input" title="Keep the art where it is when the frame changes">Preserve art position
+								<input id="art-preserve-position" type="checkbox">
+								<span class="checkmark"></span>
+							</label>
+						</div>
+					</div>
+					<div class="readable-background padding margin-bottom">
+						<h5 class="input-description margin-bottom">Show the art in black and white</h5>
+						<label class="checkbox-container input">Grayscale
+							<input id="grayscale-art" type="checkbox">
+							<span class="checkmark"></span>
+						</label>
+					</div>
+					<div class="readable-background padding margin-bottom">
+						<h5 class="padding margin-bottom input-description">Take the art off the card</h5>
+						<button type="button" class="input margin-bottom" onclick="uploadArt(blank.src);">Remove Art</button>
+					</div>
+					<div class="readable-background padding">
+						<h5 class="input-description margin-bottom">Show guidelines for text, art, watermark and set symbol</h5>
+						<label class="checkbox-container input">Guidelines
+							<input id="show-guidelines-2" type="checkbox">
+							<span class="checkmark"></span>
+						</label>
+					</div>
+				</div>
+
+				<!-- EDITOR-B: Set Symbol tab (tab-setsymbol.js) -->
+				<div id="creator-menu-setSymbol" class="hidden"></div>
+				<!-- EDITOR-B: Watermark tab (tab-watermark.js) -->
+				<div id="creator-menu-watermark" class="hidden"></div>
+				<!-- EDITOR-B: Collector tab (tab-collector.js) -->
+				<div id="creator-menu-bottomInfo" class="hidden"></div>
+
+				<!-- ============================================================ Import / Save -->
+				<div id="creator-menu-import" class="hidden">
+					<div class="readable-background margin-bottom padding">
+						<h5 class="padding margin-bottom input-description">Import a real card by name</h5>
+						<input id="import-name" class="input margin-bottom" type="text" onchange="importChanged();" placeholder="Enter Card Name" aria-label="Card name to import">
+						<label class="checkbox-container input margin-bottom">List every printing
+							<input id="importAllPrints" type="checkbox" onchange="importChanged();">
+							<span class="checkmark"></span>
+						</label>
+						<h5 class="padding margin-bottom input-description">Pick the card to import</h5>
+						<select class="input margin-bottom" id="import-index" onchange="changeCardIndex();" aria-label="Select specific card to import"></select>
+						<h5 class="padding input-description">Language (not every card has every language)</h5>
+						<select class="input" id="import-language" onchange="importChanged();" aria-label="Select language for card imports">
+							<option value="en">English</option>
+							<option value="es">Spanish</option>
+							<option value="fr">French</option>
+							<option value="de">German</option>
+							<option value="it">Italian</option>
+							<option value="pt">Portuguese</option>
+							<option value="ja">Japanese</option>
+							<option value="ko">Korean</option>
+							<option value="ru">Russian</option>
+							<option value="zhs">Simplified Chinese</option>
+							<option value="zht">Traditional Chinese</option>
+							<option value="ph">Phyrexian</option>
+						</select>
+					</div>
+					<div class="readable-background margin-bottom padding">
+						<h5 class="padding margin-bottom input-description">Paste a card's full text</h5>
+						<button type="button" class="input margin-bottom" onclick="pasteCardText();">Paste card</button>
+					</div>
+					<div class="readable-background margin-bottom padding">
+						<h5 class="padding margin-bottom input-description">Save this card</h5>
+						<button type="button" class="input margin-bottom" onclick="saveCard();">Save Card</button>
+						<h5 class="padding margin-bottom input-description">Open a saved card</h5>
+						<select id="load-card-options" class="input margin-bottom" onchange="loadCard(this.value);" aria-label="Load a saved card"></select>
+						<h5 class="padding margin-bottom input-description">Delete the card picked above</h5>
+						<button type="button" class="input" onclick="deleteCard();">Delete Card</button>
+					</div>
+					<div class="readable-background padding margin-bottom">
+						<h5 class="padding margin-bottom input-description">Download every saved card as one file</h5>
+						<button type="button" class="input margin-bottom" onclick="downloadSavedCards();">Download Cards File</button>
+						<h5 class="padding margin-bottom input-description">Download every saved card as a picture, in a zip (can take a while)</h5>
+						<button type="button" class="input margin-bottom" onclick="bulkDownloadZip();">Download All Images</button>
+						<h5 class="padding margin-bottom input-description">Add the cards from a downloaded cards file</h5>
+						<input type="file" accept=".cardconjurer,.txt,.json,.sfcard" class="input margin-bottom" oninput="uploadSavedCards(event);" aria-label="Upload saved cards file">
+						<h5 class="padding margin-bottom input-description">Delete ALL saved cards</h5>
+						<button type="button" class="input margin-bottom" onclick="deleteSavedCards();">Delete All</button>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+<script type="module" src="/__spellforge/editor/main.js"></script>

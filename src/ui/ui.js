@@ -510,7 +510,8 @@
       const k = scaleToCard();
       let dx = (cur.x - prev.x) * k;
       let dy = (cur.y - prev.y) * k;
-      if (window.card?.landscape) [dx, dy] = [-dy, dx];
+      // Card Conjurer shows a landscape card turned; Spellforge's own editor shows it upright.
+      if (window.card?.landscape && !window.spellforgeEditor) [dx, dy] = [-dy, dx];
       nudge(`#${target()}-x`, dx);
       nudge(`#${target()}-y`, dy);
       schedule();

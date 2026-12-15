@@ -263,6 +263,12 @@
     ['input[aria-label="Show help tips"]', 'Hints like this one, and the small i buttons beside headings.'],
     ['[aria-label$=" download"]', 'Download this pack now so its frames work without a connection. Packs overlap: Everything includes the other two.', 'offline'],
   ];
+  // Spellforge's own editor (test build) keeps the old handler words on controls that use real
+  // listeners as data-onclick / data-oninput / data-onchange; the same hints apply to those.
+  for (const r of RULES) {
+    const alt = r[0].replace(/\[on(click|input|change)\*=/g, '[data-on$1*=');
+    if (alt !== r[0]) r[0] = `${r[0]}, ${alt}`;
+  }
 
   // Captions that get a small "i" button. [selector, hint, topic, text test]
   const CAPTION_SEL = '.sf-app h5.input-description, .sf-faces-label, .sf-d-group-h, .sf-d-sechead h2, .sf-tts-opts h3';
