@@ -38,7 +38,7 @@ const card = (title = 'Bear', extra = {}) => ({ width: 2010, height: 2814, frame
 const mkStore = (o = {}) => {
   const timers = fakeTimers();
   const storage = o.storage || memoryStorage();
-  const store = createStore({ storage, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, document: null, card: o.card });
+  const store = createStore({ storage, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, document: null, card: o.card, settingsPrefix: o.settingsPrefix });
   return { store, timers, storage };
 };
 
@@ -79,7 +79,7 @@ test('settings: defaults, persistence under the editor prefix, never Card Conjur
   assert.equal(store.settings.autoFit, SETTING_DEFAULTS.autoFit);
   store.settings.hideReminderText = true;
   store.settings.lockSetSymbolCode = 'ABC';
-  const saved = JSON.parse(storage.getItem('sfn-settings'));
+  const saved = JSON.parse(storage.getItem('sfn:settings'));
   assert.equal(saved.hideReminderText, true);
   assert.equal(saved.lockSetSymbolCode, 'ABC');
   assert.equal(storage.getItem('hideReminderText'), null);
@@ -100,6 +100,35 @@ test('settings: Card Conjurer choices are read once on first start', () => {
   // later changes to Card Conjurer's names don't leak in
   storage.setItem('autoFit', 'true');
   assert.equal(mkStore({ storage }).store.settings.autoFit, false);
+});
+
+test('settings: only sfn: keys are ever written, never sfn:migrate-hold; old names stay untouched', () => {
+  const init = { autoFrame: 'M15Regular-1', autoFit: 'false', 'sfn:migrate-hold': 'x' };
+  const storage = memoryStorage(init);
+  const written = [];
+  const setItem = storage.setItem;
+  storage.setItem = (k, v) => (written.push(k), setItem(k, v));
+  for (const prefix of [undefined, 'sfn-', 'other', 'sfn:', 'sfn:t:']) {
+    const { store } = mkStore({ storage, settingsPrefix: prefix });
+    store.settings.hideReminderText = !store.settings.hideReminderText;
+  }
+  assert.ok(written.length > 0);
+  for (const k of written) assert.ok(k.startsWith('sfn:') && k !== 'sfn:migrate-hold', `wrote ${k}`);
+  assert.deepEqual(new Set(written), new Set(['sfn:settings', 'sfn:t:settings']));
+  assert.equal(storage.getItem('autoFrame'), 'M15Regular-1');
+  assert.equal(storage.getItem('autoFit'), 'false');
+  assert.equal(storage.getItem('sfn:migrate-hold'), 'x');
+});
+
+test('settings: the test build\'s old sfn-settings value is read once (never written)', () => {
+  const storage = memoryStorage({ 'sfn-settings': JSON.stringify({ hideReminderText: true, autoFit: 'nope', bogus: 1 }), autoFrame: 'M15Regular-1' });
+  const { store } = mkStore({ storage });
+  assert.equal(store.settings.hideReminderText, true);
+  assert.equal(store.settings.autoFit, SETTING_DEFAULTS.autoFit, 'a value of the wrong type is ignored');
+  assert.equal(store.settings.autoFrame, SETTING_DEFAULTS.autoFrame, 'the newer value wins over Card Conjurer names');
+  assert.equal('bogus' in JSON.parse(storage.getItem('sfn:settings')), false);
+  store.settings.hideReminderText = false;
+  assert.equal(JSON.parse(storage.getItem('sfn-settings')).hideReminderText, true, 'old key untouched');
 });
 
 // ------------------------------------------------------------------------------- changes, parts, redraws

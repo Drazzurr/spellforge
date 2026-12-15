@@ -131,11 +131,12 @@ export function makeCanvas(env, w, h) {
   return c;
 }
 
-/** Loads several images at once; missing ones come back as null (assets.image already warns). */
+/** Loads several images at once; missing ones come back as null (and are reported through env.warn). */
 export async function loadImages(env, paths) {
   const out = {};
   const keys = Object.keys(paths);
-  const imgs = await Promise.all(keys.map((k) => (paths[k] ? env.assets.image(paths[k]) : null)));
+  // env.warn: a missing picture is reported with the render that needed it
+  const imgs = await Promise.all(keys.map((k) => (paths[k] ? env.assets.image(paths[k], env.warn) : null)));
   keys.forEach((k, i) => { out[k] = imgs[i] || null; });
   return out;
 }

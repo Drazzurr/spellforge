@@ -6,6 +6,27 @@
   Ids and the handler attributes (onclick="toggleTextTag('i')", oninput="uploadArt...") are the
   ones Spellforge's modules and help tips look for; they call the globals editor/compat.js defines.
 -->
+<!--
+  The editor's own styles. They must come before Spellforge's ui.css so the theme wins: the
+  script moves this link into <head> just before ui.css (and drops a copy a host may have put
+  after it). Without ui.css (the editor on its own) the link stays where it is.
+-->
+<link rel="stylesheet" id="sf-editor-css" href="/__spellforge/editor/editor.css">
+<script>
+(function () {
+	var mine = document.getElementById('sf-editor-css');
+	var head = document.head;
+	if (!mine || !head) return;
+	var ui = null;
+	var links = head.querySelectorAll('link[rel~="stylesheet"]');
+	for (var i = 0; i < links.length; i++) {
+		var href = links[i].getAttribute('href') || '';
+		if (!ui && /(^|\/)ui\.css([?#]|$)/.test(href)) ui = links[i];
+		else if (links[i] !== mine && /(^|\/)editor\/editor\.css([?#]|$)/.test(href) && ui) links[i].parentNode.removeChild(links[i]);
+	}
+	if (ui) head.insertBefore(mine, ui);
+})();
+</script>
 <div class="main-content">
 	<!-- EDITOR-B: Frame Image Editor popup (popups.js) -->
 	<div id="frame-element-editor" class="frame-element-editor"></div>

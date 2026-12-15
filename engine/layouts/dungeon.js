@@ -7,12 +7,18 @@
  * text boxes with the title plus one box per room (keeping the saved words of boxes with the same key).
  * `mode: 'load'` does exactly that. `mode: 'saved'` rebuilds the rooms from the saved room boxes
  * (doorways only when the plan is the built-in one) and keeps the saved text boxes.
+ *
+ * Spellforge's editor also saves the plan and wall colour it was given, as card.dungeon.sfPlan
+ * (the plan text) and card.dungeon.sfColor (W, U, B, R, G or C). When present (in either mode) the
+ * walls and doorways are built from that plan and textured in that colour; otherwise the built-in
+ * plan (or, in 'saved' mode, the saved room boxes) and black walls are used, as above. Card
+ * Conjurer never writes these fields, so its cards draw exactly as before.
  */
 import { geometry, makeLayer, loadImages, usable, allUsable, layerCache } from './common.js';
 
 const cache = layerCache(1);
 const DIR = '/img/frames/dungeon/walls';
-const DEFAULT_PLAN = '0,0,16,2,3,11\n0,2,8,4,1.5,5.5\n8,2,8,4,0.5,4.5\n0,6,5,5,1.5\n5,6,6,5,0.5,3.5\n11,6,5,5,1.5\n0,11,8,4,3\n8,11,8,4,3\n0,15,16,4,7';
+export const DEFAULT_PLAN = '0,0,16,2,3,11\n0,2,8,4,1.5,5.5\n8,2,8,4,0.5,4.5\n0,6,5,5,1.5\n5,6,6,5,0.5,3.5\n11,6,5,5,1.5\n0,11,8,4,3\n8,11,8,4,3\n0,15,16,4,7';
 const TITLE_BOX = { name: 'Title', text: '', x: 0.0854, y: 0.0522, width: 0.8292, height: 0.0543, oneLine: true, font: 'belerenbsc', size: 0.0381, color: 'white', align: 'center' };
 
 /** Parses the room plan text the way the old engine does: x,y,width,height,door... (sizes minus one). */
@@ -24,7 +30,8 @@ export function parsePlan(plan) {
   }));
 }
 
-function roomBoxes(rooms, g) {
+/** One centred text box per room (keys dungeonRoom1..n), as the old engine makes them. */
+export function roomBoxes(rooms, g) {
   const cell = g.h(0.0381);
   const ox = g.x(0.0734);
   const oy = g.y(0.1377);
@@ -59,16 +66,37 @@ function roomsFromBoxes(text, g) {
   return rooms;
 }
 
+export const DUNGEON_COLORS = Object.freeze(['W', 'U', 'B', 'R', 'G', 'C']);
+
+/** Rooms of a plan text, or null when it isn't a usable plan (empty, half-typed lines). */
+export function planRooms(plan) {
+  if (typeof plan !== 'string' || !plan.trim()) return null;
+  const rooms = parsePlan(plan.trim());
+  for (const r of rooms) {
+    if (r.length < 4 || r.some((v) => !Number.isFinite(v)) || r[2] < 0 || r[3] < 0) return null;
+  }
+  return rooms.length ? rooms : null;
+}
+
+/** The wall colour letter card.dungeon.sfColor names, or 'B' (the old engine's black walls). */
+export function wallColor(card) {
+  const c = card && card.dungeon && typeof card.dungeon.sfColor === 'string' ? card.dungeon.sfColor.trim().toUpperCase() : '';
+  return DUNGEON_COLORS.includes(c) ? c : 'B';
+}
+
 export function dungeonState(card, mode = 'load') {
   const g = geometry(card);
   const saved = card.text || {};
   const defaults = parsePlan(DEFAULT_PLAN);
-  let rooms = defaults;
+  const savedPlan = planRooms(card.dungeon && typeof card.dungeon === 'object' ? card.dungeon.sfPlan : null);
+  let rooms = savedPlan || defaults;
   let text;
   if (mode === 'saved' && saved.dungeonRoom1) {
-    const rebuilt = roomsFromBoxes(saved, g);
-    const same = rebuilt.length === defaults.length && rebuilt.every((r, i) => r.every((v, k) => v === defaults[i][k]));
-    rooms = same ? defaults : rebuilt;
+    if (!savedPlan) {
+      const rebuilt = roomsFromBoxes(saved, g);
+      const same = rebuilt.length === defaults.length && rebuilt.every((r, i) => r.every((v, k) => v === defaults[i][k]));
+      rooms = same ? defaults : rebuilt;
+    }
     text = null; // keep the saved boxes
   } else {
     // The old engine's text-box replacement: title + one box per room, saved words kept by key.
@@ -108,7 +136,7 @@ export function dungeonState(card, mode = 'load') {
     }
   }
   return {
-    rooms, tiles, cell, doors, text, texture: 'B',
+    rooms, tiles, cell, doors, text, texture: wallColor(card),
     draw: String(card.version == null ? '' : card.version).toLowerCase().includes('dungeon'),
   };
 }
@@ -169,4 +197,5 @@ export function dungeonLayout(card, mode) {
   };
 }
 
+/** @deprecated tests only; use the named exports. */
 export const _test = { DEFAULT_PLAN, roomBoxes, roomsFromBoxes };

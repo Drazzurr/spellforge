@@ -57,6 +57,21 @@ export function fieldZoom(z) {
 }
 
 /**
+ * The editor's draw-time switches, always all four: { hideReminderText, italicizeReminderText,
+ * copyright (string|null), collectorInfo }. Missing ones get Card Conjurer's defaults (reminder text
+ * shown as written, no copyright override, collector line drawn).
+ */
+export function renderSwitches(o) {
+  const src = o && typeof o === 'object' ? o : {};
+  return {
+    hideReminderText: !!src.hideReminderText,
+    italicizeReminderText: !!src.italicizeReminderText,
+    copyright: src.copyright == null ? null : String(src.copyright),
+    collectorInfo: src.collectorInfo !== false,
+  };
+}
+
+/**
  * The env object handed to text, bottom-info and layout code (see engine/CONTRACTS.md).
  * @param {object} card  normalized card
  * @param {object} assets
@@ -80,8 +95,8 @@ export function makeEnv(card, assets, opts = {}) {
     h: (f) => Math.round((Number(f) || 0) * g.height),
     fieldValues: {},
     editor: { guidelines: !!opts.guidelines },
-    // editor switches the text module applies at draw time (hideReminderText, italicizeReminderText, ...)
-    options: opts.options && typeof opts.options === 'object' ? opts.options : {},
+    // editor switches the text module and bottom-info apply at draw time
+    options: renderSwitches(opts.options),
     signal: opts.signal,
     makeCanvas: (w, h) => (assets && assets.makeCanvas ? assets.makeCanvas(w, h) : makeCanvas(w, h)),
     prePTCtx: null,
@@ -96,11 +111,11 @@ export function makeEnv(card, assets, opts = {}) {
   return env;
 }
 
-async function resolveLayout(card, env) {
+async function resolveLayout(card, env, mode) {
   try {
     const get = layoutsModule.getLayout;
     if (typeof get !== 'function') return {};
-    const l = await get(card, { drawTextBox: textModule.drawTextBox });
+    const l = await get(card, mode ? { drawTextBox: textModule.drawTextBox, mode } : { drawTextBox: textModule.drawTextBox });
     return l && typeof l === 'object' ? l : {};
   } catch (e) {
     env.warn('layout: ' + errText(e));
@@ -333,7 +348,9 @@ function drawGuidelines(gctx, card, env) {
  * @param {HTMLCanvasElement|OffscreenCanvas} [opts.canvas]  drawn into (resized to fit) at the end
  * @param {AbortSignal} [opts.signal]
  * @param {boolean} [opts.guidelines=false]
- * @param {object} [opts.options]  editor text switches passed to the text module as env.options
+ * @param {object} [opts.options]  editor switches passed to text and bottom-info as env.options:
+ *        { hideReminderText, italicizeReminderText, copyright, collectorInfo }
+ * @param {'load'|'saved'} [opts.layoutMode]  layout extras mode (engine/layouts/index.js); default: its own default
  * @param {boolean} [opts.roundedCorners=true]  corner cut unless card.noCorners or margins
  * @param {boolean} [opts.grayscaleArt]  draw the art in grey (also card.artGrayscale)
  * @param {boolean} [opts.legacyWatermarkLeft=false]  reproduce the old editor's reopening quirk:
@@ -402,7 +419,7 @@ export async function renderCard(input, opts = {}) {
     let framesP = between ? null : composeFrames(card, env);
     if (framesP) track(framesP);
 
-    const layout = await resolveLayout(card, env);
+    const layout = await resolveLayout(card, env, opts.layoutMode);
     abortIfNeeded(signal);
 
     // ---- text layer (and the {roll} text that sits under the P/T box)

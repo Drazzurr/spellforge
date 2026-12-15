@@ -17,8 +17,8 @@
  */
 import { applyPlaneswalkerInputs, planeswalkerInputs, applySagaInputs, classInputs, applyClassInputs, hPx } from '../engine/catalog/layout-data.js';
 import { onloadName, geometry } from '../engine/layouts/common.js';
-import { parsePlan, dungeonState, _test as dungeonInternals } from '../engine/layouts/dungeon.js';
-import { stationDefaults, manaColors, _test as stationInternals } from '../engine/layouts/station.js';
+import { dungeonState, planRooms, roomBoxes, DEFAULT_PLAN } from '../engine/layouts/dungeon.js';
+import { stationDefaults, manaColors, fillStationDefaults } from '../engine/layouts/station.js';
 import { PLACEHOLDER_URL } from '../engine/layouts/qrcode.js';
 import { edit, el, checkbox, select, syncValue, syncChecked, liveInput, num } from './popups.js';
 
@@ -163,7 +163,7 @@ const PRESET_KEY = { white: 'w', blue: 'u', black: 'b', red: 'r', green: 'g', mu
 /** card.station, created with the engine's defaults when missing, every missing part filled in. */
 export function ensureStation(card) {
   if (!card.station || typeof card.station !== 'object') card.station = stationDefaults();
-  stationInternals.fillDefaults(card.station);
+  fillStationDefaults(card.station);
   const st = card.station;
   if (!st.colorModes[1]) st.colorModes[1] = 'auto';
   if (!st.colorModes[2]) st.colorModes[2] = 'auto';
@@ -325,7 +325,7 @@ export function resetStation(card) {
 
 // ------------------------------------------------------------------------------------ dungeon
 
-export const DUNGEON_PLAN = dungeonInternals.DEFAULT_PLAN;
+export const DUNGEON_PLAN = DEFAULT_PLAN;
 export const DUNGEON_COLORS = Object.freeze([
   ['W', 'White'],
   ['U', 'Blue'],
@@ -337,11 +337,7 @@ export const DUNGEON_COLORS = Object.freeze([
 
 /** Rooms of a plan, or null while the text isn't a usable plan (half-typed lines). */
 export function dungeonRooms(plan) {
-  const text = String(plan || '').trim();
-  if (!text) return null;
-  const rooms = parsePlan(text);
-  for (const r of rooms) if (r.length < 4 || r.some((v) => !Number.isFinite(v)) || r[2] < 0 || r[3] < 0) return null;
-  return rooms;
+  return planRooms(String(plan || ''));
 }
 
 /**
@@ -354,7 +350,7 @@ export function applyDungeonPlan(card, plan, color) {
   if (!rooms) return false;
   const saved = card.text || {};
   const base = dungeonState(Object.assign({}, card, { text: {} }), 'load').text || {};
-  const text = Object.assign({ title: base.title }, dungeonInternals.roomBoxes(rooms, geometry(card)));
+  const text = Object.assign({ title: base.title }, roomBoxes(rooms, geometry(card)));
   for (const k of Object.keys(text)) if (saved[k] && typeof saved[k] === 'object' && saved[k].text !== undefined) text[k].text = saved[k].text;
   card.text = text;
   card.dungeon = Object.assign({ abilities: [1, 1, 1, 0], count: 3, x: 0.1, width: 0.3947 }, card.dungeon || {}, { sfPlan: String(plan), sfColor: String(color || 'B') });

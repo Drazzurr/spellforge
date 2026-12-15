@@ -298,7 +298,8 @@ test('saveCard / loadCard / deleteCard work on the library outside Spellforge', 
   delete win.spellforge;
   store.replace(card({ futureField: 7 }));
   assert.equal(win.saveCard(), 'My Bear');
-  assert.deepEqual(JSON.parse(m.get('cardKeys')), ['My Bear']);
+  assert.deepEqual(JSON.parse(m.get('sfn:cardKeys')), ['My Bear']);
+  assert.ok([...m.keys()].every((k) => k.startsWith('sfn:')), 'only sfn: keys are written');
   assert.equal(win.saveCard(), 'My Bear (1)', 'taken name, not overwritten: numbered');
   store.replace(card({ text: { title: { text: 'Other' } } }));
   win.loadCard('My Bear');
@@ -306,8 +307,34 @@ test('saveCard / loadCard / deleteCard work on the library outside Spellforge', 
   assert.equal(store.card.text.title.text, 'Grizzly {i}Bears{/i}');
   els.get('#load-card-options').value = 'My Bear';
   win.deleteCard();
-  assert.deepEqual(JSON.parse(m.get('cardKeys')), ['My Bear (1)']);
-  assert.equal(m.has('My Bear'), false);
+  assert.deepEqual(JSON.parse(m.get('sfn:cardKeys')), ['My Bear (1)']);
+  assert.equal(m.has('sfn:card:My Bear'), false);
+  assert.ok([...m.keys()].every((k) => k.startsWith('sfn:')), 'only sfn: keys are written');
+});
+
+test('inside Spellforge the library is the host\'s: through its storage shim, or its own calls', () => {
+  // with the shim (window.localStorage is not a real Storage): card keys go through it, as before
+  const a = installStub({ prompt: 'Shim Bear', confirm: false });
+  delete a.win.spellforge;
+  a.win.spellforgeHost = { libraryKeys: () => [], libraryGet: () => null, librarySet() {}, libraryRemove() {} };
+  a.store.replace(card());
+  assert.equal(a.win.saveCard(), 'Shim Bear');
+  assert.ok(a.m.has('Shim Bear'), 'the shim receives the card');
+  // without the shim (real Storage): the host's library calls, nothing in localStorage
+  const b = installStub({ prompt: 'Host Bear', confirm: false });
+  delete b.win.spellforge;
+  const lib = new Map();
+  b.win.spellforgeHost = { libraryKeys: () => [...lib.keys()], libraryGet: (k) => lib.get(k) ?? null, librarySet: (k, v) => lib.set(k, v), libraryRemove: (k) => lib.delete(k) };
+  class FakeStorage {}
+  b.win.Storage = FakeStorage;
+  Object.setPrototypeOf(b.win.localStorage, FakeStorage.prototype);
+  b.store.replace(card({ futureField: 3 }));
+  assert.equal(b.win.saveCard(), 'Host Bear');
+  assert.equal(b.m.size, 0, 'nothing written to localStorage');
+  assert.equal(JSON.parse(lib.get('Host Bear')).futureField, 3);
+  b.store.replace(card());
+  b.win.loadCard('Host Bear');
+  assert.equal(b.store.card.futureField, 3);
 });
 
 test('saveCard hands the open card to Spellforge\'s own Save when it is there', () => {
@@ -323,8 +350,8 @@ test('uploadSavedCards imports every entry of a file', async () => {
   delete win.spellforge;
   const file = JSON.stringify([{ key: 'One', data: card() }, { key: 'Two', data: JSON.stringify(card({ x: 1 })) }]);
   assert.equal(await win.uploadSavedCards(file), 2);
-  assert.deepEqual(JSON.parse(m.get('cardKeys')), ['One', 'Two']);
-  assert.equal(JSON.parse(m.get('Two')).x, 1);
+  assert.deepEqual(JSON.parse(m.get('sfn:cardKeys')), ['One', 'Two']);
+  assert.equal(JSON.parse(m.get('sfn:card:Two')).x, 1);
   assert.ok(events.includes('spellforge:library-changed'));
 });
 
