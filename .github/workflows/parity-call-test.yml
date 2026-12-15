@@ -1,0 +1,13 @@
+# Throwaway: proves another branch can call the parity check. Delete with this branch.
+name: Parity call test
+on:
+  push:
+    branches: [qa/parity-call-test]
+permissions:
+  contents: read
+jobs:
+  parity:
+    uses: Drazzurr/spellforge/.github/workflows/parity.yml@parity/cards-on-speed
+    with:
+      # Stand-in engine: hands back the reference pictures, so every card should pass.
+      engine-command: "cp parity/.golden/*.png {out}/ # {jobs}"
