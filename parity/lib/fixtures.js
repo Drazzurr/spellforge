@@ -15,6 +15,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const PARITY = path.join(__dirname, '..');
 const PRESETS_FILE = path.join(ROOT, 'src', 'presets', 'presets.json');
 const CARDS_DIR = path.join(PARITY, 'fixtures', 'cards');
+const GOLDEN_CARDS_DIR = path.join(process.env.PARITY_GOLDEN ? path.resolve(process.env.PARITY_GOLDEN) : path.join(PARITY, '.golden'), 'cards');
 const ART_DIR = path.join(PARITY, 'fixtures', 'assets', 'art');
 
 function presetFixtures() {
@@ -39,8 +40,9 @@ function presetCovers(p) {
 function sampleFixtures() {
   const defs = require('../fixtures/samples');
   return defs.map((s) => {
-    const file = path.join(CARDS_DIR, `${s.id}.json`);
-    const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+    // Committed cards first; otherwise the copy kept with the reference images (CI cache).
+    const file = [CARDS_DIR, GOLDEN_CARDS_DIR].map((d) => path.join(d, `${s.id}.json`)).find((f) => fs.existsSync(f));
+    const saved = file ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
     return {
       key: s.id,
       id: s.id,
@@ -73,11 +75,13 @@ function load({ only, kind } = {}) {
   return { ccRef, fixtures: all };
 }
 
-/** Writes a resolved sample's card object. */
-function saveResolved(id, autoFrame, card) {
-  fs.mkdirSync(CARDS_DIR, { recursive: true });
-  const body = { format: 'spellforge-parity-card', version: 1, id, autoFrame, card };
-  fs.writeFileSync(path.join(CARDS_DIR, `${id}.json`), JSON.stringify(body, null, 1) + '\n');
+/** Writes a resolved sample's card object, and a copy beside the pictures drawn from it. */
+function saveResolved(id, autoFrame, card, alsoIn) {
+  const body = JSON.stringify({ format: 'spellforge-parity-card', version: 1, id, autoFrame, card }, null, 1) + '\n';
+  for (const dir of [CARDS_DIR, alsoIn && path.join(alsoIn, 'cards')].filter(Boolean)) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${id}.json`), body);
+  }
 }
 
 function artDataUrl(file) {
@@ -140,4 +144,4 @@ function regionsFor(card) {
   return out;
 }
 
-module.exports = { load, saveResolved, artDataUrl, faceCard, regionsFor, ROOT, PARITY, CARDS_DIR, PRESETS_FILE };
+module.exports = { load, saveResolved, artDataUrl, faceCard, regionsFor, ROOT, PARITY, CARDS_DIR, GOLDEN_CARDS_DIR, PRESETS_FILE };

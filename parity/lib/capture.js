@@ -243,7 +243,7 @@ async function capture(opts) {
         const r = await build(page, f, presetCards);
         f.card = r.card;
         f.autoFrame = r.autoFrame;
-        fixtures.saveResolved(f.id, r.autoFrame, r.card);
+        fixtures.saveResolved(f.id, r.autoFrame, r.card, out);
         log(`built ${f.id}${r.warnings.length ? ' (warnings: ' + r.warnings.join('; ') + ')' : ''}${errors.length ? ' (page errors: ' + errors.join(' / ') + ')' : ''}`);
       } catch (e) {
         log(`FAIL build ${f.id}: ${e.message.split('\n')[0]}`);
@@ -292,6 +292,15 @@ async function capture(opts) {
     seconds: Math.round((Date.now() - t0) / 1000),
     cards: list.map((f) => results[f.key] || { key: f.key, error: 'not drawn' }),
   };
+  // Every sample card drawn here goes beside its picture, so later comparisons give the
+  // new engine exactly the card this picture was drawn from.
+  for (const f of list) if (f.kind === 'sample' && f.card) {
+    const file = path.join(out, 'cards', `${f.id}.json`);
+    if (!fs.existsSync(file)) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ format: 'spellforge-parity-card', version: 1, id: f.id, autoFrame: f.autoFrame, card: f.card }, null, 1) + '\n');
+    }
+  }
   fs.writeFileSync(path.join(out, 'capture.json'), JSON.stringify(manifest, null, 1));
   return manifest;
 }

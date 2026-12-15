@@ -35,6 +35,15 @@ const opt = (name, def = null) => {
 const flag = (name) => args.includes(name);
 const PARITY = __dirname;
 const golden = path.resolve(opt('--golden', path.join(PARITY, '.golden')));
+// Sample cards kept beside the reference images are read from the same place.
+process.env.PARITY_GOLDEN = golden;
+
+/** In GitHub Actions, results also go on the run's page as annotations (readable through the API). */
+function annotate(level, title, message) {
+  if (!process.env.GITHUB_ACTIONS) return;
+  const esc = (v) => String(v).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  console.log(`::${level} title=${esc(title).replace(/,/g, '%2C').replace(/:/g, '%3A')}::${esc(message)}`);
+}
 
 async function main() {
   switch (cmd) {
@@ -46,6 +55,8 @@ async function main() {
       const unstable = m.cards.filter((c) => !c.error && c.stable === false);
       console.log(`captured ${m.cards.length - failed.length}/${m.cards.length} cards in ${m.seconds}s -> ${out}${unstable.length ? `; ${unstable.length} unstable: ${unstable.map((c) => c.key).join(', ')}` : ''}`);
       if (failed.length) console.log(`failed: ${failed.map((c) => `${c.key} (${c.error})`).join(', ')}`);
+      annotate(failed.length ? 'warning' : 'notice', 'Reference images', `${m.cards.length - failed.length} of ${m.cards.length} cards drawn in ${m.seconds}s; ${unstable.length} not identical on a second drawing${unstable.length ? ': ' + unstable.map((c) => c.key).join(', ') : ''}`);
+      for (const c of failed.slice(0, 20)) annotate('error', `Not drawn: ${c.key}`, c.error);
       if (!flag('--no-manifest') && !opt('--only') && out === golden) writeGoldenManifest(m);
       return failed.length ? 1 : 0;
     }
@@ -59,15 +70,24 @@ async function main() {
     case 'compare':
     case 'selftest': {
       const { runCompare } = require('./lib/run');
-      return runCompare({
+      const report = path.resolve(opt('--report', path.join(PARITY, 'out', cmd === 'selftest' ? 'selftest' : 'report')));
+      const code = await runCompare({
         engine: cmd === 'selftest' ? 'cardconjurer' : opt('--engine'),
         golden,
-        report: path.resolve(opt('--report', path.join(PARITY, 'out', cmd === 'selftest' ? 'selftest' : 'report'))),
+        report,
         only: opt('--only'),
         thresholds: opt('--thresholds'),
         jobs: Number(opt('--jobs', 3)),
         keepRenders: flag('--keep-renders'),
       });
+      try {
+        const r = JSON.parse(fs.readFileSync(path.join(report, 'report.json'), 'utf8'));
+        const c = r.counts || {};
+        annotate(code === 0 ? 'notice' : 'warning', cmd === 'selftest' ? 'Self-test' : 'Comparison', Object.entries(c).map(([k, v]) => `${k} ${v}`).join(', '));
+        const bad = (r.cards || []).filter((x) => x.status !== 'pass');
+        for (const x of bad.slice(0, 30)) annotate('error', `${x.status}: ${x.key}`, (x.reasons || []).join('; ').slice(0, 900));
+      } catch {}
+      return code;
     }
     case 'list': {
       const { fixtures: list } = require('./lib/fixtures').load({ only: opt('--only') });
