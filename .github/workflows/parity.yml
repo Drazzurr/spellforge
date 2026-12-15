@@ -3,12 +3,14 @@ name: Card parity check
 # Draws every preset and sample card with today's Spellforge (the reference images), then,
 # when a new engine is given, draws the same cards with it and compares them image by image.
 #
-# The reference images contain Card Conjurer frame art, so they are never committed: they live
-# in this private repository's Actions cache, keyed by everything that affects how they look,
-# and are only redrawn when one of those changes. Reports are uploaded as short-lived artifacts.
+# The reference images show Wizards of the Coast card frames and this repository is public, so
+# they are never committed or uploaded: they live in the Actions cache, keyed by everything that
+# affects how they look, and are only redrawn when one of those changes. Reports are text only.
 #
 # The new engine's branch can call this workflow (workflow_call) with engine-command set to the
 # command that renders a jobs file, e.g. "cargo run --release -p spellforge-render -- {jobs} {out}".
+# It works from a branch that doesn't have parity/ yet: the check is fetched from parity-ref.
+#   uses: Drazzurr/spellforge/.github/workflows/parity.yml@parity/cards-on-speed
 
 on:
   workflow_dispatch:
@@ -31,6 +33,11 @@ on:
         type: string
         required: false
         default: ''
+      parity-ref:
+        description: 'Branch or commit to take the parity check from when the calling branch has no parity/ folder'
+        type: string
+        required: false
+        default: parity/cards-on-speed
       engine-setup:
         description: 'Shell commands that build or install the engine before it runs'
         type: string
@@ -64,6 +71,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # A calling branch without parity/ (the engine's, before this is merged) gets the check
+      # from parity-ref; the app it draws references from is still the calling branch's own.
+      - name: Get the parity check
+        if: hashFiles('parity/parity.js') == ''
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.parity-ref || 'parity/cards-on-speed' }}
+          path: .parity-src
+          sparse-checkout: parity
+      - name: Put the parity check in place
+        if: hashFiles('parity/parity.js') == ''
+        run: cp -r .parity-src/parity ./parity && rm -rf .parity-src
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -95,7 +115,7 @@ jobs:
           key: ${{ steps.key.outputs.key }}
 
       - name: Install Playwright and Chromium
-        if: steps.cache.outputs.cache-hit != 'true' || inputs.selftest || github.event_name == 'push'
+        if: steps.cache.outputs.cache-hit != 'true' || inputs.selftest || (github.event_name == 'push' && inputs.engine-command == '')
         run: |
           npm install --no-save --ignore-scripts "playwright@${PLAYWRIGHT_VERSION}"
           npx playwright install --with-deps chromium
@@ -115,12 +135,12 @@ jobs:
 
       - name: Self-test (today's app against itself)
         timeout-minutes: 40
-        if: inputs.selftest || github.event_name == 'push'
+        if: inputs.selftest || (github.event_name == 'push' && inputs.engine-command == '')
         run: node parity/parity.js selftest --jobs 4
 
       - name: Mutation test (one wrong letter, comma, number or name must fail)
         timeout-minutes: 40
-        if: inputs.selftest || github.event_name == 'push'
+        if: inputs.selftest || (github.event_name == 'push' && inputs.engine-command == '')
         run: node parity/parity.js mutationtest --jobs 4
 
       - name: Set up the new engine
