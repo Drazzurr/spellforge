@@ -205,13 +205,18 @@ async function desktopFileNames(page) {
       if (!m) return out;
       let rel = m[2];
       try { rel = decodeURIComponent(rel); } catch {}
+      // a/b/../c is c, as the browser asks for it
+      const parts = [];
+      for (const seg of rel.split('/')) seg === '..' ? parts.pop() : seg !== '.' && parts.push(seg);
+      rel = parts.join('/');
       if (exact.has(rel)) return out;
       const real = ci && lower.get(rel.toLowerCase());
       if (real) {
         if (!window.__parityCaseFixed.includes(rel)) window.__parityCaseFixed.push(rel);
         return m[1] + real + m[3];
       }
-      if (!window.__parityMissing.includes(rel)) window.__parityMissing.push(rel);
+      // thumbnails only show in the editor's pickers, never on the card
+      if (!/Thumb\.png$/.test(rel) && !window.__parityMissing.includes(rel)) window.__parityMissing.push(rel);
       return out;
     };
   }, { files: ccImageList(), ci: process.env.PARITY_CASE_SENSITIVE !== '1' });
