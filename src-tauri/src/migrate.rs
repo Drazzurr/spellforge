@@ -198,6 +198,8 @@ fn copy_missing(from: &Path, to: &Path, count: &mut u64) -> std::io::Result<()> 
             continue;
         }
         let dst = to.join(&name);
+        // A copy that stopped part way on an earlier start left this temp file here (our folder only).
+        let _ = fs::remove_file(to.join(format!(".{n}.copying")));
         if e.file_type()?.is_dir() {
             copy_missing(&e.path(), &dst, count)?;
         } else if !dst.exists() {

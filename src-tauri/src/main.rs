@@ -584,7 +584,8 @@ fn main() {
             let old_library_dir = old_cfg
                 .get("libraryDir")
                 .and_then(|v| v.as_str())
-                .or_else(|| old_paths_json.get("library").and_then(|v| v.as_str()))
+                // paths.json can come from a run with --library-dir, so trust it only if that folder holds a library.
+                .or_else(|| old_paths_json.get("library").and_then(|v| v.as_str()).filter(|d| std::path::Path::new(d).join("library.json").is_file()))
                 .filter(|d| !d.is_empty())
                 .map(PathBuf::from)
                 .unwrap_or_else(|| paths.documents.join("Spellforge").join("Library"));
