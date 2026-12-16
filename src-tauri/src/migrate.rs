@@ -352,12 +352,23 @@ pub fn check_existing_library_once(lib_dir: &Path) -> Option<usize> {
     }
     let _ = fs::create_dir_all(quarantine_dir(lib_dir));
     // What was moved out of the library is told once, at the next chance (see take_to_tell).
-    let moved: Vec<Value> = held_lines(lib_dir).into_iter().skip(before).map(|v| json!({ "kind": v["kind"], "key": v["key"], "why": v["why"] })).collect();
-    if !moved.is_empty() {
-        let _ = write_atomic(&quarantine_dir(lib_dir).join("to-tell.json"), json!({ "items": moved }).to_string().as_bytes());
-    }
+    remember_to_tell(lib_dir, before);
     let _ = fs::write(&mark, crate::library::now_iso());
     Some(held)
+}
+
+/// Adds what was kept aside since `before` (a count of held.jsonl lines) to what the person is
+/// told once, at the next chance (take_to_tell). Anything not told yet is kept.
+fn remember_to_tell(lib_dir: &Path, before: usize) {
+    let moved: Vec<Value> = held_lines(lib_dir).into_iter().skip(before).map(|v| json!({ "kind": v["kind"], "key": v["key"], "why": v["why"] })).collect();
+    if moved.is_empty() {
+        return;
+    }
+    let f = quarantine_dir(lib_dir).join("to-tell.json");
+    let mut items = fs::read_to_string(&f).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["items"].as_array().cloned()).unwrap_or_default();
+    items.extend(moved);
+    let _ = fs::create_dir_all(quarantine_dir(lib_dir));
+    let _ = write_atomic(&f, json!({ "items": items }).to_string().as_bytes());
 }
 
 fn held_lines(lib_dir: &Path) -> Vec<Value> {
@@ -429,6 +440,8 @@ pub fn copy_library_once(old_dir: &Path, new_dir: &Path, report_file: &Path) -> 
     // The safety check: cards that fail stay out of the library (kept in quarantine/).
     let held = if copied.is_ok() && missing.is_empty() {
         let n = check_library(&staging) + note_skipped(&staging);
+        // The person is told which cards were kept aside (main.rs, after the copy).
+        remember_to_tell(&staging, 0);
         let _ = fs::create_dir_all(quarantine_dir(&staging));
         let _ = fs::write(quarantine_dir(&staging).join("checked-v1"), crate::library::now_iso());
         n
@@ -457,6 +470,7 @@ pub fn copy_library_once(old_dir: &Path, new_dir: &Path, report_file: &Path) -> 
 
 fn merge_missing(old_dir: &Path, new_dir: &Path, report_file: &Path) -> Value {
     COPY_TOTAL.store(read_index(old_dir)["cards"].as_object().map(|m| m.len() as u64).unwrap_or(0).max(1), Ordering::Relaxed);
+    let before = held_lines(new_dir).len();
     let mut error = None;
     let mut added = 0;
     match Library::open(new_dir) {
@@ -475,6 +489,7 @@ fn merge_missing(old_dir: &Path, new_dir: &Path, report_file: &Path) -> Value {
         Err(e) => error = Some(e.to_string()),
     }
     note_skipped(new_dir);
+    remember_to_tell(new_dir, before);
     // Check every card of the old library is here now (by name; cards here are never replaced).
     let have = read_index(new_dir);
     let held = held_keys(new_dir);
@@ -519,9 +534,11 @@ pub fn copy_history_later(old_dir: PathBuf, new_dir: PathBuf, done: impl FnOnce(
         if !from.exists() {
             return done(Ok(0));
         }
+        let before = held_lines(&new_dir).len();
         let mut n = 0;
         let r = copy_missing(&from, &new_dir.join("history"), &mut n).map(|_| n).map_err(|e| e.to_string());
         note_skipped(&new_dir);
+        remember_to_tell(&new_dir, before);
         done(r)
     });
 }
@@ -860,6 +877,12 @@ mod tests {
         let bad_file = held.iter().find(|h| h["key"] == "Bad").unwrap();
         assert_eq!(fs::read_to_string(quarantine_dir(&new).join(bad_file["file"].as_str().unwrap())).unwrap(), BAD, "kept unchanged");
         assert_eq!(walk(&old), before, "old library only read");
+        // The person is told once which items were kept aside (shown after the copy).
+        let told = take_to_tell(&new);
+        assert_eq!(told.len(), 3, "{told:?}");
+        assert!(told.iter().any(|t| t["key"] == "Bad" && t["kind"] == "card"));
+        assert!(told.iter().any(|t| t["kind"] == "deleted"));
+        assert!(take_to_tell(&new).is_empty(), "told once");
         // A held card isn't reported missing, the check isn't run twice, and nothing is copied again.
         assert!(copy_library_once(&old, &new, &base.join("report.json")).is_none());
         assert!(check_existing_library_once(&new).is_none(), "fresh copy is already marked checked");

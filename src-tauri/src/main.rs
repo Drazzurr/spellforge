@@ -478,40 +478,6 @@ impl Drop for CopyingDone {
 fn after_start(app: &AppHandle, copy_pending: bool) {
     let state = app.state::<AppState>();
     let p = &state.paths;
-    // Once: say what the safety check moved out of a library an earlier test version copied.
-    let told = migrate::take_to_tell(&state.library_dir);
-    if !told.is_empty() {
-        let name = |t: &Value| {
-            let k = t["key"].as_str().unwrap_or("");
-            match t["kind"].as_str() {
-                Some("card") => format!("- {k}"),
-                Some("deleted") => format!("- a deleted card ({k})"),
-                Some("version") => format!("- an earlier version ({k})"),
-                _ => format!("- {k}"),
-            }
-        };
-        let mut list: Vec<String> = told.iter().take(12).map(name).collect();
-        if told.len() > 12 {
-            list.push(format!("- and {} more", told.len() - 12));
-        }
-        let n = told.len();
-        let detail = format!(
-            "{} didn't pass the new safety check (for example a script in its text, or a picture that isn't really a picture), so {} moved out of your library, unchanged, and won't be loaded:
-
-{}
-
-Nothing was deleted. {} in:
-{}",
-            if n == 1 { "This item" } else { "These items" },
-            if n == 1 { "it was" } else { "they were" },
-            list.join("\n"),
-            if n == 1 { "It is" } else { "They are" },
-            migrate::quarantine_dir(&state.library_dir).display()
-        );
-        log(p, &format!("told: {n} kept aside by the one-time safety check"));
-        std::thread::sleep(std::time::Duration::from_secs(2));
-        message(app, MessageDialogKind::Info, &format!("Spellforge kept {n} item{} aside", if n == 1 { "" } else { "s" }), &detail, None);
-    }
     if copy_pending {
         let copying = CopyingDone;
         // A panic in the copy must not leave the editor on the placeholder library: the library
@@ -535,6 +501,41 @@ Nothing was deleted. {} in:
                 message(app, MessageDialogKind::Warning, "Some cards weren't copied from the old Spellforge.", &detail, None);
             }
         }
+    }
+    // Once: say which cards the safety check kept out of the library (the first copy from the old
+    // app, a later merge, or the one-time check of a library an earlier test version copied).
+    let told = migrate::take_to_tell(&state.library_dir);
+    if !told.is_empty() {
+        let name = |t: &Value| {
+            let k = t["key"].as_str().unwrap_or("");
+            match t["kind"].as_str() {
+                Some("card") => format!("- {k}"),
+                Some("deleted") => format!("- a deleted card ({k})"),
+                Some("version") => format!("- an earlier version ({k})"),
+                _ => format!("- {k}"),
+            }
+        };
+        let mut list: Vec<String> = told.iter().take(12).map(name).collect();
+        if told.len() > 12 {
+            list.push(format!("- and {} more", told.len() - 12));
+        }
+        let n = told.len();
+        let detail = format!(
+            "{} didn't pass the new safety check (for example a script in its text, or a picture that isn't really a picture), so {} kept out of your library, unchanged, and won't be loaded:
+
+{}
+
+Nothing was deleted. {} in:
+{}",
+            if n == 1 { "This item" } else { "These items" },
+            if n == 1 { "it was" } else { "they were" },
+            list.join("\n"),
+            if n == 1 { "It is" } else { "They are" },
+            migrate::quarantine_dir(&state.library_dir).display()
+        );
+        log(p, &format!("told: {n} kept aside by the one-time safety check"));
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        message(app, MessageDialogKind::Info, &format!("Spellforge kept {n} item{} aside", if n == 1 { "" } else { "s" }), &detail, None);
     }
     if read_config(p).get("importedHistory").is_none() && state.old_library_dir.join("history").exists() && state.library_dir != state.old_library_dir {
         let paths = p.clone();
