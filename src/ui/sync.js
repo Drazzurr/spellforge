@@ -52,7 +52,44 @@
     return at;
   }
 
-  function providers(A, seen, applied) {
+  /**
+   * The import safety check (SpellforgeMigrate.guard, migrate/src/guard.js) for what comes in
+   * from the repository: the same check a backup or the copy from the older app passes, so Sync
+   * is no way around it. Loaded here when the page doesn't have it yet.
+   */
+  let guardLoading = null;
+  function loadGuard(A) {
+    const has = () => window.SpellforgeMigrate && window.SpellforgeMigrate.guard;
+    if (has()) return Promise.resolve(has());
+    return (guardLoading ||= new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = `${A.platform === 'web' ? '__spellforge/' : '/__spellforge/'}sfm-guard.js`;
+      sc.onload = () => (has() ? resolve(has()) : reject(new Error('the safety check did not load')));
+      sc.onerror = () => reject(new Error('the safety check did not load'));
+      document.head.append(sc);
+    }).catch((err) => {
+      guardLoading = null;
+      throw err;
+    }));
+  }
+  /** True when a payload from the repository passes the safety check (as the store it lands in). */
+  async function passes(G, kind, id, payload) {
+    try {
+      if (kind === 'card') {
+        const { json, thumb } = JSON.parse(payload);
+        return (await G.checkRecord('cards', { key: id, raw: json, rawRecord: thumb == null ? undefined : { thumb } })).length === 0;
+      }
+      if (kind === 'fav' || kind === 'ffav') return typeof id === 'string' && (await G.checkRecord('state', { key: kind, rawRecord: id })).length === 0;
+      const x = JSON.parse(payload);
+      const store = { template: 'templates', frame: 'frames', font: 'fonts' }[kind];
+      if (store) return (await G.checkRecord(store, { id: x && x.id, rawRecord: x })).length === 0;
+      return (await G.checkRecord('state', { key: `${kind}:${id}`, rawRecord: x })).length === 0; // collections, decks
+    } catch {
+      return false;
+    }
+  }
+
+  function providers(A, seen, applied, G) {
     let thumbs = new Map();
     let keys = new Set();
     const card = {
@@ -198,7 +235,7 @@
       copy: async () => null,
     });
 
-    return {
+    const all = {
       card,
       set: listKind('set', { all: async () => studio.sets(), put: async (x) => studio.putSet(x), del: async (id) => studio.removeSet(id) }),
       deck: listKind('deck', {
@@ -231,6 +268,8 @@
       fav: favKind('fav', () => studio.favorites(), (id, on) => studio.setFavorite(id, on)),
       ffav: favKind('ffav', () => studio.frameFavorites(), (id, on) => studio.setFrameFavorite(id, on)),
     };
+    for (const [kind, p] of Object.entries(all)) p.accept = (id, payload) => passes(G, kind, id, payload);
+    return all;
   }
 
   // ------------------------------------------------------------------ running a sync
@@ -249,6 +288,7 @@
     const other = s.pulled - s.cards.pulled + (s.pushed - s.cards.pushed);
     if (other) parts.push(`${other} other change${other === 1 ? '' : 's'}`);
     if (s.removed) parts.push(`${s.removed} deleted here`);
+    if (s.held && s.held.length) parts.push(`${s.held.length} kept out (didn't pass the safety check)`);
     if (s.deleted) parts.push(`${s.deleted} deleted there`);
     return parts.length ? parts.join(', ') : 'already up to date';
   }
@@ -267,22 +307,26 @@
       emit();
       try {
         await A.autoSave?.().catch(() => {});
+        // Nothing comes in unchecked: without the safety check there is no sync.
+        const G = await loadGuard(A).catch(() => {
+          throw new SC.SyncError('guard', "Spellforge couldn't load its safety check, so it didn't sync. Try again.");
+        });
         const g = gh(c);
         const state = { base: st.base || {}, head: st.head, manifest: manifestCache && manifestCache.head === st.head ? manifestCache.manifest : null };
         const res = await SC.sync({
           gh: g,
-          providers: providers(A, seen, applied),
+          providers: providers(A, seen, applied, G),
           state,
           device: c.device || (A.platform === 'web' ? 'Phone' : 'PC'),
           onProgress: (t) => ((progress = t), emit()),
         });
         manifestCache = { head: res.state.head, manifest: res.state.manifest };
-        const last = { at: Date.now(), ok: true, text: describe(res.summary), conflicts: res.summary.conflicts.map((x) => ({ kind: x.kind, id: x.id, copy: x.copy })) };
+        const last = { at: Date.now(), ok: true, text: describe(res.summary), conflicts: res.summary.conflicts.map((x) => ({ kind: x.kind, id: x.id, copy: x.copy })), held: res.summary.held.map((x) => ({ kind: x.kind, id: x.id })) };
         writeLs(STATE, { base: res.state.base, head: res.state.head, seen, last, lastOk: last.at });
         const changed = res.summary.pulled + res.summary.removed;
         if (applied.pulled.size || applied.removed.size) document.dispatchEvent(new CustomEvent('spellforge:sync-applied', { detail: { pulled: [...applied.pulled], removed: [...applied.removed] } }));
         if (changed || res.summary.conflicts.length) ctxRef.refresh?.();
-        if (!quiet || changed || res.summary.conflicts.length) {
+        if (!quiet || changed || res.summary.conflicts.length || res.summary.held.length) {
           const extra = res.summary.conflicts.length ? ` ${res.summary.conflicts.length} changed on both devices: both versions kept.` : '';
           ctxRef.toast?.(`Synced: ${last.text}.${extra}`);
         }
@@ -513,6 +557,11 @@
         const ul = h('ul', { class: 'sf-sync-conf' });
         for (const x of l.conflicts.slice(0, 12)) ul.append(h('li', { text: x.kind === 'card' ? `"${x.id}" changed on both devices: the newer one kept its name, the other is "${x.copy}".` : `A ${x.kind} changed on both devices: both versions kept.` }));
         box.append(h('div', { class: 'sf-sync-card' }, h('p', { text: 'Changed on both devices' }), ul));
+      }
+      if (l && l.ok && l.held && l.held.length) {
+        const ul = h('ul', { class: 'sf-sync-conf' });
+        for (const x of l.held.slice(0, 12)) ul.append(h('li', { text: x.kind === 'card' ? `"${x.id}"` : `A ${x.kind}` }));
+        box.append(h('div', { class: 'sf-sync-card' }, h('p', { text: "Kept out of this device: these didn't pass the safety check (for example a script or something that isn't really a picture or font). They stay in your sync repository and aren't deleted anywhere." }), ul));
       }
       const now = h('button', { type: 'button', class: `sf-d-btn sf-d-btn-primary sf-sync-now${running ? ' sf-sync-spin' : ''}`, html: `${svg('sync')}<span>${running ? 'Syncing…' : 'Sync now'}</span>`, onclick: () => syncNow() });
       if (running) now.disabled = true;
