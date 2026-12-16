@@ -254,3 +254,37 @@ test('refuses a public repository and reports a bad key', async () => {
     await fake.close();
   }
 });
+
+test("an item this device's safety check refuses is kept out, never deleted anywhere, and looked at again", async () => {
+  const fake = await startFakeGitHub();
+  try {
+    const pc = device('PC');
+    const phone = device('Phone');
+    const bad = (payload) => /<script/.test(payload);
+    phone.providers.card.accept = async (id, payload) => !bad(payload);
+    pc.put('Bolt', '{"bolt":1}', 10);
+    pc.put('Evil', '{"x":"<script>1</script>"}', 10);
+    pc.put('Both', '{"both":"pc <script>2</script>"}', 10);
+    phone.put('Both', '{"both":"phone"}', 20); // the phone's own, newer: it still goes out
+    await pc.sync(fake);
+
+    let s = await phone.sync(fake);
+    assert.deepStrictEqual(s.held.map((x) => x.id).sort(), ['Both', 'Evil']);
+    assert.deepStrictEqual(phone.keys(), ['Bolt', 'Both'], 'Evil kept out, no copy of the refused version');
+    assert.strictEqual(phone.get('Both'), '{"both":"phone"}');
+    assert.ok(!fake.manifest().items['card:Evil'].del, 'not deleted in the repository');
+    assert.strictEqual(fake.manifest().items["card:Both"].v, '{"both":"phone"}');
+
+    s = await phone.sync(fake); // again: still kept out, still nothing deleted
+    assert.deepStrictEqual(s.held.map((x) => x.id), ['Evil']);
+    assert.strictEqual(s.deleted, 0);
+    assert.strictEqual(s.removed, 0);
+    assert.ok(!fake.manifest().items['card:Evil'].del);
+
+    s = await pc.sync(fake);
+    assert.deepStrictEqual(pc.keys(), ['Bolt', 'Both', 'Evil'], "the PC's cards are all still there");
+    assert.strictEqual(s.removed, 0);
+  } finally {
+    await fake.close();
+  }
+});
