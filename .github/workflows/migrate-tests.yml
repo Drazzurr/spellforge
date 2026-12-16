@@ -23,6 +23,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Drazzurr/spellforge-phone
+          # The older web app as friends last had it (spellforge-phone before the new app went live
+          # in #44). The migration starts from its storage, so the checks keep using it.
+          ref: f943448dd4da137eb341064d1bfbb58bfbd04af1
           path: live-site
       - uses: actions/setup-node@v4
         with:

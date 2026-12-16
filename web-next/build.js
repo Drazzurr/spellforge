@@ -139,7 +139,8 @@ if (MAIN) {
     ['<title>Spellforge Test</title>', '<title>Spellforge</title>'],
     // Sync, as in the older web app (Settings > Sync). Its key stays on this device: backups
     // leave it out (migrate/src/backup.js, src/ui/backup-zip.js).
-    ['  <script src="__spellforge/help.js"></script>\n', '  <script src="__spellforge/help.js"></script>\n  <script src="__spellforge/sync-core.js"></script>\n  <script src="__spellforge/sync.js"></script>\n'],
+    // (no line ending in the pattern: a Windows checkout has CRLF)
+    ['<script src="__spellforge/help.js"></script>', '<script src="__spellforge/help.js"></script>\n  <script src="__spellforge/sync-core.js"></script>\n  <script src="__spellforge/sync.js"></script>'],
   ]);
   for (const f of ['sync-core.js', 'sync.js']) fs.copyFileSync(path.join(root, 'src', 'ui', f), path.join(own, f));
   edit('__spellforge/migrate/check.html', [
