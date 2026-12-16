@@ -139,8 +139,9 @@
     const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((n) => [n, x[n]])) : x));
     const COPY = ' (Spellforge Test)';
     for (const d of t.indexedDB || []) {
+      let db = null;
       try {
-        const db = await openDb(d);
+        db = await openDb(d);
         for (const s of d.stores) {
           for (const f of s.failed || []) tUnreadable.push(`Spellforge Test ${d.name}/${s.name} ${f}`);
           if (!s.records.length) continue;
@@ -172,9 +173,10 @@
             await done(tx);
           }
         }
-        db.close();
       } catch (err) {
         tProblems.push(`Spellforge Test ${d.name}: ${err.message}`);
+      } finally {
+        if (db) db.close();
       }
     }
     const tAll = [...tProblems, ...tUnreadable];
