@@ -68,6 +68,13 @@ async function liveDevice(ctx, O) {
   await waitFor(page, () => !!navigator.serviceWorker.controller && !!window.SpellforgeDash, null, 30000, 'the live launcher');
   const seeded = await page.evaluate(seedLive, { live: BASE, cards: CARDS, markerUrl: `${O}/__cc/img/sfn-ci-marker.txt`, markerBody: 'live cache marker (CI only)' });
   await page.close();
+  // The live launcher opens once more with that data (it may tidy its own storage now, before
+  // the snapshot), as it would on a friend's device before the deploy.
+  page = await ctx.newPage();
+  await page.goto(`${O}${BASE}`);
+  await waitFor(page, () => !!window.SpellforgeDash && !document.body.classList.contains('loading'), null, 30000, 'the live launcher with the seeded data');
+  await sleep(2500);
+  await page.close();
   return seeded;
 }
 
@@ -142,7 +149,8 @@ try {
   });
   const got = Object.fromEntries(info.cards);
   const keys = Object.keys(liveCards);
-  check('every old card is in the new app with identical text', keys.length >= 3 && keys.every((k) => got[k] === liveCards[k]), `${keys.length} old, ${info.cards.length} new`);
+  const differ = keys.filter((k) => got[k] !== liveCards[k]);
+  check('every old card is in the new app with identical text', keys.length >= 3 && !differ.length, `${keys.length} old, ${info.cards.length} new${differ.length ? `; differ: ${differ.join(', ')}` : ''}`);
   check('older versions, deleted card, template, frame and font came over', info.history >= 1 && info.trash >= 1 && info.templates >= 1 && info.frames >= 1 && info.fonts >= 1, `history ${info.history}, trash ${info.trash}, templates ${info.templates}, frames ${info.frames}, fonts ${info.fonts}`);
   check('the new launcher lists the cards', keys.every((k) => info.listed.includes(k)), info.listed.join(', '));
   check('settings came over (favorites)', info.fav === before.ls['sf-favorites'], info.fav ? 'copied' : 'missing');
@@ -159,8 +167,14 @@ try {
 
   // The old app's data is exactly as it was.
   const after = await blank.evaluate(dumpLiveState, { liveDbs: LIVE_DBS });
-  check("the old app's databases are unchanged", JSON.stringify(after.idb) === JSON.stringify(before.idb));
-  check("the old app's settings are unchanged", JSON.stringify(after.ls) === JSON.stringify(before.ls));
+  const changedStores = [];
+  for (const db of new Set([...Object.keys(before.idb), ...Object.keys(after.idb)]))
+    for (const s of new Set([...Object.keys(before.idb[db]?.stores || {}), ...Object.keys(after.idb[db]?.stores || {})]))
+      if (JSON.stringify(before.idb[db]?.stores?.[s]) !== JSON.stringify(after.idb[db]?.stores?.[s])) changedStores.push(`${db}/${s}`);
+  if (JSON.stringify(after.idb) !== JSON.stringify(before.idb) && !changedStores.length) changedStores.push('database list or versions');
+  check("the old app's databases are unchanged", !changedStores.length, changedStores.join(', '));
+  const changedKeys = [...new Set([...Object.keys(before.ls), ...Object.keys(after.ls)])].filter((k) => before.ls[k] !== after.ls[k]);
+  check("the old app's settings are unchanged", !changedKeys.length, changedKeys.join(', '));
   const oldCaches = (d) => Object.fromEntries(Object.entries(d.caches).filter(([n]) => !n.startsWith('sfn-')));
   check("the old app's caches are unchanged (kept for going back)", JSON.stringify(oldCaches(after)) === JSON.stringify(oldCaches(before)), after.cacheNames.join(', '));
   await ctx.close();
