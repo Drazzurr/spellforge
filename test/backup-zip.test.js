@@ -12,8 +12,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { fresh, idb } = require('./helpers/browser-env');
 
-const FILES = ['studio-core.js', 'studio-store.js', 'sfm-codec.js', 'sfm-legacy-web.js', 'sfm-zip.js', 'sfm-backup.js', 'backup-zip.js'];
-const card = (title, extra = {}) => JSON.stringify({ text: { title: { text: title }, rules: { text: `${title} rules` } }, frames: [{ src: '/img/frames/m15.png' }], art: `data:image/png;base64,${Buffer.from(`art of ${title}`).toString('base64')}`, ...extra });
+const FILES = ['studio-core.js', 'studio-store.js', 'sfm-codec.js', 'sfm-guard.js', 'sfm-legacy-web.js', 'sfm-zip.js', 'sfm-backup.js', 'backup-zip.js'];
+const PNG = Buffer.from('89504e470d0a1a0a', 'hex'); // real picture bytes: the import's safety check refuses fakes
+const card = (title, extra = {}) => JSON.stringify({ text: { title: { text: title }, rules: { text: `${title} rules` } }, frames: [{ src: '/img/frames/m15.png' }], art: `data:image/png;base64,${Buffer.concat([PNG, Buffer.from(`art of ${title}`)]).toString('base64')}`, ...extra });
 
 function ctxFor(platform = 'web', answers = []) {
   const asked = [];
@@ -41,13 +42,13 @@ async function seedPhone() {
   await D.put(db, 'cards', { key: 'Fire Drake', json: card('Fire Drake', { sfKey: 'Fire Drake', sfSet: { id: 'set1' } }), savedAt: 2000, createdAt: 1000 }, { key: 'Ice Wall', json: card('Ice Wall', { sfKey: 'Ice Wall' }), savedAt: 3000, createdAt: 1500 });
   await D.add(db, 'history', { key: 'Fire Drake', json: card('Fire Drake v1', { sfKey: 'Fire Drake' }), savedAt: 1100 }, { key: 'Fire Drake', json: card('Fire Drake v2', { sfKey: 'Fire Drake' }), savedAt: 1200 });
   await D.add(db, 'trash', { key: 'Old Goblin', json: card('Old Goblin', { sfKey: 'Old Goblin' }), deletedAt: 1700 });
-  await D.put(db, 'state', { key: 'thumb:Fire Drake', dataUrl: 'data:image/jpeg;base64,AAAA' }, { key: 'autosave', json: card('Half-made Angel'), name: 'Half-made Angel', savedAt: 3500 });
+  await D.put(db, 'state', { key: 'thumb:Fire Drake', dataUrl: 'data:image/jpeg;base64,/9j/4EFBQUE=' }, { key: 'autosave', json: card('Half-made Angel'), name: 'Half-made Angel', savedAt: 3500 });
   db.close();
   const f = await D.byId('spellforge-frames', 'styles');
-  await D.put(f, 'styles', { id: 's1', name: 'Gold border', layers: [{ src: 'data:image/png;base64,QUJD' }] });
+  await D.put(f, 'styles', { id: 's1', name: 'Gold border', layers: [{ src: 'data:image/png;base64,iVBORw0KGgpBQkM=' }] });
   f.close();
   const fo = await D.byId('spellforge-fonts', 'fonts');
-  await D.put(fo, 'fonts', { id: 'beleren', name: 'Beleren', faces: [{ weight: 400, italic: false, data: 'data:font/ttf;base64,AAA' }, { weight: 700, italic: false, data: 'data:font/ttf;base64,BBB' }], createdAt: 5 });
+  await D.put(fo, 'fonts', { id: 'beleren', name: 'Beleren', faces: [{ weight: 400, italic: false, data: 'data:font/ttf;base64,AAEAAEFBQQ==' }, { weight: 700, italic: false, data: 'data:font/ttf;base64,AAEAAEJCQg==' }], createdAt: 5 });
   fo.close();
   const t = await D.byId('spellforge-studio', 'templates');
   await D.put(t, 'templates', { id: 't1', name: 'Red creature', createdAt: 7, thumb: null, card: JSON.parse(card('Template')) });
@@ -128,7 +129,7 @@ test('import into an empty phone brings everything back', async () => {
   const trash = await D.all(db, 'trash');
   assert.equal(trash.length, 1);
   assert.equal(trash[0].originalDeletedAt, 1700);
-  assert.equal((await D.get(db, 'state', 'thumb:Fire Drake')).dataUrl, 'data:image/jpeg;base64,AAAA');
+  assert.equal((await D.get(db, 'state', 'thumb:Fire Drake')).dataUrl, 'data:image/jpeg;base64,/9j/4EFBQUE=');
   assert.equal((await D.all(await D.byId('spellforge-frames', 'styles'), 'styles')).length, 1);
   assert.equal((await D.all(await D.byId('spellforge-fonts', 'fonts'), 'fonts'))[0].faces.length, 2);
   assert.equal((await D.all(await D.byId('spellforge-studio', 'templates'), 'templates'))[0].name, 'Red creature');
@@ -169,7 +170,7 @@ test('import never changes or removes what is already here, and keeps both when 
   assert.deepEqual(hist.map((h) => h.key), ['Fire Drake (2)', 'Fire Drake (2)']);
   // The font keeps my Regular and gains the backup's Bold.
   const font = (await D.all(fo, 'fonts'))[0];
-  assert.deepEqual(font.faces.map((f) => [f.weight, f.data]), [[400, 'data:font/ttf;base64,MINE'], [700, 'data:font/ttf;base64,BBB']]);
+  assert.deepEqual(font.faces.map((f) => [f.weight, f.data]), [[400, 'data:font/ttf;base64,MINE'], [700, 'data:font/ttf;base64,AAEAAEJCQg==']]);
   // A different frame style with the same id is added beside mine.
   const frames = await D.all(fr, 'styles');
   assert.equal(frames.length, 2);
@@ -250,4 +251,27 @@ test('the bare .sfbackup file inside the zip imports the same way', async () => 
   await window.SpellforgeBackupZip.importBackup(ctxFor('web', ['go']), new Blob([text]));
   const D = idb();
   assert.equal((await D.all(await D.app(), 'cards')).length, 3);
+});
+
+test('import leaves out anything that fails the safety check and says how much', async () => {
+  const E = fresh(FILES);
+  await seedPhone();
+  const D = idb();
+  const db = await D.app();
+  // A card with code in its text, one whose "picture" isn't a picture, and a bad setting.
+  await D.put(db, 'cards', { key: 'Sneaky', json: card('Sneaky <img src=x onerror=alert(1)>', { sfKey: 'Sneaky' }), savedAt: 4000, createdAt: 4000 });
+  await D.put(db, 'cards', { key: 'Fake art', json: JSON.stringify({ text: { title: { text: 'Fake art' } }, art: `data:image/png;base64,${Buffer.from('<script>alert(1)</script>').toString('base64')}` }), savedAt: 4100, createdAt: 4100 });
+  localStorage.setItem('lockSetSymbolURL', 'javascript:alert(1)');
+  const ctx0 = ctxFor('web');
+  await window.SpellforgeBackupZip.exportBackup(ctx0);
+  const blob = E.downloads.at(-1).blob;
+  fresh(FILES);
+  const ctx = ctxFor('web', ['go']);
+  const counts = await window.SpellforgeBackupZip.importBackup(ctx, blob);
+  assert.ok(counts, JSON.stringify(ctx.asked));
+  const keys = (await idb().all(await idb().app(), 'cards')).map((c) => c.key).sort();
+  assert.deepEqual(keys, ['Fire Drake', 'Half-made Angel (unsaved, from backup)', 'Ice Wall']);
+  assert.equal(localStorage.getItem('lockSetSymbolURL'), null);
+  assert.equal(counts.held, 3);
+  assert.match(ctx.asked.at(-1).detail, /3 items in the backup were left out because they didn't pass the safety check/);
 });

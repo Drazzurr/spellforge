@@ -511,6 +511,40 @@
   const sameEncoded = async (a, encB) => JSON.stringify(await M().codec.encode(a)) === JSON.stringify(encB);
 
   // ------------------------------------------------------------------ import
+  /**
+   * The reasons a record read from a backup may not be used (empty when it may). Uses the same
+   * safety check as the move to the new app (sfm-guard.js); a check that throws counts as a no.
+   */
+  async function problems(r) {
+    const G = M().guard;
+    try {
+      switch (r.kind) {
+        case 'card':
+          return await G.checkRecord('cards', { key: r.key, raw: r.json });
+        case 'version':
+          return await G.checkRecord('history', { key: r.key, raw: r.json });
+        case 'deleted':
+          return await G.checkRecord('trash', { key: r.key, raw: r.json });
+        case 'autosave':
+          return G.checkCardText(r.json, 'unsaved card');
+        case 'setting':
+          return G.checkSetting(r.key, r.value);
+        case 'frame':
+          return await G.checkRecord('frames', { id: r.rec && r.rec.id, rawRecord: r.rec });
+        case 'font':
+          return await G.checkRecord('fonts', { id: r.rec && r.rec.id, rawRecord: r.rec });
+        case 'template':
+          return await G.checkRecord('templates', { id: r.rec && r.rec.id, rawRecord: r.rec });
+        case 'thumb':
+          return typeof r.key === 'string' ? await G.checkRecord('state', { key: `thumb:${r.key}`, rawRecord: { dataUrl: r.dataUrl } }) : [{ code: 'bad-shape' }];
+        default:
+          return [{ code: 'unknown' }];
+      }
+    } catch {
+      return [{ code: 'check-failed' }];
+    }
+  }
+
   async function importBackup(ctx, file) {
     const platform = ctx.A.platform === 'web' ? 'web' : 'desktop';
     let b;
@@ -521,6 +555,13 @@
       await ctx.ask("Couldn't open that file", [{ id: 'ok', label: 'OK', primary: true }], err.message || String(err));
       return null;
     }
+    // Every card, picture, font, setting and leftover save in the file is checked before it is
+    // written. What fails is left out (it stays in the backup file) and counted in the report.
+    const G = M().guard;
+    if (!G) {
+      await ctx.ask("Couldn't import that backup", [{ id: 'ok', label: 'OK', primary: true }], 'This copy of Spellforge is missing its safety check for backups, so nothing was imported.');
+      return null;
+    }
     const made = b.createdAt ? new Date(b.createdAt).toLocaleString() : 'an unknown date';
     const from = /web/.test(b.app || '') ? 'the web app' : /desktop|electron/.test(b.app || '') ? 'the Windows app' : 'Spellforge';
     const go = await ctx.ask('Import this backup?', [{ id: '', label: 'Cancel' }, { id: 'go', label: 'Import', primary: true }], `Made ${made} in ${from}. Importing only adds: cards and other things already here stay as they are. A card whose name is taken here comes in as "Name (2)".`);
@@ -529,7 +570,7 @@
     const ui = progressBox(ctx, 'Importing your backup');
     const T = platform === 'web' ? webTarget() : desktopTarget();
     const S = studio();
-    const counts = { cards: 0, renamed: 0, sameCards: 0, versions: 0, versionsSkipped: 0, deleted: 0, templates: 0, frames: 0, fonts: 0, decks: 0, sets: 0, favorites: 0, settings: 0 };
+    const counts = { held: 0, cards: 0, renamed: 0, sameCards: 0, versions: 0, versionsSkipped: 0, deleted: 0, templates: 0, frames: 0, fonts: 0, decks: 0, sets: 0, favorites: 0, settings: 0 };
     const frames = openStore('spellforge-frames', 'styles');
     const fonts = openStore('spellforge-fonts', 'fonts');
     const changed = new Set();
@@ -549,6 +590,10 @@
 
       async function takeCard(key, json, rec = {}) {
         if (typeof key !== 'string' || !key || typeof json !== 'string' || !looksLikeCard(json)) return null;
+        if (!rec.checked && (await problems({ kind: 'card', key, json })).length) {
+          counts.held++;
+          return null;
+        }
         const p = cardPrint(json);
         const here = byPrint.get(p);
         if (here != null) {
@@ -583,7 +628,11 @@
           ui.set(`Reading… ${plural(counts.cards, 'card')} added so far`);
           await tick();
         }
-        if (r.kind === 'card') await takeCard(r.key, r.json, r);
+        if ((await problems(r)).length) {
+          counts.held++;
+          return;
+        }
+        if (r.kind === 'card') await takeCard(r.key, r.json, { ...r, checked: true });
         else if (r.kind === 'version') {
           // Filed under the card's name in the backup; mapped to the name here after pass 1.
           const list = versionCands.get(r.key) || [];
@@ -642,7 +691,13 @@
       });
 
       // Settings, decks and collections (localStorage values of the old app; 'settings' of the new one).
-      const values = { ...(b.ls && b.ls.values) };
+      const values = {};
+      for (const [k, v] of Object.entries((b.ls && b.ls.values) || {})) {
+        // Unfinished saves are whole cards: each is checked on its own below, so one bad one
+        // doesn't keep the others out.
+        if (k !== 'sf-pending-writes' && G.checkSetting(k, v).length) counts.held++;
+        else values[k] = v;
+      }
       for (const [k, v] of settings) if (!(k in values)) values[k] = v;
       // Leftover saves: card writes the editor hadn't finished, and Card Conjurer saves outside the library.
       try {
@@ -651,6 +706,10 @@
       } catch {}
       for (const [k, json] of Object.entries((b.ls && b.ls.looseCards) || {})) extras.push({ key: k, json });
       for (const x of extras) {
+        if ((await problems({ kind: 'autosave', key: x.key, json: x.json })).length) {
+          counts.held++;
+          continue;
+        }
         if (x.autosave) {
           const t = (() => {
             try {
@@ -860,6 +919,7 @@
     if (c.settings) added.push(plural(c.settings, 'setting'));
     let s = added.length ? `Added ${added.join(', ')}.` : 'Everything in this backup was already here, so nothing was added.';
     if (c.sameCards) s += ` ${plural(c.sameCards, 'card')} ${c.sameCards === 1 ? 'was' : 'were'} already here.`;
+    if (c.held) s += ` ${plural(c.held, 'item')} in the backup ${c.held === 1 ? 'was' : 'were'} left out because ${c.held === 1 ? 'it' : 'they'} didn't pass the safety check (the backup file still has ${c.held === 1 ? 'it' : 'them'}).`;
     if (c.versionsSkipped) s += ` ${plural(c.versionsSkipped, 'older version')} ${c.versionsSkipped === 1 ? 'was' : 'were'} left out because ${c.versionsSkipped === 1 ? 'its card has' : 'their cards have'} as many earlier versions as Spellforge keeps.`;
     return `${s} Nothing that was already here was changed or removed.`;
   }

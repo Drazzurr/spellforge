@@ -105,7 +105,7 @@ if (!fs.existsSync(wasm) || fs.readFileSync(wasm).subarray(0, 4).toString('latin
 // The migration (reads the live app's storage, writes only spellforge-next) and its page.
 const migrateDir = path.join(own, 'migrate');
 fs.mkdirSync(migrateDir, { recursive: true });
-for (const f of ['codec.js', 'legacy-web.js', 'migrate.js', 'zip.js', 'backup.js', 'autorun.js']) fs.copyFileSync(path.join(root, 'migrate', 'src', f), path.join(migrateDir, f));
+for (const f of ['codec.js', 'guard.js', 'legacy-web.js', 'migrate.js', 'zip.js', 'backup.js', 'autorun.js']) fs.copyFileSync(path.join(root, 'migrate', 'src', f), path.join(migrateDir, f));
 fs.copyFileSync(path.join(root, 'migrate', 'page', 'check.html'), path.join(migrateDir, 'check.html'));
 fs.copyFileSync(path.join(src, 'migrate-runner.html'), path.join(migrateDir, 'runner.html'));
 
@@ -197,6 +197,7 @@ function editorPage() {
     `<script>window.__SF_BASE__=${JSON.stringify(b)};</script>`,
     `<script src="${b}__spellforge/sfn-env.js"></script>`,
     `<script src="${b}__spellforge/migrate/codec.js"></script>`,
+    `<script src="${b}__spellforge/migrate/guard.js"></script>`,
     `<script src="${b}__spellforge/migrate/migrate.js"></script>`,
     `<script src="${b}__spellforge/next-store.js"></script>`,
     '<!--sfn:library-snapshot-->',

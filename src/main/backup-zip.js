@@ -25,7 +25,7 @@ let migrate = null;
 /** The backup reader shared with the page (codec, zip, backup), loaded into this process once. */
 function backupModules() {
   if (!migrate) {
-    for (const f of ['sfm-codec.js', 'sfm-zip.js', 'sfm-backup.js']) require(path.join(UI, f));
+    for (const f of ['sfm-codec.js', 'sfm-guard.js', 'sfm-zip.js', 'sfm-backup.js']) require(path.join(UI, f));
     migrate = globalThis.SpellforgeMigrate;
   }
   return migrate;

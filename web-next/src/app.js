@@ -260,10 +260,14 @@
     'enableNewCollectorStyle', 'high-res', 'lockSetSymbolCode', 'lockSetSymbolURL', 'preserveArtPosition', 'set-symbol-source',
   ];
   async function seedSettings() {
+    // Only settings that pass the import safety check are applied; without the check, none are.
+    const G = window.SpellforgeMigrate && window.SpellforgeMigrate.guard;
+    if (!G) return 0;
     const rows = (await S.tx(['settings'], 'readonly', (t) => t.objectStore('settings').getAll()).catch(() => [])) || [];
     let n = 0;
     for (const r of rows) {
       if (!r || !SEED_KEYS.includes(r.key) || typeof r.value !== 'string') continue;
+      if (G.checkSetting(r.key, r.value).length) continue;
       try {
         if (localStorage.getItem(r.key) == null) localStorage.setItem(r.key, r.value), n++;
       } catch {}
@@ -415,7 +419,9 @@
         await seedSettings().catch(() => 0);
         dash.refresh();
         const added = (res.merged ? res.merged.added : 0) + ((res.report && res.report.stats && res.report.stats.cards) || 0);
-        await ctx.ask('Backup imported', [{ id: 'ok', label: 'OK', primary: true }], `${added ? `${added} items added.` : 'Everything in it was already here.'} This version now has ${now ? now.counts.cards : 'all its'} cards; nothing you already had was replaced.`);
+        const held = ((res.merged && res.merged.held) || 0) + ((res.report && res.report.stats && res.report.stats.quarantined) || 0);
+        const heldNote = typeof w.SpellforgeMigrate.heldText === 'function' ? w.SpellforgeMigrate.heldText(held) : '';
+        await ctx.ask('Backup imported', [{ id: 'ok', label: 'OK', primary: true }], `${added ? `${added} items added.` : 'Everything in it was already here.'} This version now has ${now ? now.counts.cards : 'all its'} cards; nothing you already had was replaced.${heldNote}`);
         return { cards: (res.report && res.report.stats && res.report.stats.cards) || 0, added, merged: res.merged };
       } catch (err) {
         await ctx.ask("Couldn't import that backup", [{ id: 'ok', label: 'OK', primary: true }], String(err.message || err));

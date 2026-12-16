@@ -20,9 +20,7 @@
  *   last          { t: 'end', summary, lines }
  * Values are encoded with codec.js. A big card text that is already in the new app's part is
  * written once: the old app's row then has `ref` (the text's fingerprint) and json: null.
- * Version 1 files (one JSON document) are still read. A Blob/File may also be a zip with the
- * .sfbackup file inside it (what Settings > Export backup in the current app saves), when
- * zip.js is loaded.
+ * Version 1 files (one JSON document) are still read.
  *
  * The GitHub key inside Sync settings is left out of backups (a backup is a file people
  * copy around). Sync just asks for it again after a restore.
@@ -35,6 +33,8 @@
   const FORMAT = 'spellforge-backup';
   const VERSION = 2;
   const SECRET_KEYS = ['token'];
+  /** The old app's databases and stores (STORAGE-MAP.md): the only ones read back from a file. */
+  const LEGACY_STORES = { spellforge: ['cards', 'history', 'trash', 'state'], 'spellforge-studio': ['templates'], 'spellforge-frames': ['styles'], 'spellforge-fonts': ['fonts'] };
   /** Texts shorter than this are simply written twice (a reference would save nothing). */
   const REF_MIN = 2048;
   /** Lines are gathered into Blob parts of about this many characters. */
@@ -252,41 +252,53 @@
 
   // ------------------------------------------------------------------ reading
   /** Splits text into lines without copying the rest of the text for every line. */
+  // A line longer than any real record (a card with its art is well under this), or more lines
+  // than any real backup, means the file isn't one: reading stops instead of filling memory.
+  const MAX_LINE = 256 * 1024 * 1024;
+  const MAX_LINES = 20 * 1000 * 1000;
+  const tooLong = () => new Error("This file has a line far longer than any Spellforge backup has, so it was not read. Nothing was added from it.");
   function* splitLines(text, state) {
     let start = 0;
     for (;;) {
       const j = text.indexOf('\n', start);
       if (j < 0) break;
+      if (state.carry.length + (j - start) > MAX_LINE) throw tooLong();
       const line = state.carry + text.slice(start, j);
       state.carry = '';
       start = j + 1;
+      if (++state.n > MAX_LINES) throw new Error('This file has far more lines than any Spellforge backup, so reading it was stopped.');
       if (line) yield line;
     }
+    if (state.carry.length + (text.length - start) > MAX_LINE) throw tooLong();
     state.carry += text.slice(start);
-  }
-
-  /**
-   * The backup's bytes: the file itself, or, for a zip (Settings > Export backup makes one),
-   * the first .sfbackup file inside it (needs zip.js).
-   */
-  async function blobBytes(blob) {
-    const Z = NS.zip;
-    if (!Z || !(await Z.isZip(blob))) return blob.stream();
-    const entry = await Z.findBackup(blob);
-    if (!entry) throw new Error('This zip file has no Spellforge backup in it.');
-    return Z.openEntry(blob, entry);
   }
 
   /**
    * A re-readable line source over a backup: a string, a Blob/File, or { lines() } (any object
    * whose lines() returns a fresh async iterator of lines, e.g. a file read with Node).
    */
+  /** The backup's bytes: the file itself, or, for a zip, the first .sfbackup file inside it (needs zip.js). */
+  async function blobBytes(blob) {
+    const Z = NS.zip;
+    if (!Z || !(await Z.isZip(blob))) return blob.stream();
+    const list = await Z.entries(blob);
+    const entry = list.find((e) => /\.sfbackup$/i.test(e.name) && !/(^|\/)(__MACOSX|\.)/.test(e.name)) || null;
+    if (!entry) throw new Error('This zip file has no Spellforge backup in it.');
+    // Nothing from a zip is ever written as a file, but a zip that looks made to cause trouble
+    // (unsafe names, a backup far too big, or one that would grow without end) isn't opened.
+    const G = NS.guard;
+    if (!G) throw new Error('load guard.js before reading a backup: nothing is read without the safety check');
+    const problem = G.zipEntryProblem(entry, list.length);
+    if (problem) throw new Error(problem);
+    return G.capStream(await Z.openEntry(blob, entry), entry.size);
+  }
+
   function lineSource(input) {
     if (input && typeof input.lines === 'function') return input;
     if (typeof input === 'string')
       return {
         async *lines() {
-          const state = { carry: '' };
+          const state = { carry: '', n: 0 };
           yield* splitLines(input, state);
           if (state.carry) yield state.carry;
         },
@@ -295,7 +307,7 @@
       return {
         async *lines() {
           const reader = (await blobBytes(input)).pipeThrough(new TextDecoderStream()).getReader();
-          const state = { carry: '' };
+          const state = { carry: '', n: 0 };
           try {
             for (;;) {
               const { value, done } = await reader.read();
@@ -351,17 +363,20 @@
     if (b.version === 1) return b.doc.legacy;
     const snap = { format: 'spellforge-snapshot', version: 1, takenAt: b.ls.takenAt, origin: b.ls.origin, idb: {}, localStorage: b.ls.values || {}, looseCards: b.ls.looseCards || {}, otherLocalStorageKeys: b.ls.otherLocalStorageKeys || 0, errors: b.ls.errors || [], unreadable: b.ls.unreadable || [] };
     let ended = false;
+    // Only the old app's own databases and stores are read; anything else in the file is skipped.
+    snap.idb = Object.create(null);
+    const known = (db, s) => typeof db === 'string' && Object.prototype.hasOwnProperty.call(LEGACY_STORES, db) && (s === undefined || LEGACY_STORES[db].includes(s));
     for await (const line of b.source.lines()) {
       if (line.startsWith('{"t":"db"')) {
         const o = JSON.parse(line);
-        snap.idb[o.db] = { version: o.version, stores: {} };
+        if (known(o.db) && !snap.idb[o.db]) snap.idb[o.db] = { version: o.version, stores: Object.create(null) };
       } else if (line.startsWith('{"t":"store"')) {
         const o = JSON.parse(line);
-        snap.idb[o.db].stores[o.s] = { keyPath: o.keyPath, autoIncrement: o.autoIncrement, rows: [] };
+        if (known(o.db, o.s) && snap.idb[o.db]) snap.idb[o.db].stores[o.s] = { keyPath: o.keyPath, autoIncrement: o.autoIncrement, rows: [] };
       } else if (line.startsWith('{"t":"r"')) {
         const o = JSON.parse(line);
         if (o.ref) throw new Error('This backup shares card text with its new-app part; restore it instead of reading the old part alone.');
-        snap.idb[o.db].stores[o.s].rows.push({ key: o.k, value: o.v });
+        if (known(o.db, o.s) && snap.idb[o.db] && snap.idb[o.db].stores[o.s]) snap.idb[o.db].stores[o.s].rows.push({ key: o.k, value: o.v });
       } else if (line.startsWith('{"t":"end"')) ended = true;
     }
     if (!ended) throw new Error('This backup file is cut short.');
@@ -382,10 +397,14 @@
    * A row whose text was written once (ref) gets it back from where the new app's part put it.
    */
   function fileLegacySource(b, resolveRef) {
+    const plain = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : {});
+    const rejected = []; // rows that couldn't be read: quarantined by the run, as their text
+    const seenBad = new Set();
     return {
       dbs: {},
-      ls: { values: { ...(b.ls.values || {}) }, cards: { ...(b.ls.looseCards || {}) }, others: [] },
+      ls: { values: { ...plain(b.ls.values) }, cards: { ...plain(b.ls.looseCards) }, others: [] },
       errors: [],
+      rejected,
       unreadable: Array.isArray(b.ls.unreadable) ? b.ls.unreadable : [],
       readStore: (dbName, store, batchSize = 25) =>
         (async function* () {
@@ -393,9 +412,24 @@
           let batch = [];
           for await (const line of b.source.lines()) {
             if (!line.startsWith(prefix)) continue;
-            const o = JSON.parse(line);
-            const value = decode(o.v);
-            if (o.ref) value.json = await resolveRef(o.ref);
+            let o;
+            let value;
+            try {
+              o = JSON.parse(line);
+              value = decode(o.v);
+              if (o.ref) {
+                if (!value || typeof value !== 'object' || typeof o.ref !== 'string') throw new Error('a row refers to text in a way Spellforge never writes');
+                value.json = await resolveRef(o.ref);
+              }
+            } catch (err) {
+              // One bad row doesn't stop the rest: it is kept (as its text) and reported.
+              const fp = fingerprint(line);
+              if (!seenBad.has(fp) && rejected.length < 10000) {
+                seenBad.add(fp);
+                rejected.push({ db: dbName, store, line: line.length <= 64 * 1024 * 1024 ? line : line.slice(0, 1024), message: String((err && err.message) || err).slice(0, 200) });
+              }
+              continue;
+            }
             batch.push({ key: decode(o.k), value });
             if (batch.length >= batchSize) {
               yield batch;
@@ -418,7 +452,7 @@
     const target = await NS.migrate.idbTarget(env, targetName);
     try {
       const where = new Map(); // text fingerprint -> [store, id, field] where that text now is
-      const merged = { added: 0, kept: 0, same: 0 };
+      const merged = { added: 0, kept: 0, same: 0, held: 0, dropped: 0, why: [] };
       let summary = b.version === 1 ? b.doc.summary : null;
       let ended = b.version === 1;
       const nextRows =
@@ -428,14 +462,36 @@
             })()
           : (async function* () {
               for await (const line of b.source.lines()) {
-                if (line.startsWith('{"t":"n"')) yield JSON.parse(line);
-                else if (line.startsWith('{"t":"end"')) {
-                  summary = JSON.parse(line).summary;
+                if (line.startsWith('{"t":"n"')) {
+                  let row;
+                  try {
+                    row = JSON.parse(line);
+                  } catch (err) {
+                    row = { bad: line, message: String((err && err.message) || err) };
+                  }
+                  yield row;
+                } else if (line.startsWith('{"t":"end"')) {
+                  try {
+                    const o = JSON.parse(line);
+                    summary = o && typeof o.summary === 'object' ? o.summary : null;
+                  } catch {}
                   ended = true;
                 }
               }
             })();
-      for await (const { s: store, v } of nextRows) await mergeNextRecord(target, store, decode(v), merged, where);
+      const now = Date.now();
+      for await (const row of nextRows) {
+        let rec;
+        try {
+          if (row.bad !== undefined) throw new Error(row.message);
+          rec = decode(row.v);
+        } catch (err) {
+          // A row that can't be read is kept as its text (quarantine) and the rest goes on.
+          await holdRow(target, 'file', 'new-app part', { line: typeof row.bad === 'string' ? row.bad : JSON.stringify(row.v ?? null) }, [{ code: 'unreadable', where: 'new-app part', detail: String((err && err.message) || err).slice(0, 120) }], merged, now);
+          continue;
+        }
+        await mergeNextRecord(target, row.s, rec, merged, where, now);
+      }
       if (!ended) throw new Error('This backup file is cut short (it may not have finished downloading). Nothing from its old-app part was restored.');
 
       const resolveRef = async (fp) => {
@@ -453,12 +509,56 @@
     }
   }
 
-  /** One record of the new app's part: added if missing; never replaces what is there. */
-  async function mergeNextRecord(target, store, rec, merged, where) {
-    if (store === 'meta' || !NS.migrate.TARGET_STORES[store]) return;
+  /** Keeps a record that failed the safety check in quarantine (never replacing anything). */
+  async function holdRow(target, store, itemId, rec, reasons, merged, now) {
+    const G = NS.guard;
+    const row = G.quarantineRow(store, itemId, rec, reasons, now, fingerprint, { from: 'backup file' });
+    if (!(await target.get('quarantine', row.id))) await target.put('quarantine', row);
+    merged.held++;
+    if (merged.why.length < 100) merged.why.push({ store, item: row.itemId && row.itemId.slice(0, 120), why: G.describe(reasons) });
+    return row;
+  }
+
+  /**
+   * One record of the new app's part: added if missing; never replaces what is there. It is
+   * reduced to the fields its store has and must pass the safety check (guard.js) first; one
+   * that doesn't is kept in quarantine instead.
+   */
+  async function mergeNextRecord(target, store, rec, merged, where, now = Date.now()) {
+    const G = NS.guard;
+    if (!G) throw new Error('load guard.js before restoring: nothing is restored without the safety check');
+    if (typeof store !== 'string' || store === 'meta' || !Object.prototype.hasOwnProperty.call(NS.migrate.TARGET_STORES, store)) {
+      merged.dropped++;
+      return;
+    }
+    const clean = G.cleanNextRecord(store, rec);
+    if (!clean) {
+      await holdRow(target, store, null, rec, [{ code: 'bad-shape', where: store }], merged, now);
+      return;
+    }
+    if (clean.dropped.length) merged.dropped++;
+    rec = clean.rec;
     const idField = NS.migrate.TARGET_STORES[store];
-    if (!rec || rec[idField] == null) return;
     const id = rec[idField];
+    if (typeof id !== 'string' && typeof id !== 'number') {
+      await holdRow(target, store, null, rec, [{ code: 'bad-shape', where: `${store} id` }], merged, now);
+      return;
+    }
+    if (store === 'quarantine') {
+      // Already held back where it came from: it stays held back here.
+      if (!(await target.get('quarantine', id))) {
+        await target.put('quarantine', rec);
+        merged.held++;
+      }
+      return;
+    }
+    const reasons = await G.checkRecord(store, rec);
+    if (reasons.length) {
+      const row = await holdRow(target, store, id, rec, reasons, merged, now);
+      // The old-app part may point at this text: it is found in quarantine (and held back there too).
+      if (typeof rec.raw === 'string') where.set(fingerprint(rec.raw), ['quarantine', row.id, 'record']);
+      return;
+    }
     const content = (r) => (r && typeof r.raw === 'string' ? r.raw : JSON.stringify(r ? r.rawRecord ?? r.raw ?? r.value ?? r.record ?? null : null));
     const hasText = typeof rec.raw === 'string';
     const have = await target.get(store, id);

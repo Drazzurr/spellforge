@@ -58,42 +58,65 @@
     return { [TAG]: 'unknown', v: String(v) };
   }
 
-  function decode(v) {
+  // Field names are copied as plain data: a field called "__proto__" stays a field and never
+  // becomes the object's prototype (backups are files anyone could have edited).
+  function setOwn(out, k, val) {
+    if (k === '__proto__') Object.defineProperty(out, k, { value: val, enumerable: true, writable: true, configurable: true });
+    else out[k] = val;
+  }
+  const MAX_DEPTH = 200;
+  /** Decodes a value read from JSON. Never calls anything the file names; nesting is limited. */
+  function decode(v, depth = 0) {
     if (v === null || typeof v !== 'object') return v;
-    if (Array.isArray(v)) return v.map(decode);
-    const t = v[TAG];
+    if (depth > MAX_DEPTH) throw new Error('This data is nested far deeper than anything Spellforge saves.');
+    if (Array.isArray(v)) return v.map((x) => decode(x, depth + 1));
+    const t = Object.prototype.hasOwnProperty.call(v, TAG) ? v[TAG] : undefined;
     if (t === undefined) {
       const out = {};
-      for (const k of Object.keys(v)) out[k] = decode(v[k]);
+      for (const k of Object.keys(v)) setOwn(out, k, decode(v[k], depth + 1));
       return out;
     }
+    const str = (x) => (typeof x === 'string' ? x : '');
+    try {
+      return decodeTagged(v, t, depth, str);
+    } catch (err) {
+      if (err && /nested far deeper/.test(err.message)) throw err;
+      return v; // a damaged tagged value is kept as it is rather than guessed at
+    }
+  }
+  function decodeTagged(v, t, depth, str) {
     switch (t) {
       case 'num':
-        return Number(v.v);
+        return Number(str(v.v));
       case 'undef':
         return undefined;
       case 'bigint':
-        return BigInt(v.v);
+        return /^-?\d{1,5000}$/.test(str(v.v)) ? BigInt(v.v) : v;
       case 'date':
-        return new Date(v.v);
+        return new Date(typeof v.v === 'number' ? v.v : NaN);
       case 'ab':
-        return b64.decode(v.b).buffer;
+        return b64.decode(str(v.b)).buffer;
       case 'view': {
-        const bytes = b64.decode(v.b);
-        const C = (typeof globalThis !== 'undefined' && globalThis[v.t]) || Uint8Array;
-        return new C(bytes.buffer, 0, bytes.byteLength / (C.BYTES_PER_ELEMENT || 1));
+        // Only the typed-array kinds browser storage holds; never a constructor the file names.
+        const bytes = b64.decode(str(v.b));
+        const name = TYPED.includes(v.t) ? v.t : 'Uint8Array';
+        const C = (typeof globalThis !== 'undefined' && typeof globalThis[name] === 'function' && globalThis[name]) || Uint8Array;
+        const per = C.BYTES_PER_ELEMENT || 1;
+        if (bytes.byteLength % per) return new Uint8Array(bytes.buffer, 0, bytes.byteLength);
+        return new C(bytes.buffer, 0, bytes.byteLength / per);
       }
       case 'blob':
-        return typeof Blob !== 'undefined' ? new Blob([b64.decode(v.b)], { type: v.type }) : b64.decode(v.b);
+        return typeof Blob !== 'undefined' ? new Blob([b64.decode(str(v.b))], { type: str(v.type).slice(0, 200) }) : b64.decode(str(v.b));
       case 'file':
-        return typeof File !== 'undefined' ? new File([b64.decode(v.b)], v.name, { type: v.type, lastModified: v.lastModified }) : b64.decode(v.b);
+        return typeof File !== 'undefined' ? new File([b64.decode(str(v.b))], str(v.name).slice(0, 1000), { type: str(v.type).slice(0, 200), lastModified: typeof v.lastModified === 'number' ? v.lastModified : 0 }) : b64.decode(str(v.b));
       case 'map':
-        return new Map(v.v.map(([k, x]) => [decode(k), decode(x)]));
+        return Array.isArray(v.v) ? new Map(v.v.filter(Array.isArray).map(([k, x]) => [decode(k, depth + 1), decode(x, depth + 1)])) : v;
       case 'set':
-        return new Set(v.v.map(decode));
+        return Array.isArray(v.v) ? new Set(v.v.map((x) => decode(x, depth + 1))) : v;
       case 'obj': {
+        if (!v.v || typeof v.v !== 'object' || Array.isArray(v.v)) return v;
         const out = {};
-        for (const k of Object.keys(v.v)) out[k] = decode(v.v[k]);
+        for (const k of Object.keys(v.v)) setOwn(out, k, decode(v.v[k], depth + 1));
         return out;
       }
       default:

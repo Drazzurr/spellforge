@@ -350,7 +350,7 @@ pub fn run_selftest(w: &WebviewWindow, has_cc: bool, library_dir: &Path) -> i32 
 
 /// Settings > Backup in the page: export (no dialog under --selftest), delete the card, import.
 const BACKUP_ROUND_TRIP: &str = r#"(async () => {
-  for (const f of ['sfm-codec.js', 'sfm-legacy-web.js', 'sfm-zip.js', 'sfm-backup.js', 'backup-zip.js'])
+  for (const f of ['sfm-codec.js', 'sfm-guard.js', 'sfm-legacy-web.js', 'sfm-zip.js', 'sfm-backup.js', 'backup-zip.js'])
     if (!window.SpellforgeBackupZip) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = '/__spellforge/' + f; s.onload = ok; s.onerror = () => no(new Error(f)); document.head.append(s); });
   const said = [];
   const ctx = {
