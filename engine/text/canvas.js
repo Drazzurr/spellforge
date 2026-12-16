@@ -30,8 +30,27 @@ export function newCanvas(w, h) {
 
 /** Resizes a canvas (which also resets its 2D context state). */
 export function resize(canvas, w, h) {
-  canvas.width = whole(w);
-  canvas.height = whole(h);
+  const W = whole(w);
+  const H = whole(h);
+  if (canvas.width === W && canvas.height === H && resetContext(canvas)) return;
+  canvas.width = W;
+  canvas.height = H;
+}
+
+/**
+ * Clears a canvas and puts its 2D drawing state back to the defaults, as setting its size does,
+ * but without the browser throwing the pixel memory away and allocating it again (much quicker
+ * for card-sized canvases). False when the context can't do it (then set the size instead).
+ */
+export function resetContext(canvas) {
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx || typeof ctx.reset !== 'function') return false;
+    ctx.reset();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Card Conjurer's named-colour substitutions for tinted symbols (first occurrence of each). */
