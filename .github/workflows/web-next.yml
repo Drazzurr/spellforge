@@ -48,3 +48,7 @@ jobs:
         env:
           LIVE_DIR: ${{ github.workspace }}/live-site
           BASES: /spellforge-phone/next/,/spellforge-next/
+      - name: S12 - the new app replaces the live web app at its address (go-live check)
+        run: node test/web-next/s12-main.mjs
+        env:
+          LIVE_DIR: ${{ github.workspace }}/live-site

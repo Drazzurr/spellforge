@@ -1,9 +1,14 @@
 'use strict';
 /**
- * Builds the TEST version of the phone web app (new editor + new engine) into web-next/dist/.
+ * Builds the phone web app with the new editor + new engine into web-next/dist/.
  *
- *   BASE=/spellforge-phone/next/ node web-next/build.js      (default BASE)
- *   BASE=/spellforge-next/ node web-next/build.js
+ *   BASE=/spellforge-phone/next/ node web-next/build.js      the test version (default)
+ *   MAIN=1 node web-next/build.js                            the main app, at /spellforge-phone/
+ *
+ * MAIN=1 builds it to replace the old web app at its own address (BASE defaults to
+ * /spellforge-phone/): the old app's name and install id are kept, the test-version wording and
+ * "Delete this version's copy" are left out, and an editor opened before the first copy from the
+ * old app's storage goes to the launcher first (which makes that copy).
  *
  * BASE is the folder the site is served from; it must match where dist/ is deployed.
  * Spellforge's own files only: Card Conjurer is never copied here, the service worker
@@ -23,7 +28,8 @@ const crypto = require('node:crypto');
 const root = path.join(__dirname, '..');
 const src = path.join(__dirname, 'src');
 const dist = path.resolve(process.env.OUT || path.join(__dirname, 'dist'));
-const BASE = normalizeBase(process.env.BASE || '/spellforge-phone/next/');
+const MAIN = process.env.MAIN === '1';
+const BASE = normalizeBase(process.env.BASE || (MAIN ? '/spellforge-phone/' : '/spellforge-phone/next/'));
 // The Card Conjurer revision the apps use (read from the file, so the build needs no packages).
 const PINNED_REF = /const PINNED_REF = '([0-9a-f]{40})'/.exec(fs.readFileSync(path.join(root, 'src', 'main', 'cc-manager.js'), 'utf8'))?.[1];
 if (!PINNED_REF) throw new Error('src/main/cc-manager.js: PINNED_REF not found');
@@ -64,7 +70,7 @@ fs.cpSync(path.join(root, 'web', 'src', 'icons'), path.join(dist, 'icons'), { re
 fs.copyFileSync(path.join(src, 'index.html'), path.join(dist, 'index.html'));
 fs.copyFileSync(path.join(src, 'app.js'), path.join(dist, 'app.js'));
 fs.copyFileSync(path.join(src, 'next.css'), path.join(dist, 'next.css'));
-{
+if (!MAIN) {
   // Its own name and id, so a phone keeps it apart from the live app when both are installed.
   const m = JSON.parse(fs.readFileSync(path.join(dist, 'manifest.webmanifest'), 'utf8'));
   m.name = 'Spellforge Test';
@@ -102,6 +108,52 @@ fs.mkdirSync(migrateDir, { recursive: true });
 for (const f of ['codec.js', 'legacy-web.js', 'migrate.js', 'zip.js', 'backup.js', 'autorun.js']) fs.copyFileSync(path.join(root, 'migrate', 'src', f), path.join(migrateDir, f));
 fs.copyFileSync(path.join(root, 'migrate', 'page', 'check.html'), path.join(migrateDir, 'check.html'));
 fs.copyFileSync(path.join(src, 'migrate-runner.html'), path.join(migrateDir, 'runner.html'));
+
+// ------------------------------------------------------------------ main app wording (MAIN=1)
+// The test version's sources say "test version" and "main app"; as the main app they speak of
+// "Spellforge" and "the older Spellforge app" (the old app's storage it copies from). Every
+// change must hit, so a reworded source fails the build instead of shipping test wording.
+if (MAIN) {
+  const edit = (rel, pairs) => {
+    const f = path.join(dist, rel);
+    let t = fs.readFileSync(f, 'utf8');
+    for (const [from, to] of pairs) {
+      if (!t.includes(from)) throw new Error(`MAIN build: "${from}" not found in ${rel}`);
+      t = t.split(from).join(to);
+    }
+    fs.writeFileSync(f, t);
+  };
+  // Deleting "this version's copy" would delete the main app's cards: not offered.
+  edit('__spellforge/migrate/autorun.js', [["\n        <button type=\"button\" data-act=\"delete\">Delete this version's copy</button>", ''], ["el.querySelector('[data-act=\"delete\"]').addEventListener(", "el.querySelector('[data-act=\"delete\"]')?.addEventListener("]]);
+  edit('app.js', [
+    [", Delete this version\\'s copy'", "'"],
+    ["rows.push({ icon: 'info', label: 'This is the test version', sub: 'It copies your cards from the main Spellforge app on this device and never changes them there. Sync is off here.' });", "rows.push({ icon: 'info', label: 'Sync', sub: 'Sync is off in the web app for now. To move cards to another device, use Backup.' });"],
+    ["`(test version, build ${pong.version})` : '(test version)'", "`(build ${pong.version})` : ''"],
+    ["in the main app or the test version.", 'in Spellforge (the older app or the new one).'],
+    ['in the Spellforge test version (web).', 'in Spellforge (web).'],
+    ["label: 'Your cards from the main app'", "label: 'Your cards from the older Spellforge'"],
+  ]);
+  edit('index.html', [['<title>Spellforge Test</title>', '<title>Spellforge</title>']]);
+  edit('__spellforge/migrate/check.html', [
+    ['<title>Spellforge Test: your cards</title>', '<title>Spellforge: your cards</title>'],
+    ['<h1>Your cards in Spellforge Test</h1>', '<h1>Your cards from the older Spellforge</h1>'],
+    ['<h2>Copy into the test version</h2>', '<h2>Copy into Spellforge</h2>'],
+  ]);
+  const phrases = [
+    ["this test version's", "Spellforge's"], ['this test version', 'Spellforge'], ['the test version', 'Spellforge'], ['Spellforge test tabs', 'Spellforge tabs'],
+    ['the main Spellforge app', 'the older Spellforge app'], ["the main app's", "the older app's"], ['the main app', 'the older Spellforge app'], ['The main app', 'The older Spellforge app'],
+    ["This version's", "Spellforge's"], ["this version's", "Spellforge's"], ['This version', 'Spellforge'], ['into this version', 'into Spellforge'], ['this version', 'Spellforge'],
+  ];
+  const visible = ['app.js', 'index.html', '__spellforge/migrate/check.html', '__spellforge/migrate/autorun.js'];
+  for (const rel of visible) {
+    const f = path.join(dist, rel);
+    // Only quoted text and markup lines change; comments keep their wording.
+    const out = fs.readFileSync(f, 'utf8').split('\n').map((line) => (/^\s*(\/\/|\*|\/\*)/.test(line) ? line : phrases.reduce((l, [a, b]) => l.split(a).join(b), line)));
+    fs.writeFileSync(f, out.join('\n'));
+    const left = out.filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && /test version|Spellforge Test|main app/i.test(l));
+    if (left.length) throw new Error(`MAIN build: test wording left in ${rel}:\n${left.join('\n')}`);
+  }
+}
 
 // ------------------------------------------------------------------ the creator page
 // Card Conjurer's site stylesheet holds the card fonts' @font-face rules; the newest one is used.
@@ -191,9 +243,10 @@ const sw = fs
   .replace('__SHELL_VERSION__', version)
   .replace('__CC_STYLE__', ccStyle)
   .replace('__BUILD_BASE__', BASE)
+  .replace('__MAIN__', String(MAIN))
   .replace('__SHELL_FILES__', JSON.stringify(files));
-if (/__(CC_REF|SHELL_VERSION|CC_STYLE|BUILD_BASE|SHELL_FILES)__/.test(sw)) throw new Error('sw.js: a placeholder was not filled in');
+if (/__(CC_REF|SHELL_VERSION|CC_STYLE|BUILD_BASE|SHELL_FILES|MAIN)__/.test(sw)) throw new Error('sw.js: a placeholder was not filled in');
 fs.writeFileSync(path.join(dist, 'sw.js'), sw);
-fs.writeFileSync(path.join(dist, 'build-info.json'), `${JSON.stringify({ base: BASE, shell: version, ccRef: PINNED_REF, files: files.length }, null, 2)}\n`);
-console.log(`web-next/dist built for ${BASE}: ${files.length} files, shell ${version}, Card Conjurer ${PINNED_REF.slice(0, 7)} (downloaded on the device)`);
-module.exports = { BASE, version };
+fs.writeFileSync(path.join(dist, 'build-info.json'), `${JSON.stringify({ base: BASE, main: MAIN, shell: version, ccRef: PINNED_REF, files: files.length }, null, 2)}\n`);
+console.log(`web-next/dist built ${MAIN ? 'as the MAIN app ' : ''}for ${BASE}: ${files.length} files, shell ${version}, Card Conjurer ${PINNED_REF.slice(0, 7)} (downloaded on the device)`);
+module.exports = { BASE, MAIN, version };

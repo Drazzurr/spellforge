@@ -25,6 +25,8 @@ const CC_STYLE = '__CC_STYLE__';
 const SHELL_VERSION = '__SHELL_VERSION__';
 const SHELL_FILES = __SHELL_FILES__;
 const BUILD_BASE = '__BUILD_BASE__';
+/** true when built as the main app (web-next/build.js MAIN=1), replacing the old web app at its address. */
+const MAIN = __MAIN__;
 const SHELL_CACHE = `sfn-shell-${SHELL_VERSION}`;
 const CC_CACHE = `sfn-cc-${CC_REF.slice(0, 12)}`;
 /** The live app's caches for the same Card Conjurer revision and extras: read-only here. */
@@ -106,7 +108,12 @@ self.addEventListener('fetch', (event) => {
   rel = rel.startsWith(BASE) ? rel.slice(BASE.length) : rel.replace(/^\//, '');
   const top = rel.split('/')[0];
   // The new editor's page is this app's own (built from the editor and engine), not Card Conjurer's.
-  if (rel === 'creator' || rel === 'creator/' || rel === 'creator/index.html') return event.respondWith(editorPage(req));
+  if (rel === 'creator' || rel === 'creator/' || rel === 'creator/index.html') {
+    // As the main app: a page of the old app still open when this version arrived can open the
+    // editor before the launcher has copied the old app's cards. Send it to the launcher first.
+    if (MAIN && req.mode === 'navigate') return event.respondWith(copyStarted().then((ok) => (ok ? editorPage(req) : Response.redirect(BASE, 302))));
+    return event.respondWith(editorPage(req));
+  }
   if (rel === '' || rel === 'index.html' || top === '__spellforge' || SHELL_FILES.includes(rel)) {
     if (rel === '__spellforge/library-snapshot.js') return event.respondWith(librarySnapshot(url.searchParams.get('open')));
     if (rel === '__spellforge/cc-fonts.css') return event.respondWith(fontsCss());
@@ -277,6 +284,20 @@ function openNextDb() {
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
   });
+}
+
+/** Has the launcher's copy from the old app's storage started here (it makes the 'meta' store)? */
+async function copyStarted() {
+  try {
+    const db = await openNextDb();
+    try {
+      return db.objectStoreNames.contains('meta');
+    } finally {
+      db.close();
+    }
+  } catch {
+    return true; // never keep anyone out of the editor because of this check
+  }
 }
 
 // Every card's name, but the text only of the card being opened, the auto-saved card and small
