@@ -52,7 +52,8 @@ speed update starts putting new versions in `hist:` rows next to the old `histor
 
 | File | What it does |
 |---|---|
-| `src/codec.js` | Turns any stored value (including binary) into JSON and back; fingerprints. |
+| `src/codec.js` | Turns any stored value (including binary) into JSON and back; fingerprints. Never builds anything a file names. |
+| `src/guard.js` | The import safety check (see Import safety). |
 | `src/legacy-web.js` | Reads the old web storage, read-only. Also reads a backup's snapshot. |
 | `src/migrate.js` | The migration: `run`, `verify`, `reconvert`, `libraryView`. |
 | `src/zip.js` | Streaming zip reader and writer (shared with the current app's zip export). |
@@ -70,7 +71,7 @@ speed update starts putting new versions in `hist:` rows next to the old `histor
 node migrate/build.js web-test/dist/__migrate
 ```
 
-Load `codec.js`, `legacy-web.js`, `migrate.js`, `zip.js`, `backup.js`, `autorun.js` in that order, then:
+Load `codec.js`, `guard.js`, `legacy-web.js`, `migrate.js`, `zip.js`, `backup.js`, `autorun.js` in that order (nothing is copied or restored without `guard.js`), then:
 
 ```js
 SpellforgeMigrate.start({ targetName: 'spellforge-next', converter: SpellforgeEngine.converter });
@@ -163,6 +164,35 @@ When Jacob says the test version is ready:
    then, a backup from the test version restored into the new one does the same.)
 3. The old databases stay where they are as a fallback. Removing them is a separate,
    later decision for Jacob.
+
+## Import safety
+
+Everything that comes from the old app or a backup file is treated as data someone may have
+tampered with. Nothing in it is ever run. Each record is checked (`guard.js`) just before it is
+written, on every path: the live migration (IndexedDB and localStorage), backup restore (both
+parts, plain or zipped) and the desktop library import.
+
+- **Cards:** must be JSON objects shaped like a card (size within 8192 px; frames, masks and text
+  boxes of the right kinds). Refused: HTML that could run (`<script>`, `<img onerror>`, `<iframe>`,
+  `<svg>` and the like), `javascript:`-style and local-system addresses (also when hidden with
+  entities, `%3A` or tabs), `data:` addresses that aren't pictures, fonts or plain text,
+  `__proto__`/`constructor` keys, nesting past 64 levels, and anything far bigger than Spellforge
+  saves. Card text is never rewritten, so a card that passes is byte-identical to the original.
+- **Pictures and fonts:** checked by what the file really is (PNG, JPEG, GIF, WebP, BMP, ICO,
+  TIFF, HEIF/AVIF; TTF, OTF, WOFF, WOFF2, TTC), not by the name it claims. SVG only without script.
+- **Settings:** all are kept, the known ones are checked against their real shape
+  (`SAFE_SETTINGS`), and the new app only ever applies the ones it knows.
+- **Backup rows:** only the new app's stores, only the fields each store has (`STORE_FIELDS`);
+  `meta` rows and unknown stores are dropped. A line that can't be read is kept as text.
+- **Zip files:** unsafe names, more than 10,000 entries, a backup over 8 GB, or a file that would
+  grow more than 1100 times are refused; reading stops as soon as more comes out than the entry
+  says it holds. Nothing from a zip is ever written as a file.
+
+A record that fails is never thrown away: it goes to the `quarantine` store
+(`{ id, store, itemId, record, reasons, at, source }`, kept whole, never listed or loaded) with a
+plain reason, the run's report counts it (`stats.quarantined`, `stats.held`), and Settings says how
+many were kept aside. `verify()` counts quarantined items as kept, not missing. The target database
+is version 3 for this store. Records already copied and unchanged are not checked again.
 
 ## Running the tests
 

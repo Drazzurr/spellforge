@@ -7,7 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { fresh, REPO } = require('./helpers/env');
-const { cardFrom, presets } = require('./helpers/seed');
+const { cardFrom, presets, PNG } = require('./helpers/seed');
 // The desktop app's own library code (live, branch phase1-desktop-shell).
 const { Library } = require(path.join(REPO, 'src', 'main', 'library.js'));
 const { readDesktopLibrary, encodeSnapshot, stampToMs } = require('../src/desktop-library');
@@ -78,7 +78,7 @@ test('desktop library: the browser storage exported inside Electron is merged in
   let M = fresh();
   // Pretend the Electron page had My frames and decks (web reader output, as the app exports it).
   const { putRaw } = require('./helpers/seed');
-  await putRaw('spellforge-frames', 'styles', { id: 'f1', name: 'Gold Frame', createdAt: 1, frame: 'data:image/png;base64,AAAA' });
+  await putRaw('spellforge-frames', 'styles', { id: 'f1', name: 'Gold Frame', createdAt: 1, frame: PNG });
   localStorage.setItem('sf-decks', '[{"id":"d","name":"Deck","cards":[]}]');
   const browser = await M.legacyWeb.snapshot();
   M = fresh();

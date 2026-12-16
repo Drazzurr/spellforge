@@ -10,13 +10,13 @@
  *   SpellforgeMigrate.panel(el, opts)
  *     Fills `el` with the Settings rows: what was moved, Back up everything, Restore a backup.
  *
- * Needs codec.js, legacy-web.js, migrate.js and backup.js loaded first. Nothing here writes
+ * Needs codec.js, guard.js, legacy-web.js, migrate.js and backup.js loaded first. Nothing here writes
  * to the old app's databases or localStorage keys.
  */
 (function (root) {
   'use strict';
   const NS = root.SpellforgeMigrate;
-  if (!NS || !NS.migrate || !NS.backup) throw new Error('load codec.js, legacy-web.js, migrate.js and backup.js before autorun.js');
+  if (!NS || !NS.guard || !NS.migrate || !NS.backup) throw new Error('load codec.js, guard.js, legacy-web.js, migrate.js and backup.js before autorun.js');
   const DEFAULT_TARGET = 'spellforge-next';
   let running = null;
 
@@ -143,7 +143,7 @@
       const run = runs.sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0))[0] || null;
       if (!run) return null;
       const counts = {};
-      for (const s of ['cards', 'history', 'trash']) counts[s] = (await T.keys(s)).length;
+      for (const s of ['cards', 'history', 'trash', 'quarantine']) counts[s] = (await T.keys(s)).length;
       return { run, counts };
     } finally {
       T.close();
@@ -180,13 +180,15 @@
 
   const say = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
+  /** The sentence about items the safety check kept aside (they are saved, but never opened). */
+  const heldText = (n) => (n > 0 ? ` ${n === 1 ? '1 item was' : `${n} items were`} kept aside because ${n === 1 ? 'it' : 'they'} didn't pass the safety check (for example code hidden in a card). ${n === 1 ? 'It is' : 'They are'} saved, but never opened.` : '');
   const size = (b) => (b >= 1024 * MB ? `${(b / 1024 / MB).toFixed(1)} GB` : `${Math.round(b / MB)} MB`);
   function describe(last, latest) {
     if (latest && latest.status === 'no-space') return `There isn't enough free space on this device to copy your cards into this version (this site uses ${size(latest.usage)} of ${size(latest.quota)}). Nothing was copied and the main app is unaffected. It will try again tomorrow.`;
     if (latest && latest.status === 'waiting') return latest.reason === 'copy-deleted' ? "This version's copy was deleted. It will be made again tomorrow, or now with Copy again." : 'The device ran out of space while copying, so this version stopped to leave room for the main app. It will try again tomorrow.';
     if (!last) return 'Your cards have not been copied to this version yet.';
     const { run, counts } = last;
-    if (run.status === 'done') return `This version has ${counts.cards} cards, ${counts.history} older versions and ${counts.trash} deleted cards from the main app. Everything was checked and matches.`;
+    if (run.status === 'done') return `This version has ${counts.cards} cards, ${counts.history} older versions and ${counts.trash} deleted cards from the main app. Everything was checked and matches.${heldText(counts.quarantine || 0)}`;
     if (run.status === 'incomplete') return `This version has ${counts.cards} cards from the main app, but ${run.unreadable ? run.unreadable.length : 'some'} files could not be read. It will try them again next time.`;
     if (run.reason === 'storage-full') return 'The device ran out of space while copying, so this version stopped to leave room for the main app. It will try again tomorrow.';
     return 'Copying your cards did not finish. Nothing was changed in the main app, and this version will try again next time it opens.';
@@ -247,7 +249,8 @@
         const res = await restoreFile(file, { targetName, converter: opts.converter });
         const ok = !res.report || res.report.status === 'done';
         const now = await lastRun(targetName).catch(() => null);
-        note.textContent = ok ? `Restored. This version now has ${now ? now.counts.cards : 'all the'} cards; nothing you already had was replaced.` : 'The restore did not finish. Nothing you already had was changed.';
+        const held = ((res.merged && res.merged.held) || 0) + ((res.report && res.report.stats && res.report.stats.quarantined) || 0);
+        note.textContent = ok ? `Restored. This version now has ${now ? now.counts.cards : 'all the'} cards; nothing you already had was replaced.${heldText(held)}` : 'The restore did not finish. Nothing you already had was changed.';
         refresh();
       } catch (err) {
         note.textContent = String(err.message || err);
@@ -263,5 +266,6 @@
   NS.roomCheck = roomCheck;
   NS.panel = panel;
   NS.describe = describe;
+  NS.heldText = heldText;
   NS.DEFAULT_TARGET = DEFAULT_TARGET;
 })(typeof window !== 'undefined' ? window : globalThis);
