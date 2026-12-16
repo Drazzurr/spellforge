@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spellforge</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #141419; color: #e8e6f0; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0; }
+  p { margin: 0; color: #b9b5c9; max-width: 560px; }
+  .bar { width: 320px; height: 6px; border-radius: 3px; background: #2a2933; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: #8f7cf6; transition: width .2s; }
+  button { font: inherit; padding: 8px 18px; border-radius: 8px; border: 0; background: #8f7cf6; color: #fff; cursor: pointer; }
+  pre { max-width: 640px; max-height: 160px; overflow: auto; text-align: left; font-size: 12px; color: #c9a; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Bringing over your Spellforge things…</h1>
+  <p id="text">Copying your frame styles, fonts, templates, decks and settings from your old Spellforge app. The old app isn't changed.</p>
+  <div class="bar"><i id="bar"></i></div>
+  <pre id="details" hidden></pre>
+  <button id="go" hidden>Continue</button>
+</main>
+<script>
+(async () => {
+  const params = new URLSearchParams(location.search);
+  const next = params.get('next') || '/creator/';
+  const $ = (id) => document.getElementById(id);
+  const post = async (name, body) => {
+    const res = await fetch('/__host/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+    const text = await res.text();
+    if (!res.ok) throw new Error(text || 'error ' + res.status);
+    return JSON.parse(text);
+  };
+  const req = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+  const done = (tx) => new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error || new Error('aborted')); });
+
+  // old=1: the old (Electron) app's storage; test=1: My frames, My fonts and templates made only
+  // in the test version (Spellforge Test). The menu's "copy again" gives neither: the old app.
+  const want = (k, dflt) => (params.has(k) ? params.get(k) === '1' : dflt);
+  const fromOld = want('old', true);
+  const fromTest = want('test', false);
+  if (!fromOld && fromTest) {
+    $('text').textContent = 'Copying the frame styles, fonts and templates you made in Spellforge Test. Spellforge Test isn\'t changed.';
+  }
+  const openDb = (d) => new Promise((resolve, reject) => {
+    const r = indexedDB.open(d.name, Math.max(1, d.version));
+    r.onupgradeneeded = () => {
+      for (const s of d.stores) {
+        if (!r.result.objectStoreNames.contains(s.name)) r.result.createObjectStore(s.name, { keyPath: s.keyPath ?? undefined, autoIncrement: !!s.autoIncrement });
+      }
+    };
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+    r.onblocked = () => reject(new Error('the database is in use'));
+  });
+
+  const problems = [];
+  // Records the old app's files hold but that can't be read: they can never come over, so they
+  // are listed but don't make the import run again at every start.
+  const unreadable = [];
+  const counts = { settings: 0, records: 0 };
+  let held = 0;
+  if (fromOld) {
+  let data;
+  try {
+    data = await post('migration-browser-data');
+  } catch (err) {
+    problems.push('Reading the old app\'s data: ' + err.message);
+    data = { localStorage: {}, indexedDB: [], errors: [] };
+  }
+  problems.push(...(data.errors || []));
+
+  // Settings, decks, sets, favourites (never replacing anything this app already has).
+  for (const [k, v] of Object.entries(data.localStorage || {})) {
+    try {
+      if (localStorage.getItem(k) == null) { localStorage.setItem(k, v); counts.settings++; }
+    } catch (err) { problems.push(`Setting ${k}: ${err.message}`); }
+  }
+
+  // My frames, My fonts, templates and the other databases.
+  const dbs = data.indexedDB || [];
+  const total = dbs.reduce((n, d) => n + d.stores.reduce((m, s) => m + s.records.length, 0), 0) || 1;
+  let seen = 0;
+  for (const d of dbs) {
+    try {
+      const db = await openDb(d);
+      for (const s of d.stores) {
+        for (const f of s.failed || []) unreadable.push(`${d.name}/${s.name} ${f}`);
+        if (!db.objectStoreNames.contains(s.name)) { problems.push(`${d.name}/${s.name}: store missing`); continue; }
+        if (s.keyPath == null) { problems.push(`${d.name}/${s.name}: records without a key path were skipped`); continue; }
+        // One record per transaction keeps memory low for big frame images.
+        for (const rec of s.records) {
+          const tx = db.transaction(s.name, 'readwrite');
+          const store = tx.objectStore(s.name);
+          const key = store.keyPath && typeof store.keyPath === 'string' ? rec[store.keyPath] : undefined;
+          const exists = key !== undefined && (await req(store.getKey(key))) !== undefined;
+          if (!exists) { store.put(rec); counts.records++; }
+          await done(tx);
+          seen++;
+          $('bar').style.width = Math.round((seen / total) * 100) + '%';
+        }
+        // Check: every old record is now here.
+        const tx = db.transaction(s.name, 'readonly');
+        const have = new Set((await req(tx.objectStore(s.name).getAllKeys())).map(String));
+        const missing = s.records.filter((r) => !have.has(String(r[s.keyPath])));
+        if (missing.length) problems.push(`${d.name}/${s.name}: ${missing.length} record(s) didn't copy`);
+      }
+      db.close();
+    } catch (err) {
+      problems.push(`${d.name}: ${err.message}`);
+    }
+  }
+  $('bar').style.width = '100%';
+
+  // Items that failed the safety check were kept aside by the app (never loaded): that's
+  // information, not a problem, so it doesn't make the import run again.
+  held = Number(data.held) || 0;
+  const oldAll = [...problems, ...unreadable];
+  await post('migration-done', { ok: oldAll.length === 0, onlyUnreadable: problems.length === 0, settings: counts.settings, records: counts.records, held, problems: oldAll }).catch(() => {});
+  }
+
+  // ---- Spellforge Test: add what isn't here yet; never replace anything.
+  if (fromTest) {
+    const tProblems = [];
+    const tUnreadable = [];
+    const tCounts = { records: 0, copies: 0 };
+    let t;
+    try {
+      t = await post('migration-test-browser-data');
+    } catch (err) {
+      tProblems.push('Reading Spellforge Test\'s data: ' + err.message);
+      t = { indexedDB: [], errors: [] };
+    }
+    tProblems.push(...(t.errors || []));
+    held += Number(t.held) || 0;
+    // The same record whatever order its fields were stored in.
+    const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((n) => [n, x[n]])) : x));
+    const COPY = ' (Spellforge Test)';
+    for (const d of t.indexedDB || []) {
+      let db = null;
+      try {
+        db = await openDb(d);
+        for (const s of d.stores) {
+          for (const f of s.failed || []) tUnreadable.push(`Spellforge Test ${d.name}/${s.name} ${f}`);
+          if (!s.records.length) continue;
+          if (!db.objectStoreNames.contains(s.name)) { tProblems.push(`Spellforge Test ${d.name}/${s.name}: store missing`); continue; }
+          if (typeof s.keyPath !== 'string') { tProblems.push(`Spellforge Test ${d.name}/${s.name}: records without a key path were skipped`); continue; }
+          const kp = s.keyPath;
+          for (const rec of s.records) {
+            const key = rec[kp];
+            const tx = db.transaction(s.name, 'readwrite');
+            const store = tx.objectStore(s.name);
+            const have = key === undefined ? undefined : await req(store.get(key));
+            if (key === undefined) tProblems.push(`Spellforge Test ${d.name}/${s.name}: a record without an id was skipped`);
+            else if (have === undefined) { store.put(rec); tCounts.records++; }
+            else if (canon(have) !== canon(rec)) {
+              // A different one with the same id: added as a copy, this app's own stays as it is.
+              if (typeof key !== 'string') tProblems.push(`Spellforge Test ${d.name}/${s.name} ${key}: differs from the one here and has a number for an id, so it was left out`);
+              else {
+                for (let n = 1; n < 100; n++) {
+                  const id = `${key}-test${n > 1 ? n : ''}`;
+                  // Frame styles and templates show their name: mark the copy. Fonts keep theirs (cards use it).
+                  const copy = { ...rec, [kp]: id };
+                  if (s.name !== 'fonts' && typeof rec.name === 'string') copy.name = rec.name + COPY + (n > 1 ? ` ${n}` : '');
+                  const there = await req(store.get(id));
+                  if (there === undefined) { store.put(copy); tCounts.copies++; break; }
+                  if (canon(there) === canon(copy)) break; // added on an earlier start
+                }
+              }
+            }
+            await done(tx);
+          }
+        }
+      } catch (err) {
+        tProblems.push(`Spellforge Test ${d.name}: ${err.message}`);
+      } finally {
+        if (db) db.close();
+      }
+    }
+    const tAll = [...tProblems, ...tUnreadable];
+    await post('migration-test-done', { ok: tAll.length === 0, onlyUnreadable: tProblems.length === 0, records: tCounts.records, copies: tCounts.copies, held: Number(t.held) || 0, problems: tAll }).catch(() => {});
+    problems.push(...tProblems);
+    unreadable.push(...tUnreadable);
+  }
+
+  const all = [...problems, ...unreadable];
+  if (held && !all.length) {
+    $('title').textContent = 'Everything else came over';
+    $('text').textContent = `${held} item${held === 1 ? '' : 's'} from the older Spellforge ${fromTest ? 'or Spellforge Test ' : ''}didn't pass the safety check (for example a script or something that isn't really a picture or font), so ${held === 1 ? 'it was' : 'they were'} kept aside in the library's quarantine folder and not loaded. Your original Spellforge isn't changed.`;
+    $('go').hidden = false;
+    $('go').onclick = () => location.replace(next);
+    return;
+  }
+  if (!all.length) {
+    location.replace(next);
+    return;
+  }
+  $('title').textContent = 'Some things weren\'t brought over';
+  $('text').textContent = problems.length
+    ? 'Your old Spellforge app isn\'t changed. If it is open, close it. Spellforge will try again the next time it starts, or use File > Copy Frames, Fonts and Settings from the Old Spellforge. The details are also in Help > Open Log Folder.'
+    : 'These couldn\'t be read from the old Spellforge\'s files, so they can\'t be copied. Everything else came over, and the old Spellforge app isn\'t changed. The details are also in Help > Open Log Folder.';
+  $('details').textContent = all.join('\n');
+  $('details').hidden = false;
+  $('go').hidden = false;
+  $('go').onclick = () => location.replace(next);
+})();
+</script>
+</body>
+</html>

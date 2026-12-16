@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'">
+<title>Spellforge</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; padding:20px; font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; background:#24242c; color:#f5f5f7; -webkit-font-smoothing:antialiased; }
+  p { margin:0 0 10px; white-space:pre-wrap; }
+  input { width:100%; box-sizing:border-box; font:inherit; height:40px; padding:0 12px; border-radius:10px; border:1px solid #3c3d46; background:#141419; color:#f5f5f7; }
+  input:focus { outline:none; border-color:#d7ab58; box-shadow:0 0 0 3px #d7ab581f; }
+  .row { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+  button { font:600 14px inherit; font-family:inherit; height:40px; padding:0 18px; border-radius:10px; border:1px solid #3c3d46; background:#202128; color:#f5f5f7; cursor:pointer; }
+  button:hover { border-color:#d7ab58; }
+  #ok { background:#d7ab58; border-color:#d7ab58; color:#1c170e; font-weight:700; }
+</style>
+</head>
+<body>
+<p id="msg"></p>
+<input id="val" autofocus>
+<div class="row"><button id="cancel">Cancel</button><button id="ok">OK</button></div>
+<script>
+  const q = new URLSearchParams(location.search);
+  document.getElementById('msg').textContent = q.get('message') || '';
+  const input = document.getElementById('val');
+  input.value = q.get('value') || '';
+  input.select();
+  const answer = (v) => window.spellforgeHost.promptAnswer(q.get('id'), v);
+  document.getElementById('ok').onclick = () => answer(input.value);
+  document.getElementById('cancel').onclick = () => answer(null);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') answer(input.value); if (e.key === 'Escape') answer(null); });
+</script>
+</body>
+</html>
