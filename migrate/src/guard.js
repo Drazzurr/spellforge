@@ -31,8 +31,8 @@
 
   const MiB = 1024 * 1024;
   const LIMITS = Object.freeze({
-    cardText: 96 * MiB, // one card's JSON, art included as data URLs
-    dataUrl: 64 * MiB, // one picture as a data URL
+    cardText: 256 * MiB, // one card's JSON, art included as data URLs
+    dataUrl: 128 * MiB, // one picture as a data URL
     fontBytes: 32 * MiB, // one font file
     plainString: 4 * MiB, // any other string
     svgText: 8 * MiB, // an SVG picture's own text
@@ -84,13 +84,15 @@
   }
 
   // ------------------------------------------------------------------ text checks
-  // Tags that run code or load other content when text reaches a page as HTML.
-  const DANGER_TAG = /<\s*\/?\s*(script|iframe|frame|frameset|object|embed|applet|svg|math|img|image|video|audio|source|track|picture|link|meta|style|base|form|input|button|textarea|select|template|portal|noscript|marquee|isindex|body|html|head|xml|xss)(?=[\s/>]|$)/i;
-  // Any tag with an event handler or another attribute that runs code.
-  const HANDLER = /<[a-z!?\/][^>]*?[\s"'\/](on[a-z]+|formaction|srcdoc|xlink:href|href|src|action|style)\s*=/i;
+  // Tags that run code or load other content when text reaches a page as HTML. A browser only
+  // reads "<" as a tag when a letter (or "/" and a letter) follows straight away, so rules text
+  // like "power < base power" is plain text.
+  const DANGER_TAG = /<\/?(script|iframe|frame|frameset|object|embed|applet|svg|math|img|image|video|audio|source|track|picture|link|meta|style|base|form|input|button|textarea|select|template|portal|noscript|marquee|isindex|body|html|head|xml|xss)(?=[\s/>]|$)/i;
+  // Any tag with an event handler or another attribute that runs code. ([^<>] keeps it linear.)
+  const HANDLER = /<[a-z!?\/][^<>]*?[\s"'\/](on[a-z]+|formaction|srcdoc|xlink:href|href|src|action|style)\s*=/i;
   const SCRIPT_SCHEME = /(?:^|[^a-z0-9+.\-])(?:java|vb|live|j)script\s*:|(?:^|[^a-z0-9+.\-])mocha\s*:/i;
   const FILE_SCHEME = /(?:^|[^a-z0-9+.\-])(?:file|filesystem|jar|view-source|chrome|chrome-extension|moz-extension|ms-appx|ms-appx-web|res|resource|ms-settings|ms-msdt|search-ms)\s*:\s*(?:\/|\\)/i;
-  const DATA_URL = /(?:^|[^a-z0-9+.\-])data\s*:\s*([a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)?((?:\s*;\s*[a-z0-9_.-]+(?:\s*=\s*[^;,]*)?)*)\s*,/gi;
+  const DATA_URL = /(?:^|[^a-z0-9+.\-])data\s*:\s*([a-z][a-z0-9!#$&^_.+-]*\/[a-z0-9!#$&^_.+-]+)?((?:\s*;\s*[a-z0-9_.-]+(?:\s*=\s*[^;,]*)?)*)\s*,/gi;
 
   const IMAGE_TYPES = /^image\/(png|apng|jpeg|jpg|pjpeg|gif|webp|avif|bmp|x-ms-bmp|x-bmp|x-icon|vnd\.microsoft\.icon|heic|heif|tiff)$/;
   const FONT_TYPES = /^(font\/(ttf|otf|woff|woff2|sfnt|collection)|application\/(font-woff|font-woff2|x-font-woff|x-font-ttf|x-font-otf|x-font-truetype|x-font-opentype|vnd\.ms-opentype|font-sfnt|x-font|font|octet-stream))$/;
@@ -181,7 +183,8 @@
   // ------------------------------------------------------------------ SVG
   const SVG_BAD = [
     /<\s*(script|foreignObject|iframe|embed|object|audio|video|handler|listener|a)(?=[\s/>]|$)/i,
-    /<!\s*(ENTITY|DOCTYPE)/i,
+    /<!\s*ENTITY/i,
+    /<!\s*DOCTYPE[^>]*\[/i, // a plain DOCTYPE line is fine; one with its own definitions isn't
     /[\s"'\/]on[a-z]+\s*=/i,
     /(?:^|[\s"'])(?:xlink:)?href\s*=\s*["']?\s*(?!#|data:image\/(?:png|jpe?g|gif|webp)[;,])/i,
     /<\s*(set|animate|animateTransform|animateMotion)\b[^>]*attributeName\s*=\s*["']?\s*(?:xlink:)?href/i,
@@ -198,6 +201,7 @@
   // ------------------------------------------------------------------ data: addresses
   /** Checks every data: address in a string. `font`: fonts are expected here. */
   const STOP = /["')\s]/g;
+  const B64_ONLY = /^[A-Za-z0-9+\/_\-\s]*=*\s*$/;
   function checkDataUrls(s, where, out, ctx) {
     DATA_URL.lastIndex = 0;
     let m;
@@ -218,7 +222,27 @@
         out.push(reason('too-big', where, 'embedded file'));
         continue;
       }
-      if (mime === 'text/plain') continue;
+      // A whole base64 address is only base64 after the comma: nothing can hide behind it.
+      if (whole && isB64 && !B64_ONLY.test(s.slice(start, end))) {
+        out.push(reason('bad-data-type', where, 'not base64'));
+        continue;
+      }
+      // A picture or font written out as text: tag or quote characters don't belong in it.
+      if (whole && !isB64 && mime !== 'text/plain' && mime !== 'image/svg+xml' && /[<>"'`]/.test(s.slice(start, end))) {
+        out.push(reason('bad-data-type', where, mime));
+        continue;
+      }
+      if (mime === 'text/plain') {
+        // Plain text is never run, but it can reach a page as text: the same checks as any text.
+        const text = isB64 ? decodeB64Text(s, start, end) : whole ? pctText(s.slice(start, end)) : null;
+        if (text == null) {
+          if (isB64) out.push(reason('too-big', where, 'embedded file'));
+          continue;
+        }
+        if (text.indexOf('<') >= 0 && (DANGER_TAG.test(text) || HANDLER.test(text))) out.push(reason('html', where));
+        if (SCRIPT_SCHEME.test(urlView(text))) out.push(reason('bad-address', where, 'script'));
+        continue;
+      }
       if (mime === 'image/svg+xml') {
         const text = isB64 ? decodeB64Text(s, start, end) : pctText(s.slice(start, end));
         if (text == null || svgProblems(text)) out.push(reason('bad-svg', where));
@@ -263,13 +287,12 @@
     // Fast path: most strings have none of the characters these checks look for.
     if (s.indexOf('<') < 0 && s.indexOf(':') < 0 && s.indexOf('&') < 0 && s.indexOf('%') < 0) return;
     if (isData) {
-      // A whole data URL: only its address part can hold HTML-ish text worth checking.
+      // A whole data URL: its type and contents are checked there (an SVG's own tags included).
       checkDataUrls(s, where, out, ctx);
       return;
     }
-    const head = s.length > 200000 ? null : s; // big plain text: only data addresses are worth the time
-    if (head && head.indexOf('<') >= 0 && (DANGER_TAG.test(head) || HANDLER.test(head))) out.push(reason('html', where));
-    const view = head ? urlView(head) : s;
+    if (s.indexOf('<') >= 0 && (DANGER_TAG.test(s) || HANDLER.test(s))) out.push(reason('html', where));
+    const view = urlView(s);
     if (SCRIPT_SCHEME.test(view)) out.push(reason('bad-address', where, 'script'));
     else if (FILE_SCHEME.test(view)) out.push(reason('bad-address', where, 'file'));
     if (/data\s*:/i.test(view)) checkDataUrls(view, where, out, ctx);
@@ -439,7 +462,7 @@
   };
   const jsonList = (v) => Array.isArray(jsonOf(v));
   const jsonAny = (v) => jsonOf(v) !== undefined;
-  const httpOrPath = (v) => typeof v === 'string' && v.length <= 4096 && (v === '' || /^(https?:\/\/|\/|\.{0,2}\/|[\w-]+\/)[^\s<>"'`]*$/i.test(v.trim()) || /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(v));
+  const httpOrPath = (v) => typeof v === 'string' && v.length <= 4096 && (v === '' || /^(https?:\/\/|\/|\.{0,2}\/|[\w-]+\/)[^\s<>"'`]*$/i.test(v.trim()) || /^data:image\/(png|jpe?g|gif|webp|svg\+xml)[;,]/i.test(v)); // what's inside is checked like any picture
   /**
    * The settings the new app picks up from the old one (app.js SEED_KEYS), each with the kind of
    * value it must have. Any other key is kept as data but never applied.
