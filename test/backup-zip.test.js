@@ -262,6 +262,8 @@ test('import leaves out anything that fails the safety check and says how much',
   await D.put(db, 'cards', { key: 'Sneaky', json: card('Sneaky <img src=x onerror=alert(1)>', { sfKey: 'Sneaky' }), savedAt: 4000, createdAt: 4000 });
   await D.put(db, 'cards', { key: 'Fake art', json: JSON.stringify({ text: { title: { text: 'Fake art' } }, art: `data:image/png;base64,${Buffer.from('<script>alert(1)</script>').toString('base64')}` }), savedAt: 4100, createdAt: 4100 });
   localStorage.setItem('lockSetSymbolURL', 'javascript:alert(1)');
+  // Ordinary rules text with a "<" sign is a card like any other.
+  await D.put(db, 'cards', { key: 'Comparer', json: card('Comparer', { sfKey: 'Comparer', text: { title: { text: 'Comparer' }, rules: { text: 'If its power < base power, draw a card.' } } }), savedAt: 4200, createdAt: 4200 });
   const ctx0 = ctxFor('web');
   await window.SpellforgeBackupZip.exportBackup(ctx0);
   const blob = E.downloads.at(-1).blob;
@@ -270,7 +272,7 @@ test('import leaves out anything that fails the safety check and says how much',
   const counts = await window.SpellforgeBackupZip.importBackup(ctx, blob);
   assert.ok(counts, JSON.stringify(ctx.asked));
   const keys = (await idb().all(await idb().app(), 'cards')).map((c) => c.key).sort();
-  assert.deepEqual(keys, ['Fire Drake', 'Half-made Angel (unsaved, from backup)', 'Ice Wall']);
+  assert.deepEqual(keys, ['Comparer', 'Fire Drake', 'Half-made Angel (unsaved, from backup)', 'Ice Wall']);
   assert.equal(localStorage.getItem('lockSetSymbolURL'), null);
   assert.equal(counts.held, 3);
   assert.match(ctx.asked.at(-1).detail, /3 items in the backup were left out because they didn't pass the safety check/);
