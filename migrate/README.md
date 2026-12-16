@@ -194,6 +194,15 @@ plain reason, the run's report counts it (`stats.quarantined`, `stats.held`), an
 many were kept aside. `verify()` counts quarantined items as kept, not missing. The target database
 is version 3 for this store. Records already copied and unchanged are not checked again.
 
+The desktop app (Tauri) does the same in Rust (`src-tauri/src/guard.rs`), held to the same cases
+as `guard.js` (`test/fixtures/guard-corpus.json`, written by `make-guard-corpus.js`; both test
+suites read it). When it copies the old Windows app's library it never follows links or copies
+files over 128 MiB, checks every card, earlier version, deleted card and thumbnail, keeps only the
+index fields it writes, and checks the old app's settings and frame, font and template records
+before the first-run page writes them. What fails goes whole to `<library>/quarantine/`, with the
+reason in `held.jsonl`; it is never listed, loaded or rebuilt into the index. A library copied by
+an earlier test version is checked once at start (`quarantine/checked-v1`).
+
 ## Running the tests
 
 ```

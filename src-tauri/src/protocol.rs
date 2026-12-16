@@ -539,17 +539,19 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
         // ---- first run: the old app's browser storage (read-only), see import.html
         "migration-browser-data" => {
             let mut errors = Vec::new();
-            let ls = crate::migrate::read_old_local_storage(&p.old_user_data).unwrap_or_else(|err| {
+            let mut ls = crate::migrate::read_old_local_storage(&p.old_user_data).unwrap_or_else(|err| {
                 errors.push(format!("Settings: {err}"));
                 Default::default()
             });
-            let dbs = crate::idb::read_old_indexed_db(&p.old_user_data).unwrap_or_else(|err| {
+            let mut dbs = crate::idb::read_old_indexed_db(&p.old_user_data).unwrap_or_else(|err| {
                 errors.push(format!("Frames, fonts and templates: {err}"));
                 vec![]
             });
+            // The safety check: anything that fails is kept in the library's quarantine folder.
+            let held = crate::migrate::filter_browser_data(&state.library_dir, &mut ls, &mut dbs);
             let n: usize = dbs.iter().map(|d| d.stores.iter().map(|s| s.records.len()).sum::<usize>()).sum();
-            crate::log(p, &format!("browser data import: {} settings, {} databases, {n} records, errors {errors:?}", ls.len(), dbs.len()));
-            Ok(json!({ "localStorage": ls, "indexedDB": crate::idb::to_json(&dbs), "errors": errors }))
+            crate::log(p, &format!("browser data import: {} settings, {} databases, {n} records, {held} kept aside, errors {errors:?}", ls.len(), dbs.len()));
+            Ok(json!({ "localStorage": ls, "indexedDB": crate::idb::to_json(&dbs), "errors": errors, "held": held }))
         }
         "library-copy-status" => Ok(json!({
             "done": !crate::COPYING.load(std::sync::atomic::Ordering::SeqCst),
