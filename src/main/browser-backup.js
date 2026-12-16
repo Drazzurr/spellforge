@@ -20,7 +20,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const MIGRATE_SRC = path.join(__dirname, '..', '..', 'migrate', 'src');
-const SCRIPTS = ['codec.js', 'legacy-web.js', 'migrate.js', 'backup.js'];
+const SCRIPTS = ['codec.js', 'guard.js', 'legacy-web.js', 'migrate.js', 'backup.js'];
 const PREFIX = 'Spellforge desktop storage ';
 /** { file, contentHash, bytes, checkedOn }: the newest file's data hash, and the last day checked. */
 const STATE_FILE = 'Spellforge desktop storage state.json';
