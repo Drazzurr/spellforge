@@ -1,0 +1,43 @@
+name: Migration tests
+
+# Checks that no saved card, version, deleted card, template, frame, font or setting is lost
+# when the new Spellforge copies the old app's data. Read-only for the live site: it only
+# downloads the deployed web app's files to run them locally.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['migrate/**', 'web/src/**', 'src/ui/**', 'src/main/library.js', '.github/workflows/migrate-tests.yml']
+  push:
+    branches: [migrate/no-loss-storage]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the live web app's files (what friends run today)
+        uses: actions/checkout@v4
+        with:
+          repository: Drazzurr/spellforge-phone
+          path: live-site
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the test tools
+        working-directory: migrate
+        run: npm install --no-package-lock
+      - name: Unit tests (live storage code, both storage layouts, desktop library)
+        working-directory: migrate
+        run: npm test
+      - name: Install Chromium
+        working-directory: migrate
+        run: npx playwright install --with-deps chromium
+      - name: Browser test against the live web app
+        working-directory: migrate
+        run: npm run test:browser
+        env:
+          LIVE_DIR: ${{ github.workspace }}/live-site
