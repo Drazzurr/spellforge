@@ -553,6 +553,32 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
             crate::log(p, &format!("browser data import: {} settings, {} databases, {n} records, {held} kept aside, errors {errors:?}", ls.len(), dbs.len()));
             Ok(json!({ "localStorage": ls, "indexedDB": crate::idb::to_json(&dbs), "errors": errors, "held": held }))
         }
+        // ---- first start after this was added: what was made only in the test version
+        // (Spellforge Test): its My frames, My fonts and templates, read-only. import.html adds
+        // them without replacing anything (a different one with the same id is added as a copy).
+        "migration-test-browser-data" => {
+            let mut errors = Vec::new();
+            let mut dbs = match crate::test_webview_profile() {
+                Some(dir) => crate::idb::read_test_version_indexed_db(&dir).unwrap_or_else(|err| {
+                    errors.push(format!("Spellforge Test's frames, fonts and templates: {err}"));
+                    vec![]
+                }),
+                None => vec![],
+            };
+            let mut none = Default::default();
+            let held = crate::migrate::filter_browser_data(&state.library_dir, &mut none, &mut dbs);
+            let n: usize = dbs.iter().map(|d| d.stores.iter().map(|s| s.records.len()).sum::<usize>()).sum();
+            crate::log(p, &format!("test version browser data: {} databases, {n} records, {held} kept aside, errors {errors:?}", dbs.len()));
+            Ok(json!({ "indexedDB": crate::idb::to_json(&dbs), "errors": errors, "held": held }))
+        }
+        "migration-test-done" => {
+            let v = b();
+            crate::log(p, &format!("test version browser data result: {v}"));
+            if v["ok"] == true || v["onlyUnreadable"] == true {
+                crate::write_config(p, json!({ "importedTestBrowserData": { "at": crate::library::now_iso(), "added": v["records"], "copies": v["copies"] } }));
+            }
+            Ok(json!(true))
+        }
         "library-copy-status" => Ok(json!({
             "done": !crate::COPYING.load(std::sync::atomic::Ordering::SeqCst),
             "copied": crate::migrate::COPY_DONE.load(std::sync::atomic::Ordering::Relaxed),

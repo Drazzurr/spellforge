@@ -646,7 +646,14 @@
       A.about?.().then((info) => {
         about.append(
           h('p', {}, h('b', { text: 'Spellforge' }), info?.version ? ` ${info.version}` : ''),
-          h('p', { class: 'sf-d-muted', html: 'Card rendering by <a href="https://github.com/joshbirnholz/cardconjurer" target="_blank" rel="noopener">Card Conjurer</a>, downloaded to this device from its public repository and never bundled with Spellforge. Frames, symbols and fonts belong to their owners (Wizards of the Coast, Monotype and the Card Conjurer community). Extra watermarks from mtg-vectors (MPL-2.0) and Keyrune. Interface font Manrope (SIL Open Font License).' }),
+          // ownEngine: the new app (Spellforge's editor and engine draw the cards); otherwise the
+          // older app, where Card Conjurer's own page does.
+          h('p', {
+            class: 'sf-d-muted',
+            html: info?.ownEngine
+              ? 'Cards are drawn by Spellforge\'s own editor and engine. The frame images, frame lists, mana and set symbols, watermarks and card fonts come from <a href="https://github.com/joshbirnholz/cardconjurer" target="_blank" rel="noopener">Card Conjurer</a>\'s public repository: they are downloaded to this device, never bundled with Spellforge, and none of Card Conjurer\'s editor code is used. Frames, symbols and fonts belong to their owners (Wizards of the Coast, Monotype and the Card Conjurer community). Extra watermarks from mtg-vectors (MPL-2.0) and Keyrune. Interface font Manrope (SIL Open Font License).'
+              : 'Card rendering by <a href="https://github.com/joshbirnholz/cardconjurer" target="_blank" rel="noopener">Card Conjurer</a>, downloaded to this device from its public repository and never bundled with Spellforge. Frames, symbols and fonts belong to their owners (Wizards of the Coast, Monotype and the Card Conjurer community). Extra watermarks from mtg-vectors (MPL-2.0) and Keyrune. Interface font Manrope (SIL Open Font License).',
+          }),
           h('p', { class: 'sf-d-muted', text: 'For personal, non-commercial use. Spellforge is not affiliated with Wizards of the Coast.' }),
         );
       });

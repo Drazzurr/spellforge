@@ -18,6 +18,9 @@
  *     ("Name (Phone copy)"), on both devices. Nothing is lost.
  *   - deleted on one side, unchanged on the other: deleted on both (a card goes to the trash).
  *   - deleted on one side, edited on the other: the edit wins and the item comes back.
+ *   - an item from the repository that this device's safety check refuses (a provider's
+ *     accept() says no) is kept out: nothing here changes and nothing is deleted anywhere, it
+ *     stays in the repository, and the next sync looks at it again.
  */
 (function (root, factory) {
   const api = factory();
@@ -216,7 +219,8 @@
 
   /**
    * Runs one sync. providers: { kind: { list() -> [{ id, h, at }], read(id) -> payload string,
-   * write(id, payload, entry), remove(id), copy(id, payload, label) -> new id | null } }.
+   * write(id, payload, entry), remove(id), copy(id, payload, label) -> new id | null,
+   * accept?(id, payload) -> false to keep an item from the repository out } }.
    * state: { base, head, manifest } from the last sync on this device (or {}).
    * Returns { state, summary }. Throws SyncError.
    */
@@ -245,7 +249,7 @@
     for (const [kind, p] of Object.entries(providers)) for (const it of await p.list()) local.set(`${kind}:${it.id}`, it);
 
     const steps = plan(local, remote, base);
-    const summary = { pulled: 0, pushed: 0, removed: 0, deleted: 0, conflicts: [], cards: { pulled: 0, pushed: 0 } };
+    const summary = { pulled: 0, pushed: 0, removed: 0, deleted: 0, conflicts: [], held: [], cards: { pulled: 0, pushed: 0 } };
     const pushes = []; // { id, h, at }
     const tombstones = [];
     const prov = (id) => providers[kindOf(id)];
@@ -261,6 +265,14 @@
       onProgress(`Getting changes ${++done}/${pullish.length}`);
       const e = remote[s.id];
       const payload = await remotePayload(e);
+      if (p.accept && !(await p.accept(idOf(s.id), payload))) {
+        // Kept out by the safety check. Its agreed state isn't moved, so it is never read as
+        // deleted here (no tombstone) and the next sync looks at it again. Where this device has
+        // its own newer version (conflictPush), that one is still sent, without a copy of theirs.
+        summary.held.push({ kind: kindOf(s.id), id: idOf(s.id) });
+        if (s.op === 'conflictPush') pushes.push({ ...local.get(s.id), id: s.id });
+        continue;
+      }
       if (s.op === 'pull') {
         await p.write(idOf(s.id), payload, e);
         base[s.id] = e.h;
@@ -371,13 +383,14 @@
           res.summary.removed += earlier.removed;
           res.summary.cards.pulled += earlier.cards.pulled;
           res.summary.conflicts.unshift(...earlier.conflicts);
+          for (const x of earlier.held) if (!res.summary.held.some((y) => y.kind === x.kind && y.id === x.id)) res.summary.held.push(x);
         }
         return res;
       } catch (err) {
         if (err.code !== 'race' || i >= 3) throw err;
         state = err.state;
         const s = err.summary;
-        earlier = earlier ? { pulled: earlier.pulled + s.pulled, removed: earlier.removed + s.removed, cards: { pulled: earlier.cards.pulled + s.cards.pulled }, conflicts: [...earlier.conflicts, ...s.conflicts] } : s;
+        earlier = earlier ? { pulled: earlier.pulled + s.pulled, removed: earlier.removed + s.removed, cards: { pulled: earlier.cards.pulled + s.cards.pulled }, conflicts: [...earlier.conflicts, ...s.conflicts], held: [...earlier.held, ...s.held] } : s;
         await new Promise((r) => setTimeout(r, 400 + i * 600));
       }
     }

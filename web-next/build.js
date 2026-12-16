@@ -87,7 +87,8 @@ for (const f of ['host.js', 'sfn-env.js', 'next-store.js']) fs.copyFileSync(path
 fs.copyFileSync(path.join(root, 'web', 'src', 'inject', 'host.css'), path.join(own, 'host.css'));
 fs.copyFileSync(path.join(root, 'src', 'presets', 'presets.json'), path.join(own, 'presets.json'));
 fs.copyFileSync(path.join(root, 'src', 'assets', 'extras.js'), path.join(own, 'extras.js'));
-// Sync stays off in the test version (migrate/README.md): sync-core.js and sync.js are left out.
+// Sync stays off in the test version (migrate/README.md): sync-core.js and sync.js are left out
+// (the MAIN build adds them, below).
 for (const f of ['ui.css', 'ui.js', 'myframes.js', 'faces.js', 'tts.js', 'sets.js', 'reminders.js', 'engrave.js', 'fonts.js', 'decks.js', 'theme.css', 'studio-core.js', 'studio-store.js', 'dash.js', 'dash-screens.js', 'dash.css', 'home-desktop.js', 'help.js']) {
   fs.copyFileSync(path.join(root, 'src', 'ui', f), path.join(own, f));
 }
@@ -127,13 +128,21 @@ if (MAIN) {
   edit('__spellforge/migrate/autorun.js', [["\n        <button type=\"button\" data-act=\"delete\">Delete this version's copy</button>", ''], ["el.querySelector('[data-act=\"delete\"]').addEventListener(", "el.querySelector('[data-act=\"delete\"]')?.addEventListener("]]);
   edit('app.js', [
     [", Delete this version\\'s copy'", "'"],
-    ["rows.push({ icon: 'info', label: 'This is the test version', sub: 'It copies your cards from the main Spellforge app on this device and never changes them there. Sync is off here.' });", "rows.push({ icon: 'info', label: 'Sync', sub: 'Sync is off in the web app for now. To move cards to another device, use Backup.' });"],
+    // As the main app, Sync is on offer again (Settings > Sync, from sync.js below): no "off" row.
+    ["\n      rows.push({ icon: 'info', label: 'This is the test version', sub: 'It copies your cards from the main Spellforge app on this device and never changes them there. Sync is off here.' });", ''],
     ["`(test version, build ${pong.version})` : '(test version)'", "`(build ${pong.version})` : ''"],
     ["in the main app or the test version.", 'in Spellforge (the older app or the new one).'],
     ['in the Spellforge test version (web).', 'in Spellforge (web).'],
     ["label: 'Your cards from the main app'", "label: 'Your cards from the older Spellforge'"],
   ]);
-  edit('index.html', [['<title>Spellforge Test</title>', '<title>Spellforge</title>']]);
+  edit('index.html', [
+    ['<title>Spellforge Test</title>', '<title>Spellforge</title>'],
+    // Sync, as in the older web app (Settings > Sync). Its key stays on this device: backups
+    // leave it out (migrate/src/backup.js, src/ui/backup-zip.js).
+    // (no line ending in the pattern: a Windows checkout has CRLF)
+    ['<script src="__spellforge/help.js"></script>', '<script src="__spellforge/help.js"></script>\n  <script src="__spellforge/sync-core.js"></script>\n  <script src="__spellforge/sync.js"></script>'],
+  ]);
+  for (const f of ['sync-core.js', 'sync.js']) fs.copyFileSync(path.join(root, 'src', 'ui', f), path.join(own, f));
   edit('__spellforge/migrate/check.html', [
     ['<title>Spellforge Test: your cards</title>', '<title>Spellforge: your cards</title>'],
     ['<h1>Your cards in Spellforge Test</h1>', '<h1>Your cards from the older Spellforge</h1>'],

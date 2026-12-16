@@ -113,6 +113,10 @@ jobs:
           test -s "$T/card.png" && test -s "$T/editor.png"
           grep -q '^PASS new editor runs' "$R/selftest.txt"
           ! grep -q '^FAIL' "$R/selftest.txt" "$R/click.txt" "$R/selftest-legacy.txt"
+          # The first start also reads the test version's frames, fonts and templates from its
+          # WebView2 storage: read a real one the same way (the click test's, which used the editor).
+          ls "$T/ud4/WebView/EBWebView/Default/IndexedDB" | tee "$R/webview-idb.txt"
+          WEBVIEW_PROFILE="$(cygpath -w "$T/ud4/WebView/EBWebView/Default")" cargo test --manifest-path src-tauri/Cargo.toml --release webview_profile -- --ignored --nocapture | tee -a "$R/webview-idb.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
