@@ -435,10 +435,12 @@ export async function renderCard(input, opts = {}) {
       env.prePTCanvas = acquire();
       env.prePTCtx = env.prePTCanvas.getContext('2d');
     }
+    // where the text boxes landed on the text layer (null = unknown: the whole layer is copied)
+    const textPainted = { w: W, h: H, rects: null };
     const textP = (async () => {
       try {
         if (typeof textModule.drawAllText === 'function') {
-          await textModule.drawAllText(textCtx, card, env, { skip: layout.skipText instanceof Set ? layout.skipText : new Set(layout.skipText || []) });
+          await textModule.drawAllText(textCtx, card, env, { skip: layout.skipText instanceof Set ? layout.skipText : new Set(layout.skipText || []), painted: textPainted });
         }
       } catch (e) {
         if (e && e.name === 'AbortError') throw e;
@@ -480,7 +482,11 @@ export async function renderCard(input, opts = {}) {
     if (guideCanvas) ctx.drawImage(guideCanvas, Math.round(card.marginX * 2 * card.width) / 2, Math.round(card.marginY * 2 * card.height) / 2, W, H);
     if (wmCanvas) ctx.drawImage(wmCanvas, 0, 0, W, H);
     await runHook(layout.afterWatermark, 'afterWatermark', ctx, env);
-    ctx.drawImage(textCanvas, 0, 0, W, H);
+    // Only the text boxes draw on the text layer unless the layout has its own afterText step, and
+    // the rest of it is clear: then copying just the parts they landed on gives the same card.
+    const textParts = !layout.afterText && textCanvas.width === W && textCanvas.height === H && bottomInfoModule.plainContext?.(ctx) ? textPainted.rects : null;
+    if (textParts) bottomInfoModule.copyParts(ctx, textCanvas, textParts);
+    else ctx.drawImage(textCanvas, 0, 0, W, H);
     if (sym) drawSetSymbol(ctx, card, sym, env);
     // serial plate and its numbers, then the collector line (bottom-info.js draws the collector
     // boxes on its own layer and applies bottomInfoRotate / Translate / Zoom)
@@ -522,9 +528,15 @@ export async function renderCard(input, opts = {}) {
     tctx.setTransform(1, 0, 0, 1, 0, 0);
     tctx.globalCompositeOperation = 'source-over';
     tctx.globalAlpha = 1;
-    tctx.clearRect(0, 0, tw, th);
-    if (turn) paintTurned(tctx, cardCanvas, W, H);
-    else tctx.drawImage(cardCanvas, 0, 0);
+    if (turn) {
+      tctx.clearRect(0, 0, tw, th);
+      paintTurned(tctx, cardCanvas, W, H);
+    } else {
+      // 'copy' replaces every pixel with the card's own: the same as clearing and then drawing,
+      // in one pass over the canvas instead of two
+      tctx.globalCompositeOperation = 'copy';
+      tctx.drawImage(cardCanvas, 0, 0);
+    }
     tctx.restore();
     return target;
   } finally {

@@ -19,14 +19,41 @@ export { fieldValues } from './text/fields.js';
 // never drawn.
 const PLACEHOLDER_TEXT = ['NOT FOR SALE', 'Wizards of the Coast', 'CardConjurer.com', 'cardconjurer.com'];
 
+// The layer is kept clear between cards; `dirty` lists the parts that may hold pixels (true = all of it).
 let layer = null;
 function layerCanvas(w, h) {
   if (!layer) {
     const canvas = newCanvas(1, 1);
-    layer = { canvas, ctx: canvas.getContext('2d') };
+    layer = { canvas, ctx: canvas.getContext('2d'), dirty: null };
   }
-  if (layer.canvas.width !== w || layer.canvas.height !== h) resize(layer.canvas, w, h);
+  if (layer.canvas.width !== w || layer.canvas.height !== h) {
+    resize(layer.canvas, w, h);
+    layer.dirty = null;
+  }
   return layer;
+}
+function clearLayer(lay) {
+  const d = lay.dirty;
+  lay.dirty = null;
+  if (!d) return;
+  if (d === true) lay.ctx.clearRect(0, 0, lay.canvas.width, lay.canvas.height);
+  else for (const r of d) lay.ctx.clearRect(r.x, r.y, r.w, r.h);
+}
+
+/** True when drawing on ctx is a plain copy: normal blending, no transform (transparent pixels then change nothing). */
+export function plainContext(ctx) {
+  if (!ctx || ctx.globalCompositeOperation !== 'source-over') return false;
+  try {
+    const m = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
+    return !!(m && m.isIdentity);
+  } catch {
+    return false;
+  }
+}
+
+/** Copies the given parts (rectangles that don't overlap) of src onto ctx at the same place. */
+export function copyParts(ctx, src, rects) {
+  for (const r of rects) ctx.drawImage(src, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
 }
 
 /** The collector boxes Card Conjurer would draw for this card, in order. */
@@ -53,11 +80,21 @@ export async function drawBottomInfo(ctx, card, env = {}) {
   const W = sc.canvasW;
   const H = sc.canvasH;
   const lay = layerCanvas(W, H);
-  const paint = await drawBoxes(lay.ctx, card, list, env);
+  const paint = await drawBoxes(lay.ctx, card, list, env, { w: lay.canvas.width, h: lay.canvas.height });
   // From here on everything is synchronous, so the shared layer cannot be used by two cards at once.
-  lay.ctx.clearRect(0, 0, lay.canvas.width, lay.canvas.height);
-  paint();
-  if (card.bottomInfoTranslate) {
+  // Only the part the boxes land on is cleared, copied and cleared again (the rest stays clear).
+  clearLayer(lay);
+  lay.dirty = true;
+  const painted = paint();
+  if (painted) lay.dirty = painted;
+  // A collector line that is not moved, turned or zoomed (what nearly every card saves) is copied
+  // pixel for pixel, so only its painted part needs copying.
+  const t0 = card.bottomInfoTranslate;
+  const inPlace =
+    (!t0 || (!(t0.x || 0) && !(t0.y || 0))) && !(card.bottomInfoRotate || 0) && (card.bottomInfoZoom || 1) === 1 && lay.canvas.width === W && lay.canvas.height === H;
+  if (painted && inPlace && plainContext(ctx)) {
+    copyParts(ctx, lay.canvas, painted);
+  } else if (card.bottomInfoTranslate) {
     const t = card.bottomInfoTranslate;
     const zoom = card.bottomInfoZoom || 1;
     ctx.save();
@@ -68,7 +105,7 @@ export async function drawBottomInfo(ctx, card, env = {}) {
   } else {
     ctx.drawImage(lay.canvas, 0, 0, W, H);
   }
-  lay.ctx.clearRect(0, 0, lay.canvas.width, lay.canvas.height);
+  clearLayer(lay);
 }
 
 /** The serial plate's two text boxes, placed from the plate position (px on a 2010 x 2814 card) and scale. */

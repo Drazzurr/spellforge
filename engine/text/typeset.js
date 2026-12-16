@@ -33,6 +33,22 @@ export function newShared() {
   return { savedX: 0, savedX2: 0, justifyWidth: 90, savedFont: null, betweenFrames: false };
 }
 
+/**
+ * The marked part [x0, y0, x1, y1] of a w x h working canvas as whole pixels with a clear border
+ * (EDGE px), or null when it covers (nearly) the whole canvas or isn't a usable rectangle.
+ */
+const EDGE = 4;
+export function markedPart(b, w, h) {
+  if (!(Number.isFinite(b[0]) && Number.isFinite(b[1]) && Number.isFinite(b[2]) && Number.isFinite(b[3]))) return null;
+  const x0 = Math.max(0, Math.floor(b[0]) - EDGE);
+  const y0 = Math.max(0, Math.floor(b[1]) - EDGE);
+  const x1 = Math.min(w, Math.ceil(b[2]) + EDGE);
+  const y1 = Math.min(h, Math.ceil(b[3]) + EDGE);
+  if (!(x1 > x0 && y1 > y0)) return null;
+  if ((x1 - x0) * (y1 - y0) >= 0.9 * w * h) return null;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
 /** The drawing state of a 2D context that text measurement or drawing depends on. */
 export function penState(ctx) {
   const s = {};
@@ -194,8 +210,12 @@ export function runAttempt(job, start, shared, queue, io) {
   const line = io.line;
   const para = io.para;
   if (draw) {
-    para.ctx.clearRect(0, 0, para.canvas.width, para.canvas.height);
-    line.ctx.clearRect(0, 0, line.canvas.width, line.canvas.height);
+    // (canvases that paintBox has just resized are clear already)
+    if (!io.fresh) {
+      para.ctx.clearRect(0, 0, para.canvas.width, para.canvas.height);
+      line.ctx.clearRect(0, 0, line.canvas.width, line.canvas.height);
+    }
+    io.fresh = false;
     io.lineBox = null;
     io.paraBox = null;
   }
@@ -256,8 +276,13 @@ export function runAttempt(job, start, shared, queue, io) {
   /** Copies the line canvas into the paragraph at (dx, dy) and clears it. */
   const placeLine = (dx, dy) => {
     if (!draw) return;
-    para.ctx.drawImage(line.canvas, dx, dy);
     const b = io.lineBox;
+    // Everything drawn on the line canvas is marked and the rest of it is clear, so copy only the
+    // marked part (whole pixels plus a clear border, so edge sampling sees the same transparency).
+    // The paragraph gets the same pixels; the full-canvas copy was mostly margin.
+    const part = b ? markedPart(b, line.canvas.width, line.canvas.height) : null;
+    if (part) para.ctx.drawImage(line.canvas, part.x, part.y, part.w, part.h, dx + part.x, dy + part.y, part.w, part.h);
+    else para.ctx.drawImage(line.canvas, dx, dy);
     if (b && Number.isFinite(dx) && Number.isFinite(dy)) {
       const x0 = Math.max(0, b[0]);
       const y0 = Math.max(0, b[1]);
@@ -266,6 +291,7 @@ export function runAttempt(job, start, shared, queue, io) {
       if (x1 > x0 && y1 > y0) paraMark(x0 + dx, y0 + dy, x1 + dx, y1 + dy);
     }
     io.lineBox = null;
+    // (clearing all of it stays: browsers drop a wholly cleared canvas instead of copying it)
     line.ctx.clearRect(0, 0, line.canvas.width, line.canvas.height);
   };
   const fillOnLine = (text, x, y) => {
@@ -997,6 +1023,7 @@ export function paintBox(job, fit, work, images, warn) {
   const io = { draw: true, pen: line.ctx, line, para, images, margin: BASE_MARGIN, warn };
   resize(para.canvas, job.width + 2 * BASE_MARGIN, job.height + 2 * BASE_MARGIN);
   resize(line.canvas, job.width + 2 * BASE_MARGIN, job.startSize + 2 * BASE_MARGIN);
+  io.fresh = true; // setting a canvas's size clears it
   setPenState(line.ctx, fit.attempt.pen);
   let result = null;
   for (let guard = 0; guard < 100000 && !result; guard++) {
@@ -1023,6 +1050,68 @@ export function paintBox(job, fit, work, images, warn) {
     }
   }
   return { canvas, ox, oy, place: result.place, result, shared, start };
+}
+
+/**
+ * Where placePainted puts a painted box on a w x h target with no transform: whole pixels with a
+ * clear border, clamped to the target. { x, y, w, h } (w or h 0 when nothing lands on it), or
+ * null when it can't be worked out (the caller then treats the whole target as painted).
+ */
+export function paintedBounds(painted, w, h) {
+  const p = painted && painted.place;
+  if (!painted || !painted.canvas || !p) return { x: 0, y: 0, w: 0, h: 0 };
+  const x = p.dx + painted.ox;
+  const y = p.dy + painted.oy;
+  const cw = painted.canvas.width;
+  const ch = painted.canvas.height;
+  let xs = [x, x + cw];
+  let ys = [y, y + ch];
+  if (p.rotate) {
+    const cos = Math.cos(p.angle);
+    const sin = Math.sin(p.angle);
+    const corners = [
+      [x, y],
+      [x + cw, y],
+      [x, y + ch],
+      [x + cw, y + ch],
+    ].map(([u, v]) => [p.tx + u * cos - v * sin, p.ty + u * sin + v * cos]);
+    xs = corners.map((c) => c[0]);
+    ys = corners.map((c) => c[1]);
+  }
+  if (![...xs, ...ys].every(Number.isFinite)) return null;
+  const x0 = Math.max(0, Math.floor(Math.min(...xs)) - EDGE);
+  const y0 = Math.max(0, Math.floor(Math.min(...ys)) - EDGE);
+  const x1 = Math.min(w, Math.ceil(Math.max(...xs)) + EDGE);
+  const y1 = Math.min(h, Math.ceil(Math.max(...ys)) + EDGE);
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: 0, h: 0 };
+}
+
+/**
+ * Adds rectangle r to a list of rectangles that don't overlap, merging it with any it overlaps
+ * (so each pixel is in at most one of them: copying each once copies every pixel once).
+ * A null list (unknown) stays null.
+ */
+export function addRect(rects, r) {
+  if (!rects) return null;
+  if (!r) return null;
+  if (!r.w || !r.h) return rects;
+  let cur = r;
+  let list = rects;
+  for (let merged = true; merged; ) {
+    merged = false;
+    const keep = [];
+    for (const q of list) {
+      if (q.x < cur.x + cur.w && cur.x < q.x + q.w && q.y < cur.y + cur.h && cur.y < q.y + q.h) {
+        const x0 = Math.min(q.x, cur.x);
+        const y0 = Math.min(q.y, cur.y);
+        cur = { x: x0, y: y0, w: Math.max(q.x + q.w, cur.x + cur.w) - x0, h: Math.max(q.y + q.h, cur.y + cur.h) - y0 };
+        merged = true;
+      } else keep.push(q);
+    }
+    list = keep;
+  }
+  list.push(cur);
+  return list;
 }
 
 /** Draws a painted box onto a target context. */

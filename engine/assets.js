@@ -539,7 +539,17 @@ export function createAssets(opts = {}) {
     const list = pool.get(key);
     const c = list && list.pop();
     if (c) {
-      c.width = w; // resets bitmap and context state
+      // clear it and reset its drawing state: ctx.reset() does what setting the width does,
+      // without freeing and allocating the card-sized pixel memory again
+      let done = false;
+      try {
+        const ctx = c.getContext('2d');
+        if (ctx && typeof ctx.reset === 'function') {
+          ctx.reset();
+          done = true;
+        }
+      } catch {}
+      if (!done) c.width = w;
       return c;
     }
     return makeCanvas(w, h);

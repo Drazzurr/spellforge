@@ -22,7 +22,7 @@
 import { prepareRawText, tokenize, classifyCode, codeOf, isCodeToken } from './preprocess.js';
 import { prepareSymbols, symbolTable } from '../symbols.js';
 import { fieldValues as computeFieldValues } from './fields.js';
-import { newShared, fitBox, paintBox, placePainted, BASE_MARGIN } from './typeset.js';
+import { newShared, fitBox, paintBox, placePainted, paintedBounds, addRect, BASE_MARGIN } from './typeset.js';
 import { newCanvas, resize, isSafariBrowser } from './canvas.js';
 
 export { fieldValues } from './fields.js';
@@ -360,8 +360,12 @@ async function prepareBox(card, box, env, meta, { measureOnly = false, shared: s
   return { entry, result };
 }
 
-/** Draws a prepared box. Painting happens here (synchronously) the first time. */
-function paintPrepared(prep, ctx, prePTCtx) {
+/**
+ * Draws a prepared box. Painting happens here (synchronously) the first time.
+ * With `track` ({ ctx, w, h, rects }), the part of track.ctx the box lands on is added to
+ * track.rects (null once it can't be worked out).
+ */
+function paintPrepared(prep, ctx, prePTCtx, track) {
   const entry = prep.entry;
   if (!entry) return;
   if (!entry.painted) {
@@ -374,7 +378,24 @@ function paintPrepared(prep, ctx, prePTCtx) {
     if (keep) cachePut(entry.sig, entry);
   }
   const target = entry.result.toPrePT && prePTCtx ? prePTCtx : ctx;
-  if (target) placePainted(target, entry.painted);
+  if (!target) return;
+  placePainted(target, entry.painted);
+  if (track && target === track.ctx && track.rects) track.rects = addRect(track.rects, paintedBounds(entry.painted, track.w, track.h));
+}
+
+/**
+ * A tracker for the part of a fresh (clear, untransformed) w x h canvas that boxes are placed on,
+ * or null when the context has a transform (then nothing is tracked).
+ */
+function newTrack(ctx, w, h) {
+  if (!ctx || !(w > 0) || !(h > 0)) return null;
+  try {
+    const m = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
+    if (!m || !m.isIdentity) return null;
+  } catch {
+    return null;
+  }
+  return { ctx, w, h, rects: [] };
 }
 
 // ----------------------------------------------------------------------------- public calls
@@ -393,7 +414,9 @@ export async function drawTextBox(ctx, card, box, env = {}, opts = {}) {
 
 /**
  * Draws every card.text box in key order (opts.skip: keys a layout draws itself).
- * Resolves to a map of key -> layout result.
+ * Resolves to a map of key -> layout result. With opts.painted ({ w, h }, ctx a fresh clear canvas
+ * of that size), sets opts.painted.rects to the parts of ctx the boxes landed on (rectangles
+ * {x, y, w, h} that don't overlap; [] when none) or null when it can't be told.
  */
 export async function drawAllText(ctx, card, env = {}, opts = {}) {
   const skip = opts.skip;
@@ -406,23 +429,31 @@ export async function drawAllText(ctx, card, env = {}, opts = {}) {
     preps.push([key, await prepareBox(card, box, env, { key, inText: true })]);
   }
   const prePT = opts.prePTCtx || (env && env.prePTCtx);
+  const track = opts.painted ? newTrack(ctx, opts.painted.w, opts.painted.h) : null;
   const results = {};
   for (const [key, prep] of preps) {
-    paintPrepared(prep, ctx, prePT);
+    paintPrepared(prep, ctx, prePT, track);
     results[key] = prep.result;
   }
+  if (opts.painted) opts.painted.rects = track ? track.rects : null;
   return results;
 }
 
-/** Prepares several boxes in order and paints them together (used by the collector line). */
-export async function drawBoxes(ctx, card, list, env = {}) {
+/**
+ * Prepares several boxes in order and paints them together (used by the collector line). The
+ * returned paint() answers the parts of ctx the boxes landed on, as drawAllText's opts.painted.rects,
+ * when `size` ({ w, h }) is given and ctx is a clear untransformed canvas of that size.
+ */
+export async function drawBoxes(ctx, card, list, env = {}, size = null) {
   const preps = [];
   for (const item of list) {
     if (!item || !item.box || typeof item.box !== 'object') continue;
     preps.push(await prepareBox(card, item.box, env, { key: item.key ?? null, inText: !!item.inText, name: item.name }));
   }
   return () => {
-    for (const prep of preps) paintPrepared(prep, ctx, null);
+    const track = size ? newTrack(ctx, size.w, size.h) : null;
+    for (const prep of preps) paintPrepared(prep, ctx, null, track);
+    return track ? track.rects : null;
   };
 }
 
