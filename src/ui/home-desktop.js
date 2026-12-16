@@ -190,11 +190,12 @@
     },
     async about() {
       const info = (await host.info?.().catch(() => null)) || {};
-      return { version: info.version ? `${info.version} for Windows` : '' };
+      // The new app's page carries its editor's settings (__SF_EDITOR__); the older app's doesn't.
+      return { version: info.version ? `${info.version} for Windows` : '', ownEngine: !!window.__SF_EDITOR__ };
     },
     settingsRows() {
       return [
-        { icon: 'folder', label: 'Library folder', sub: 'Documents\\Spellforge\\Library: one file per card, with history and trash', action: async () => { const i = await host.info?.(); if (i?.libraryDir) host.showItemInFolder?.(i.libraryDir); } },
+        { icon: 'folder', label: 'Library folder', sub: window.__SF_EDITOR__ ? 'One file per card, with history and trash (opens the folder)' : 'Documents\\Spellforge\\Library: one file per card, with history and trash', action: async () => { const i = await host.info?.(); if (i?.libraryDir) host.showItemInFolder?.(i.libraryDir); } },
         { icon: 'storage', label: 'Card Conjurer files', sub: 'Frames, symbols and fonts used to draw cards', action: () => dash.show('offline') },
       ];
     },

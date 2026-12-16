@@ -799,7 +799,7 @@
     installNotice,
     async about() {
       const pong = await ask({ type: 'ping' }, null, 3000).catch(() => null);
-      return { version: pong?.version ? `(test version, build ${pong.version})` : '(test version)' };
+      return { ownEngine: true, version: pong?.version ? `(test version, build ${pong.version})` : '(test version)' };
     },
     settingsRows() {
       const rows = [];
