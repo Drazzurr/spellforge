@@ -228,3 +228,14 @@ test('a tampered backup: hostile rows are held, the rest is restored', async () 
   assert.equal({}.polluted, undefined);
   T.close();
 });
+
+test('the shared corpus: every case gets the answer both checks must give', () => {
+  const M = fresh();
+  const { cases } = require('./fixtures/guard-corpus.json');
+  const wrong = [];
+  for (const c of cases) {
+    const reasons = c.kind === 'card' ? M.guard.checkCardText(c.text) : M.guard.checkSetting(c.key, c.text);
+    if ((reasons.length === 0) !== c.ok) wrong.push(`${c.name}: ${JSON.stringify(reasons).slice(0, 200)}`);
+  }
+  assert.deepEqual(wrong, []);
+});
