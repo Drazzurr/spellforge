@@ -81,8 +81,44 @@
   }
 
   // ------------------------------------------------------------------ library (sync view over a snapshot)
+  // The snapshot has every card's name, but only the text of the card being opened (and of
+  // small cards): a library of cards with big uploaded art is hundreds of MB, and reading all
+  // of it made every editor open seconds slower. The rest is read in the background once the
+  // editor is idle, or right away by libraryLoad() when a feature needs particular cards.
   const lib = new Map(window.__sfLibrary || []);
+  const unloaded = new Set([...lib].filter(([, v]) => v == null).map(([k]) => k));
   const created = new Map();
+  let loading = Promise.resolve();
+  function libraryLoad(keys) {
+    const want = (keys ? [...keys] : [...unloaded]).filter((k) => unloaded.has(k));
+    if (!want.length) return loading;
+    loading = loading.then(() =>
+      tx(['cards'], 'readonly', (t) => {
+        const store = t.objectStore('cards');
+        for (const k of want) {
+          const r = store.get(k);
+          r.onsuccess = () => {
+            if (!unloaded.has(k)) return; // written meanwhile: that newer text wins
+            unloaded.delete(k);
+            if (r.result) lib.set(k, r.result.json);
+            else lib.delete(k);
+          };
+        }
+      }).catch((err) => console.warn('[spellforge] library read', err)),
+    );
+    return loading;
+  }
+  /** Reads the cards the snapshot left out, a few at a time while the editor is idle. */
+  function fillLibrary() {
+    if (!unloaded.size) return;
+    const idle = window.requestIdleCallback || ((f) => setTimeout(f, 200));
+    idle(() => libraryLoad([...unloaded].slice(0, 4)).then(() => setTimeout(fillLibrary, 50)), { timeout: 2000 });
+  }
+  document.addEventListener('spellforge:ready', () => setTimeout(fillLibrary, 2500), { once: true });
+  // Small per-card summary next to the card, so Home and the library list never have to
+  // read every card (with its art) just to show names, sets and dates.
+  const metaOf = (key, json, savedAt, createdAt) => ({ key: `meta:${key}`, savedAt, createdAt, set: /"sfSet":\{"id":"([^"\\]{1,80})"/.exec(String(json))?.[1] || null, size: json.length });
+  const histKey = (key, savedAt) => `hist:${key}\u0000${String(savedAt || 0).padStart(15, '0')}`;
   // Writes the last page couldn't finish (see JOURNAL): the launcher normally replays them
   // first; if the editor opened straight away, they are applied here.
   function replayJournal() {
@@ -105,43 +141,48 @@
     const prev = lib.get(key);
     if (prev === json) return;
     lib.set(key, json);
+    unloaded.delete(key);
     const now = Date.now();
     track({ t: 'set', key, json, at: now }, () =>
-      tx(['cards', 'history'], 'readwrite', (t) => {
+      tx(['cards', 'state'], 'readwrite', (t) => {
         const cards = t.objectStore('cards');
+        const state = t.objectStore('state');
         const r = cards.get(key);
         r.onsuccess = () => {
           const old = r.result;
           if (old && old.json !== json) {
-            const hist = t.objectStore('history');
-            hist.add({ key, json: old.json, savedAt: old.savedAt });
-            pruneHistory(hist, key);
+            state.put({ key: histKey(key, old.savedAt), card: key, json: old.json, savedAt: old.savedAt });
+            pruneHistory(state, key);
           }
-          cards.put({ key, json, savedAt: now, createdAt: old?.createdAt || created.get(key) || now });
+          const createdAt = old?.createdAt || created.get(key) || now;
+          cards.put({ key, json, savedAt: now, createdAt });
+          state.put(metaOf(key, json, now, createdAt));
         };
       }),
     );
   }
-  function pruneHistory(store, key) {
-    const keys = [];
-    const c = store.openCursor();
-    c.onsuccess = () => {
-      const cur = c.result;
-      if (cur) {
-        if (cur.value.key === key) keys.push(cur.primaryKey);
-        cur.continue();
-      } else keys.slice(0, Math.max(0, keys.length - HISTORY_KEEP)).forEach((k) => store.delete(k));
-    };
+  /** Keeps the newest HISTORY_KEEP old versions of one card. Reads only that card's version names. */
+  function pruneHistory(state, key) {
+    const r = state.getAllKeys(IDBKeyRange.bound(`hist:${key}\u0000`, `hist:${key}\u0000\uffff`));
+    r.onsuccess = () => r.result.slice(0, Math.max(0, r.result.length - HISTORY_KEEP)).forEach((k) => state.delete(k));
   }
   function libraryRemove(key) {
-    const json = lib.get(key);
-    if (json == null) return;
+    if (!lib.has(key)) return;
+    const json = lib.get(key); // null while not read yet: the trash copy is read from storage
     lib.delete(key);
+    unloaded.delete(key);
     track({ t: 'rm', key, json, at: Date.now() }, () =>
-      tx(['cards', 'trash'], 'readwrite', (t) => {
-        t.objectStore('trash').add({ key, json, deletedAt: Date.now() });
-        t.objectStore('cards').delete(key);
-      }).then(() => tx(['state'], 'readwrite', (t) => t.objectStore('state').delete(`thumb:${key}`))),
+      tx(['cards', 'trash', 'state'], 'readwrite', (t) => {
+        const cards = t.objectStore('cards');
+        const r = cards.get(key);
+        r.onsuccess = () => {
+          const text = json ?? r.result?.json;
+          if (text != null) t.objectStore('trash').add({ key, json: text, deletedAt: Date.now() });
+          cards.delete(key);
+          t.objectStore('state').delete(`thumb:${key}`);
+          t.objectStore('state').delete(`meta:${key}`);
+        };
+      }),
     );
   }
 
@@ -239,6 +280,8 @@
   window.spellforgeHost = {
     platform: 'web',
     libraryKeys: () => [...lib.keys()],
+    libraryLoad,
+    libraryLoaded: (k) => !unloaded.has(k),
     libraryHas: (k) => lib.has(k),
     libraryGet: (k) => (lib.has(k) ? lib.get(k) : null),
     librarySet,
@@ -246,13 +289,26 @@
     /** [{ key, createdAt, updatedAt, thumb }] for the library gallery. */
     async libraryList() {
       await queue; // pending saves first
-      const [cards, thumbs] = await Promise.all([
-        tx(['cards'], 'readonly', (t) => reqP(t.objectStore('cards').getAll())).then((p) => p),
+      const [metas, thumbs] = await Promise.all([
+        tx(['state'], 'readonly', (t) => reqP(t.objectStore('state').getAll(IDBKeyRange.bound('meta:', 'meta:\uffff')))).then((p) => p),
         tx(['state'], 'readonly', (t) => reqP(t.objectStore('state').getAll(IDBKeyRange.bound('thumb:', 'thumb:\uffff')))).then((p) => p),
       ]);
       const pics = new Map(thumbs.map((t) => [t.key.slice(6), t.dataUrl]));
+      const meta = new Map(metas.map((m) => [m.key.slice(5), m]));
       const setOf = (json) => /"sfSet":\{"id":"([^"\\]{1,80})"/.exec(String(json))?.[1] || null;
-      return cards.filter((c) => lib.has(c.key)).map((c) => ({ key: c.key, createdAt: c.createdAt || null, updatedAt: c.savedAt || null, thumb: pics.get(c.key) || null, set: setOf(lib.get(c.key) ?? c.json) }));
+      const missing = [...lib.keys()].filter((k) => !meta.has(k));
+      if (missing.length) {
+        // Cards saved before summaries existed (or by an older copy of the app): read once.
+        await tx(['cards'], 'readonly', (t) => {
+          const store = t.objectStore('cards');
+          for (const k of missing) store.get(k).onsuccess = (e) => e.target.result && meta.set(k, { savedAt: e.target.result.savedAt, createdAt: e.target.result.createdAt, set: setOf(e.target.result.json) });
+        });
+      }
+      return [...lib.keys()].filter((k) => meta.has(k)).map((k) => {
+        const m = meta.get(k);
+        const loaded = lib.get(k);
+        return { key: k, createdAt: m.createdAt || null, updatedAt: m.savedAt || null, thumb: pics.get(k) || null, set: loaded != null ? setOf(loaded) : m.set };
+      });
     },
     librarySetThumb(key, dataUrl) {
       if (!lib.has(key) || !/^data:image\/jpeg;base64,/.test(String(dataUrl))) return Promise.resolve(false);

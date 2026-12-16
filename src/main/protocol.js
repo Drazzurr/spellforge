@@ -55,6 +55,7 @@ function ownFiles(appRoot) {
     'sync-core.js': path.join(appRoot, 'src', 'ui', 'sync-core.js'),
     'sync.js': path.join(appRoot, 'src', 'ui', 'sync.js'),
     'sfm-codec.js': path.join(appRoot, 'src', 'ui', 'sfm-codec.js'),
+    'sfm-guard.js': path.join(appRoot, 'src', 'ui', 'sfm-guard.js'),
     'sfm-legacy-web.js': path.join(appRoot, 'src', 'ui', 'sfm-legacy-web.js'),
     'sfm-zip.js': path.join(appRoot, 'src', 'ui', 'sfm-zip.js'),
     'sfm-backup.js': path.join(appRoot, 'src', 'ui', 'sfm-backup.js'),

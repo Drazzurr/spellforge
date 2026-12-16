@@ -13,6 +13,7 @@ const cc = require('./cc-manager');
 const { Library, writeAtomic } = require('./library');
 const { parseArgs, runRender, runSelfTest } = require('./render-cli');
 const updater = require('./updater');
+const { createMover } = require('./move-to-new-app');
 const { runBench } = require('./bench');
 const { registerBackupIpc } = require('./backup-zip');
 
@@ -94,8 +95,18 @@ function createMainWindow() {
     }
     return { action: 'allow' };
   });
-  if (ccDir()) mainWindow.loadURL(`${protocolMod.ORIGIN}/creator/`);
-  else mainWindow.loadFile(path.join(__dirname, '..', 'setup', 'setup.html'));
+  if (ccDir()) {
+    mainWindow.loadURL(`${protocolMod.ORIGIN}/creator/`);
+    // Once a day, copy the editor's own browser storage (frames, fonts, templates, decks,
+    // favorites, settings) to Documents\Spellforge\Backups for the new Spellforge. Read-only;
+    // read in a hidden window on the same session, so the editor isn't held up.
+    if (!args.screenshot)
+      mainWindow.webContents.once('did-finish-load', () =>
+        setTimeout(() => {
+          if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.getURL().startsWith(protocolMod.ORIGIN)) require('./browser-backup').run(mainWindow.webContents, app, log);
+        }, 8000),
+      );
+  } else mainWindow.loadFile(path.join(__dirname, '..', 'setup', 'setup.html'));
   if (process.env.SPELLFORGE_DEBUG) mainWindow.webContents.on('console-message', (e) => console.log('[page]', e.message));
   if (args.screenshot) {
     // Smoke test: wait for the page (and the bridge, if Card Conjurer loaded), save a screenshot, quit.
@@ -506,6 +517,11 @@ app.whenReady().then(async () => {
     return;
   }
 
+  // The new Spellforge app (Tauri): open it if it is installed, else fetch it in the background.
+  const mover = createMover({ app, dialog, userData: app.getPath('userData'), log });
+  if (await mover.atLaunch().catch(() => false)) return;
+  app.on('will-quit', () => mover.onQuit());
+
   previousCleanExit = readConfig().lastCleanExit ?? null;
   try {
     startupRecovery = JSON.parse(fs.readFileSync(autosaveFile(), 'utf8'));
@@ -513,9 +529,14 @@ app.whenReady().then(async () => {
     startupRecovery = null;
   }
   writeConfig({ lastCleanExit: null });
+  // Where this app keeps things, for the new Spellforge's desktop backup command.
+  // Only for the library the app normally uses (configured or default), never a one-off --library folder.
+  require('./browser-backup').writePaths(app, libraryDir(), log, { fromCommandLine: !!args.libraryDir });
   buildMenu();
   createMainWindow();
-  updater.init(() => mainWindow);
+  // Once the new app is installed, this older app no longer updates itself (it stays as the fallback).
+  if (!mover.movedAlready()) updater.init(() => mainWindow);
+  mover.start(() => mainWindow);
 });
 
 app.on('before-quit', () => {

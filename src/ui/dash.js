@@ -618,10 +618,28 @@
       }
       await refresh();
     }
+    // The same safety check as the move from the old app and the Backup import (sfm-guard.js),
+    // loaded the first time a card file is imported.
+    let guardLoading = null;
+    const loadGuard = () =>
+      window.SpellforgeMigrate && window.SpellforgeMigrate.guard
+        ? Promise.resolve(window.SpellforgeMigrate.guard)
+        : (guardLoading ||= new Promise((resolve, reject) => {
+            const sc = document.createElement('script');
+            sc.src = `${A.platform === 'web' ? '__spellforge/' : '/__spellforge/'}sfm-guard.js`;
+            sc.onload = () => (window.SpellforgeMigrate && window.SpellforgeMigrate.guard ? resolve(window.SpellforgeMigrate.guard) : reject(new Error('the safety check did not load')));
+            sc.onerror = () => reject(new Error('the safety check did not load'));
+            document.head.append(sc);
+          }).catch((err) => {
+            guardLoading = null;
+            throw err;
+          }));
     async function importCards() {
       let files = [];
+      let G;
       try {
         files = (await A.importFiles()) || [];
+        if (files.some((f) => !f.error)) G = await loadGuard();
       } catch (err) {
         return toast(`Couldn't import: ${err.message || err}`, true);
       }
@@ -636,7 +654,13 @@
         let key = (f.card.text?.title?.text || f.name || 'Imported card').replace(/\{[^}]*\}/g, '').trim() || 'Imported card';
         if (hasKey(key)) key = core.freeName(key, hasKey);
         const card = { ...f.card, sfKey: key };
-        await A.putJson(key, JSON.stringify(card), { touch: true });
+        const text = JSON.stringify(card);
+        const why = G.checkCardText(text, 'card');
+        if (why.length) {
+          errors.push(`${f.name || key}: left out because it didn't pass the safety check (${G.describe(why)})`);
+          continue;
+        }
+        await A.putJson(key, text, { touch: true });
         state.rows.push({ key, thumb: null, updatedAt: Date.now(), createdAt: Date.now(), meta: core.cardMeta(card) });
         added++;
         last = key;

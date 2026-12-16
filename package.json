@@ -28,6 +28,7 @@
     "productName": "Spellforge",
     "files": [
       "src/**/*",
+      "migrate/src/*.js",
       "package.json"
     ],
     "win": {

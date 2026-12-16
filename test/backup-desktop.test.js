@@ -13,7 +13,7 @@ const { Library } = require('../src/main/library');
 const { registerBackupIpc, verifyBackupFile } = require('../src/main/backup-zip');
 const { fresh, idb } = require('./helpers/browser-env');
 
-const FILES = ['studio-core.js', 'studio-store.js', 'sfm-codec.js', 'sfm-legacy-web.js', 'sfm-zip.js', 'sfm-backup.js', 'backup-zip.js'];
+const FILES = ['studio-core.js', 'studio-store.js', 'sfm-codec.js', 'sfm-guard.js', 'sfm-legacy-web.js', 'sfm-zip.js', 'sfm-backup.js', 'backup-zip.js'];
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sf-bk-'));
 const card = (title, extra = {}) => JSON.stringify({ frames: [{ src: '/img/frames/m15.png' }], text: { title: { text: title } }, ...extra });
 

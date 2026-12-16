@@ -119,13 +119,15 @@
 
   /** Gives every card in the set its code, symbol and collector number, in set order. */
   async function updateSetCards(set, keys, onProgress) {
+    await window.spellforge.libraryLoad?.(keys);
     const ordered = orderKeys(keys);
     const total = ordered.length;
     return sf().editLibraryCards(ordered, ({ index }) => applyToOpenCard(set, { number: index + 1, total }), { onProgress });
   }
 
   /** Adds (or with set = null, removes) library cards to a set without opening them. */
-  function setMembership(keys, set) {
+  async function setMembership(keys, set) {
+    await window.spellforge.libraryLoad?.(keys);
     for (const key of keys) {
       const json = localStorage.getItem(key);
       if (!json) continue;

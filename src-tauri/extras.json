@@ -1,0 +1,292 @@
+{
+  "catalog": {
+    "watermarks": [
+      {
+        "group": "Basic lands",
+        "items": [
+          [
+            "Plains",
+            "/sfx/vectors/svg/optimized/watermark/plains.svg"
+          ],
+          [
+            "Island",
+            "/sfx/vectors/svg/optimized/watermark/island.svg"
+          ],
+          [
+            "Swamp",
+            "/sfx/vectors/svg/optimized/watermark/swamp.svg"
+          ],
+          [
+            "Mountain",
+            "/sfx/vectors/svg/optimized/watermark/mountain.svg"
+          ],
+          [
+            "Forest",
+            "/sfx/vectors/svg/optimized/watermark/forest.svg"
+          ],
+          [
+            "Wastes",
+            "/sfx/vectors/svg/optimized/watermark/wastes.svg"
+          ]
+        ]
+      },
+      {
+        "group": "Magic and Wizards",
+        "items": [
+          [
+            "Color Pie",
+            "/sfx/vectors/svg/optimized/watermark/colorpie.svg"
+          ],
+          [
+            "Magic",
+            "/sfx/vectors/svg/optimized/watermark/mtg.svg"
+          ],
+          [
+            "Magic 10th Anniversary",
+            "/sfx/vectors/svg/optimized/watermark/mtg10.svg"
+          ],
+          [
+            "Magic 15th Anniversary",
+            "/sfx/vectors/svg/optimized/watermark/mtg15.svg"
+          ],
+          [
+            "Wizards of the Coast",
+            "/sfx/vectors/svg/optimized/watermark/wotc.svg"
+          ],
+          [
+            "Tarkir",
+            "/sfx/vectors/svg/optimized/watermark/tarkir.svg"
+          ],
+          [
+            "Conspiracy",
+            "/sfx/vectors/svg/optimized/watermark/conspiracy.svg"
+          ]
+        ]
+      },
+      {
+        "group": "Events and promos",
+        "items": [
+          [
+            "MTG Arena",
+            "/sfx/vectors/svg/optimized/watermark/arena.svg"
+          ],
+          [
+            "Friday Night Magic",
+            "/sfx/vectors/svg/optimized/watermark/fnm.svg"
+          ],
+          [
+            "Pro Tour",
+            "/sfx/vectors/svg/optimized/watermark/protour.svg"
+          ],
+          [
+            "Grand Prix (2011)",
+            "/sfx/vectors/svg/optimized/watermark/grandprix2011.svg"
+          ],
+          [
+            "Grand Prix (2018)",
+            "/sfx/vectors/svg/optimized/watermark/grandprix2018.svg"
+          ],
+          [
+            "Wizards Play Network",
+            "/sfx/vectors/svg/optimized/watermark/wpn.svg"
+          ],
+          [
+            "Magic Players Rewards",
+            "/sfx/vectors/svg/optimized/watermark/mps.svg"
+          ],
+          [
+            "Judge Academy",
+            "/sfx/vectors/svg/optimized/watermark/judgeacademy.svg"
+          ],
+          [
+            "Junior Series",
+            "/sfx/vectors/svg/optimized/watermark/junior.svg"
+          ],
+          [
+            "Junior Series APAC",
+            "/sfx/vectors/svg/optimized/watermark/juniorapac.svg"
+          ],
+          [
+            "Junior Series Europe",
+            "/sfx/vectors/svg/optimized/watermark/junioreurope.svg"
+          ],
+          [
+            "Japan Junior",
+            "/sfx/vectors/svg/optimized/watermark/japanjunior.svg"
+          ],
+          [
+            "Scholarship Series",
+            "/sfx/vectors/svg/optimized/watermark/scholarship.svg"
+          ]
+        ]
+      },
+      {
+        "group": "Hero's Path",
+        "items": [
+          [
+            "Hero's Path 1",
+            "/sfx/vectors/svg/optimized/watermark/herospath/1.svg"
+          ],
+          [
+            "Hero's Path 2",
+            "/sfx/vectors/svg/optimized/watermark/herospath/2.svg"
+          ],
+          [
+            "Hero's Path 3",
+            "/sfx/vectors/svg/optimized/watermark/herospath/3.svg"
+          ],
+          [
+            "Hero's Path 4",
+            "/sfx/vectors/svg/optimized/watermark/herospath/4.svg"
+          ],
+          [
+            "Hero's Path 5",
+            "/sfx/vectors/svg/optimized/watermark/herospath/5.svg"
+          ],
+          [
+            "Hero's Path 6",
+            "/sfx/vectors/svg/optimized/watermark/herospath/6.svg"
+          ],
+          [
+            "Hero's Path 7",
+            "/sfx/vectors/svg/optimized/watermark/herospath/7.svg"
+          ],
+          [
+            "Hero's Path 8",
+            "/sfx/vectors/svg/optimized/watermark/herospath/8.svg"
+          ],
+          [
+            "Hero's Path 9",
+            "/sfx/vectors/svg/optimized/watermark/herospath/9.svg"
+          ],
+          [
+            "Hero's Path S",
+            "/sfx/vectors/svg/optimized/watermark/herospath/S.svg"
+          ]
+        ]
+      },
+      {
+        "group": "Crossovers",
+        "items": [
+          [
+            "Dungeons & Dragons",
+            "/sfx/vectors/svg/optimized/watermark/d&d.svg"
+          ],
+          [
+            "Transformers",
+            "/sfx/vectors/svg/optimized/watermark/transformers.svg"
+          ],
+          [
+            "Nerf",
+            "/sfx/vectors/svg/optimized/watermark/nerf.svg"
+          ],
+          [
+            "CoroCoro",
+            "/sfx/vectors/svg/optimized/watermark/corocoro.svg"
+          ],
+          [
+            "Dengeki Maoh",
+            "/sfx/vectors/svg/optimized/watermark/dengekimaoh.svg"
+          ]
+        ]
+      },
+      {
+        "group": "Un-sets flavor",
+        "items": [
+          [
+            "Aesthetic Consultation",
+            "/sfx/vectors/svg/optimized/watermark/flavor/Aesthetic Consultation.svg"
+          ],
+          [
+            "Farewell to Arms",
+            "/sfx/vectors/svg/optimized/watermark/flavor/Farewell to Arms.svg"
+          ],
+          [
+            "Monkey Monkey Monkey",
+            "/sfx/vectors/svg/optimized/watermark/flavor/Monkey Monkey Monkey.svg"
+          ],
+          [
+            "Mox Lotus",
+            "/sfx/vectors/svg/optimized/watermark/flavor/Mox Lotus.svg"
+          ],
+          [
+            "My First Tome",
+            "/sfx/vectors/svg/optimized/watermark/flavor/My First Tome.svg"
+          ],
+          [
+            "Shoe Tree",
+            "/sfx/vectors/svg/optimized/watermark/flavor/Shoe Tree.svg"
+          ],
+          [
+            "Sorry",
+            "/sfx/vectors/svg/optimized/watermark/flavor/Sorry.svg"
+          ],
+          [
+            "When Fluffy Bunnies Attack",
+            "/sfx/vectors/svg/optimized/watermark/flavor/When Fluffy Bunnies Attack.svg"
+          ]
+        ]
+      },
+      {
+        "group": "Cutie marks",
+        "items": [
+          [
+            "Apples",
+            "/sfx/vectors/svg/optimized/watermark/cutiemark/apples.svg"
+          ],
+          [
+            "Balloons",
+            "/sfx/vectors/svg/optimized/watermark/cutiemark/balloons.svg"
+          ],
+          [
+            "Butterflies",
+            "/sfx/vectors/svg/optimized/watermark/cutiemark/butterflies.svg"
+          ],
+          [
+            "Gems",
+            "/sfx/vectors/svg/optimized/watermark/cutiemark/gems.svg"
+          ],
+          [
+            "Rainbow",
+            "/sfx/vectors/svg/optimized/watermark/cutiemark/rainbow.svg"
+          ],
+          [
+            "Sparkle",
+            "/sfx/vectors/svg/optimized/watermark/cutiemark/sparkle.svg"
+          ],
+          [
+            "Waning Moon",
+            "/sfx/vectors/svg/optimized/watermark/cutiemark/waningmoon.svg"
+          ],
+          [
+            "Waxing Moon",
+            "/sfx/vectors/svg/optimized/watermark/cutiemark/waxingmoon.svg"
+          ]
+        ]
+      }
+    ],
+    "magicBack": "/sfx/back/magic.png"
+  },
+  "sources": {
+    "vectors": {
+      "mirrors": [
+        "https://raw.githubusercontent.com/Investigamer/mtg-vectors/a20afbac45c947cb69b2fecf52b7c6dd32d0536f/",
+        "https://cdn.jsdelivr.net/gh/Investigamer/mtg-vectors@a20afbac45c947cb69b2fecf52b7c6dd32d0536f/"
+      ]
+    },
+    "keyrune": {
+      "mirrors": [
+        "https://cdn.jsdelivr.net/npm/keyrune@3.19.0/",
+        "https://raw.githubusercontent.com/andrewgioia/keyrune/256add455a043462f7b2bfa224ca71bfc66b62ab/"
+      ]
+    },
+    "back": {
+      "files": {
+        "magic.png": [
+          "https://backs.scryfall.io/png/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.png",
+          "https://backs.scryfall.io/large/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg"
+        ]
+      }
+    }
+  }
+}

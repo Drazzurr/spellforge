@@ -568,7 +568,7 @@
     };
 
     // ---- settings
-    const BACKUP_FILES = ['sfm-codec.js', 'sfm-legacy-web.js', 'sfm-zip.js', 'sfm-backup.js', 'backup-zip.js'];
+    const BACKUP_FILES = ['sfm-codec.js', 'sfm-guard.js', 'sfm-legacy-web.js', 'sfm-zip.js', 'sfm-backup.js', 'backup-zip.js'];
     let backupLoading = null;
     const loadBackup = () =>
       window.SpellforgeBackupZip

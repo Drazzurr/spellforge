@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spellforge</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #141419; color: #e8e6f0; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0; }
+  p { margin: 0; color: #b9b5c9; max-width: 560px; }
+  .bar { width: 320px; height: 6px; border-radius: 3px; background: #2a2933; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: #8f7cf6; transition: width .2s; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Bringing over your cards…</h1>
+  <p>Copying your cards from your old Spellforge app. The old app isn't changed.</p>
+  <div class="bar"><i id="bar"></i></div>
+  <p id="count"></p>
+</main>
+<script>
+(() => {
+  const next = new URLSearchParams(location.search).get('next') || '/creator/';
+  const tick = async () => {
+    try {
+      const res = await fetch('/__host/library-copy-status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      const s = await res.json();
+      const pct = s.total ? Math.min(100, Math.round((s.copied / s.total) * 100)) : 0;
+      document.getElementById('bar').style.width = (s.done ? 100 : pct) + '%';
+      document.getElementById('count').textContent = s.total > 1 ? `${Math.min(s.copied, s.total)} of ${s.total} files` : '';
+      if (s.done) return location.replace(next);
+    } catch {}
+    setTimeout(tick, 200);
+  };
+  tick();
+})();
+</script>
+</body>
+</html>

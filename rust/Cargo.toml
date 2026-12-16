@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = ["crates/spellforge-core", "crates/spellforge-wasm", "crates/spellforge-cli"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+ryu = "1"
+miniz_oxide = "0.8"
+png = "0.17"
+wasm-bindgen = "=0.2.130"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Native builds (CLI, desktop app): `cargo build --profile native -p spellforge-cli`.
+# The release profile is tuned for a small .wasm; this one for speed.
+[profile.native]
+inherits = "release"
+opt-level = 3
