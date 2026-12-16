@@ -76,6 +76,27 @@ test('build: editor page assembled like the desktop test app, for the base', { s
   }
 });
 
+test('build: the main app offers Sync again, the test version does not', { skip: !haveJszip && 'jszip not installed' }, () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sfn-main-'));
+  try {
+    execFileSync(process.execPath, [path.join(root, 'web-next', 'build.js')], { env: { ...process.env, MAIN: '1', OUT: out }, stdio: 'pipe' });
+    const index = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+    const at = (f) => index.indexOf(`src="__spellforge/${f}"`);
+    for (const f of ['sync-core.js', 'sync.js']) {
+      assert.strictEqual(fs.readFileSync(path.join(out, '__spellforge', f), 'utf8'), fs.readFileSync(path.join(root, 'src', 'ui', f), 'utf8'), f);
+      assert.ok(at(f) > at('dash-screens.js') && at(f) < index.indexOf('src="app.js"'), `${f} loads after the dashboard, before the app`);
+    }
+    const app = fs.readFileSync(path.join(out, 'app.js'), 'utf8');
+    assert.ok(!/Sync is off/.test(app), 'no "Sync is off" row');
+    assert.ok(/SEED_KEYS\.concat\('sf-sync'\)/.test(app) && !/concat\('sf-sync-state'\)/.test(app), 'the key is taken, the last-sync record is not');
+    const sw = fs.readFileSync(path.join(out, 'sw.js'), 'utf8');
+    const files = JSON.parse(/const SHELL_FILES = (\[.*\]);/.exec(sw)[1]);
+    assert.ok(files.includes('__spellforge/sync.js') && files.includes('__spellforge/sync-core.js'), 'kept for offline use');
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});
+
 test('build: refuses a base that is not a plain folder', () => {
   for (const bad of ['/a/../b/', 'http://x/', '/a b/']) {
     assert.throws(() => execFileSync(process.execPath, [path.join(root, 'web-next', 'build.js')], { env: { ...process.env, BASE: bad, OUT: path.join(os.tmpdir(), 'sfn-bad') }, stdio: 'pipe' }));

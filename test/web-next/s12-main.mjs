@@ -113,6 +113,9 @@ try {
   check('live app has cards (seeded through its own code)', CARDS.slice(0, 3).every((k) => seeded.libraryKeys.includes(k)), seeded.libraryKeys.join(', '));
   const blank = await ctx.newPage();
   await blank.goto(`${O}/ci-blank.html`);
+  // Sync was connected on this device (a made-up key; auto off, so nothing calls GitHub).
+  const SYNC = JSON.stringify({ token: `ghp_${'x'.repeat(36)}`, owner: 'someone', name: 'spellforge-sync', device: 'Phone', auto: false });
+  await blank.evaluate((v) => (localStorage.setItem('sf-sync', v), localStorage.setItem('sf-sync-state', JSON.stringify({ base: { 'card:Gone': 'abc' }, head: 'x' }))), SYNC);
   const before = await blank.evaluate(dumpLiveState, { liveDbs: LIVE_DBS });
   const liveCards = Object.fromEntries((before.idb.spellforge?.stores.cards.rows || []).map(([k, v]) => [k, v.json]));
 
@@ -145,6 +148,9 @@ try {
     out.autorun = await (await fetch('__spellforge/migrate/autorun.js')).text();
     out.bodyText = document.body.innerText;
     out.fav = localStorage.getItem('sf-favorites');
+    out.sync = localStorage.getItem('sf-sync');
+    out.syncState = localStorage.getItem('sf-sync-state');
+    out.syncOn = !!(window.SpellforgeSync && window.SpellforgeSync.config());
     return out;
   });
   const got = Object.fromEntries(info.cards);
@@ -154,6 +160,8 @@ try {
   check('older versions, deleted card, template, frame and font came over', info.history >= 1 && info.trash >= 1 && info.templates >= 1 && info.frames >= 1 && info.fonts >= 1, `history ${info.history}, trash ${info.trash}, templates ${info.templates}, frames ${info.frames}, fonts ${info.fonts}`);
   check('the new launcher lists the cards', keys.every((k) => info.listed.includes(k)), info.listed.join(', '));
   check('settings came over (favorites)', info.fav === before.ls['sf-favorites'], info.fav ? 'copied' : 'missing');
+  check('Sync stays connected (same key, kept on this device only)', info.sync === SYNC && info.syncOn, info.syncOn ? 'on' : 'off');
+  check("Sync starts from a fresh compare (the old record of the last sync isn't taken)", info.syncState === null, info.syncState ? 'taken' : 'not taken');
   check('the page is controlled by the same worker address', info.ctl === `${O}${BASE}sw.js`, info.ctl);
   check('install name and id are the old app\'s', info.manifest.name === 'Spellforge' && info.manifest.id === './' && info.manifest.start_url === './', JSON.stringify({ name: info.manifest.name, id: info.manifest.id }));
   check('no test-version wording on the launcher', info.title === 'Spellforge' && !/test version|Spellforge Test/i.test(info.bodyText), info.title);

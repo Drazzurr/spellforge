@@ -259,14 +259,41 @@
     'autoFrame', 'autoFit', 'autoLoadFrameVersion', 'autoframe-always-nyx', 'defaultCollector', 'enableCollectorInfo', 'enableImportCollectorInfo',
     'enableNewCollectorStyle', 'high-res', 'lockSetSymbolCode', 'lockSetSymbolURL', 'preserveArtPosition', 'set-symbol-source',
   ];
+  /**
+   * The older app's Sync settings ('sf-sync': { token, owner, name, device, auto }), taken only
+   * when every field is there in the shape Sync itself writes and nothing else is. Its record
+   * of the last sync ('sf-sync-state') is not taken: anything the copy left out would read as
+   * deleted, so Sync starts from a fresh compare here (as the desktop app does), which only adds.
+   */
+  function syncConfigOk(value) {
+    let o;
+    try {
+      o = JSON.parse(value);
+    } catch {
+      return false;
+    }
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
+    if (Object.keys(o).some((k) => !['token', 'owner', 'name', 'device', 'auto'].includes(k))) return false;
+    const gh = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+    return (
+      typeof o.token === 'string' && /^[A-Za-z0-9_]{20,255}$/.test(o.token) &&
+      typeof o.owner === 'string' && gh.test(o.owner) &&
+      typeof o.name === 'string' && gh.test(o.name) &&
+      (o.device === undefined || (typeof o.device === 'string' && o.device.length <= 24 && !/[<>"'`\\]/.test(o.device))) &&
+      (o.auto === undefined || typeof o.auto === 'boolean')
+    );
+  }
   async function seedSettings() {
     // Only settings that pass the import safety check are applied; without the check, none are.
     const G = window.SpellforgeMigrate && window.SpellforgeMigrate.guard;
     if (!G) return 0;
     const rows = (await S.tx(['settings'], 'readonly', (t) => t.objectStore('settings').getAll()).catch(() => [])) || [];
+    // Where this page offers Sync (the main app), a device that synced keeps syncing.
+    const keys = window.SpellforgeSync ? SEED_KEYS.concat('sf-sync') : SEED_KEYS;
     let n = 0;
     for (const r of rows) {
-      if (!r || !SEED_KEYS.includes(r.key) || typeof r.value !== 'string') continue;
+      if (!r || !keys.includes(r.key) || typeof r.value !== 'string') continue;
+      if (r.key === 'sf-sync' && !syncConfigOk(r.value)) continue;
       if (G.checkSetting(r.key, r.value).length) continue;
       try {
         if (localStorage.getItem(r.key) == null) localStorage.setItem(r.key, r.value), n++;
