@@ -26,7 +26,7 @@
   const { fingerprint, looksLikeCard } = NS.codec;
 
   const MIGRATION_VERSION = 2;
-  const TARGET_VERSION = 2;
+  const TARGET_VERSION = 3; // 3: the 'quarantine' store
   /**
    * The only databases the migration may create or write. The old app's own databases
    * (spellforge, spellforge-frames, spellforge-fonts, spellforge-studio) are never targets.
@@ -53,6 +53,7 @@
     state: 'key', // { key, rawRecord, source } (auto-save, previews)
     meta: 'key', // { key:'run', ... } progress, results; 'imp:<store>\0<id>' import ledger
     superseded: 'id', // { id, store, itemId, record, note, at } copies that lost to another copy
+    quarantine: 'id', // { id, store, itemId, record, reasons, at, source } failed the safety check (guard.js): kept, never loaded
   };
 
   const reqP = (r) => new Promise((resolve, reject) => ((r.onsuccess = () => resolve(r.result)), (r.onerror = () => reject(r.error))));
@@ -155,6 +156,27 @@
   const contentOf = (r) => (r && typeof r.raw === 'string' ? r.raw : JSON.stringify(r ? r.rawRecord ?? r.raw ?? r.value ?? null : null));
   const editedInNewApp = (r) => !!(r && r.editedAt && r.editedAt > (r.migratedAt || 0));
 
+  // ------------------------------------------------------------------ safety check
+  // Every record is checked (guard.js) just before it would be written, never on runs where
+  // nothing changed. One that fails goes to the 'quarantine' store instead: kept whole, with
+  // its reasons, and never listed or loaded by the new app. Nothing that was already there is
+  // replaced by it, and no ledger row is written, so it is checked again on the next run.
+  function guard() {
+    const G = NS.guard;
+    if (!G) throw new Error('load guard.js before the migration runs: nothing is copied without the safety check');
+    return G;
+  }
+  /** Returns true (and keeps the record in quarantine) when `rec` fails the safety check. */
+  async function heldBack(T, store, itemId, rec, stats, now, checked) {
+    const reasons = checked || (await guard().checkRecord(store, rec));
+    if (!reasons.length) return false;
+    const row = guard().quarantineRow(store, itemId, rec, reasons, now, fingerprint);
+    if (!(await T.get('quarantine', row.id))) await T.put('quarantine', row);
+    stats.quarantined = (stats.quarantined || 0) + 1;
+    if (stats.held && stats.held.length < 100) stats.held.push({ store, item: row.itemId && row.itemId.slice(0, 120), why: guard().describe(reasons) });
+    return true;
+  }
+
   /**
    * Writes the current version of a card. Handles reruns:
    *  - same text already there, or the old app's text hasn't changed since it was copied: nothing
@@ -175,12 +197,19 @@
       return { key: cand.key, raw: cand.raw, card: c.card, format: c.format, status: c.status, error: c.error, createdAt: cand.createdAt || cand.savedAt || now, savedAt: cand.savedAt || now, editedAt: null, source: { ...cand.source, fingerprint: fp }, migratedAt: now };
     };
     const asVersion = (note) => ['history', { id: versionId(cand.key, cand.savedAt, cand.raw), key: cand.key, raw: cand.raw, savedAt: cand.savedAt || now, source: { ...cand.source, fingerprint: fp, note } }];
+    // Checked only when this text is about to be written somewhere.
+    const blocked = () => heldBack(T, 'cards', cand.key, { key: cand.key, raw: cand.raw, savedAt: cand.savedAt, createdAt: cand.createdAt, source: cand.source }, stats, now);
+    if (typeof cand.key !== 'string' || !cand.key) {
+      await heldBack(T, 'cards', cand.key, { key: cand.key, raw: cand.raw, source: cand.source }, stats, now, [{ code: 'bad-shape', where: 'card name' }]);
+      return;
+    }
     if (!existing) {
       const led = addOnly ? null : await ledgerGet(T, 'cards', cand.key);
       if (led && led.fp === fp) {
         stats.keptDeleted++; // deleted or renamed in the new app; the old app hasn't changed it
         return;
       }
+      if (await blocked()) return;
       if (led) {
         // Deleted in the new app, then changed in the old one: kept in the new trash, not brought back.
         await T.putMany([['trash', { id: `old-app:${cand.key}\u0000${fp}`, key: cand.key, raw: cand.raw, deletedAt: now, source: { ...cand.source, fingerprint: fp, note: 'changed in the old app after it was deleted in the new one' } }], ledgerRec('cards', cand.key, fp, now)]);
@@ -206,6 +235,7 @@
       stats.unchanged++; // this old-app text was already dealt with on an earlier run
       return;
     }
+    if (await blocked()) return;
     if (addOnly || editedInNewApp(existing)) {
       // The new app's card stays; the other copy is filed as a version of it.
       const writes = [asVersion(addOnly ? 'from a backup file' : 'changed in the old app after the card was edited in the new one')];
@@ -249,6 +279,7 @@
         stats.keptDeleted++;
         return;
       }
+      if (await heldBack(T, store, id, rec, stats, now)) return;
       if (led) {
         await T.putMany([supersededRec(store, id, rec, 'changed in the old app after it was deleted in the new one', now), ledgerRec(store, id, fp, now)]);
         stats.conflicts++;
@@ -263,6 +294,7 @@
       stats.unchanged++;
       return;
     }
+    if (await heldBack(T, store, id, rec, stats, now)) return;
     if (addOnly || editedInNewApp(existing)) {
       const writes = [supersededRec(store, id, rec, addOnly ? 'from a backup file' : 'changed in the old app after it was edited in the new one', now)];
       if (!addOnly) writes.push(ledgerRec(store, id, fp, now));
@@ -288,7 +320,8 @@
    * Returns the report that is also stored as meta 'run'.
    */
   async function run({ source, target: T, converter = null, onProgress = () => {}, now = Date.now(), label = 'old app', metaKey = 'run', addOnly = false }) {
-    const stats = { cards: 0, updated: 0, unchanged: 0, conflicts: 0, keptDeleted: 0, rawOnly: 0, history: 0, derived: 0, followedDeletes: 0, renames: 0, trash: 0, templates: 0, frames: 0, fonts: 0, settings: 0, state: 0, looseCards: 0, recovered: 0, journalVersions: 0, pendingDeletes: 0, errors: [] };
+    guard();
+    const stats = { cards: 0, updated: 0, unchanged: 0, conflicts: 0, keptDeleted: 0, rawOnly: 0, history: 0, derived: 0, followedDeletes: 0, renames: 0, trash: 0, templates: 0, frames: 0, fonts: 0, settings: 0, state: 0, looseCards: 0, recovered: 0, journalVersions: 0, pendingDeletes: 0, quarantined: 0, held: [], errors: [] };
     const putCard = (cand) => putCurrentCard(T, converter, cand, stats, now, addOnly);
     const put = (store, rec, counter) => putIfNew(T, store, rec, stats, counter, now, addOnly);
     const prev = (await T.get('meta', metaKey).catch(() => null)) || null;
@@ -334,8 +367,9 @@
         for (const { value } of batch) {
           try {
             if (!value || typeof value.key !== 'string' || typeof value.json !== 'string') {
-              // Unknown shape: keep it whole rather than guess.
-              await T.put('state', { key: `unknown-card:${fingerprint(JSON.stringify(value))}`, rawRecord: value, source: { db: 'spellforge', store: 'cards' } });
+              // Unknown shape: keep it whole rather than guess (checked like any other record).
+              const rec = { key: `unknown-card:${fingerprint(JSON.stringify(value) ?? String(value))}`, rawRecord: value, source: { db: 'spellforge', store: 'cards' } };
+              if (!(await T.get('state', rec.key)) && !(await heldBack(T, 'state', rec.key, rec, stats, now))) await T.put('state', rec);
               continue;
             }
             seenKeys.add(value.key);
@@ -524,6 +558,11 @@
       for (const [key, value] of Object.entries(ls.values || {})) await put('settings', { key, value, source: { db: 'localStorage' } }, 'settings');
     });
 
+    // Rows of a backup file that couldn't be read at all: kept as their text, in quarantine.
+    await step('unreadable-rows', async () => {
+      for (const r of Array.isArray(source.rejected) ? source.rejected : []) await heldBack(T, 'file', `${r.db}/${r.store}`, { line: r.line }, stats, now, [{ code: 'unreadable', where: `${r.db}/${r.store}`, detail: r.message }]);
+    });
+
     // Files the old app has but that couldn't be read (desktop: locked or offline files).
     const unreadable = Array.isArray(source.unreadable) ? source.unreadable : [];
     if (quotaHit) {
@@ -575,6 +614,21 @@
     // One record at a time: a library with big uploaded art can be hundreds of MB.
     const each = T.each ? (s, fn) => T.each(s, fn) : async (s, fn) => (await T.all(s)).forEach(fn);
     for (const s of ['cards', 'history', 'trash']) await each(s, (r) => add(r.key, r.raw));
+    // What the safety check held back counts as kept (it is, in quarantine), not as missing.
+    const held = new Set(); // fingerprints of quarantined content
+    const heldIds = new Set(); // '<store>\0<item id>'
+    await each('quarantine', (q) => {
+      const r = q && q.record;
+      heldIds.add(`${q.store}\u0000${q.itemId}`);
+      if (!r) return;
+      if (typeof r.raw === 'string') {
+        held.add(fingerprint(r.raw));
+        if (q.store === 'cards' || q.store === 'history' || q.store === 'trash') add(r.key, r.raw);
+      }
+      if (r.rawRecord !== undefined) held.add(fingerprint(JSON.stringify(r.rawRecord ?? null)));
+      if (q.store === 'state' && r.rawRecord && typeof r.rawRecord.json === 'string') held.add(fingerprint(r.rawRecord.json));
+      if (q.store === 'settings') held.add(fingerprint(JSON.stringify(r.value)));
+    });
     const copied = async (store, id, text) => {
       const led = await ledgerGet(T, store, id);
       return !!led && led.fp === fingerprint(text);
@@ -593,17 +647,17 @@
           let same;
           if (value && typeof value.json === 'string') {
             const id = store === 'history' ? versionId(value.key, value.savedAt, value.json) : `spellforge/${store}/${pk}`;
-            same = (await T.get(store, id))?.raw === value.json || (await copied(store, id, value.json));
+            same = (await T.get(store, id))?.raw === value.json || (await copied(store, id, value.json)) || held.has(fingerprint(value.json));
           } else {
             const id = `spellforge/${store}/${pk}`;
-            same = JSON.stringify((await T.get(store, id))?.rawRecord) === JSON.stringify(value) || (await copied(store, id, JSON.stringify(value)));
+            same = JSON.stringify((await T.get(store, id))?.rawRecord) === JSON.stringify(value) || (await copied(store, id, JSON.stringify(value))) || held.has(fingerprint(JSON.stringify(value)));
           }
           if (!same) missing.push({ what: label, key: value && value.key, pk });
         }
     for (const [key, raw] of Object.entries((source.ls && source.ls.cards) || {})) {
       checked++;
       if (TRANSIENT_KEYS.includes(key)) {
-        if (!(await T.get('state', `recovered:${key}`)) && !(await copied('state', `recovered:${key}`, JSON.stringify(raw)))) missing.push({ what: 'Card Conjurer scratch copy', key });
+        if (!(await T.get('state', `recovered:${key}`)) && !(await copied('state', `recovered:${key}`, JSON.stringify(raw))) && !heldIds.has(`state\u0000recovered:${key}`)) missing.push({ what: 'Card Conjurer scratch copy', key });
       } else if (!(await has(key, raw))) missing.push({ what: 'card saved by Card Conjurer outside the library', key });
     }
     const journal = parse(((source.ls && source.ls.values) || {})['sf-pending-writes'] || 'null');
@@ -622,7 +676,7 @@
         for (const { key: pk, value } of batch) {
           checked++;
           const text = JSON.stringify(value);
-          if (!present.has(fingerprint(text)) && !(await copied(tstore, String((value && value.id) ?? pk), text))) missing.push({ what: tstore.replace(/s$/, ''), key: value && (value.name || value.id) });
+          if (!present.has(fingerprint(text)) && !held.has(fingerprint(text)) && !(await copied(tstore, String((value && value.id) ?? pk), text))) missing.push({ what: tstore.replace(/s$/, ''), key: value && (value.name || value.id) });
         }
     }
     for await (const batch of source.readStore('spellforge', 'state'))
@@ -633,14 +687,14 @@
         if (sk.startsWith('hist:') && value && typeof value.json === 'string') {
           const key = histCard(sk, value);
           const id = versionId(key, value.savedAt, value.json);
-          if ((await T.get('history', id))?.raw !== value.json && !(await copied('history', id, value.json))) missing.push({ what: 'version', key });
-        } else if (!(await T.get('state', sk)) && !(await T.get('meta', ledgerKey('state', sk)))) missing.push({ what: 'saved state', key: pk });
+          if ((await T.get('history', id))?.raw !== value.json && !(await copied('history', id, value.json)) && !held.has(fingerprint(value.json))) missing.push({ what: 'version', key });
+        } else if (!(await T.get('state', sk)) && !(await T.get('meta', ledgerKey('state', sk))) && !heldIds.has(`state\u0000${sk}`)) missing.push({ what: 'saved state', key: pk });
       }
     for (const [key, value] of Object.entries((source.ls && source.ls.values) || {})) {
       checked++;
       const text = JSON.stringify(value);
       const rec = await T.get('settings', key);
-      const kept = (rec && rec.value === value) || (await T.get('superseded', `settings\u0000${key}\u0000${fingerprint(text)}`)) || (await copied('settings', key, text));
+      const kept = (rec && rec.value === value) || (await T.get('superseded', `settings\u0000${key}\u0000${fingerprint(text)}`)) || (await copied('settings', key, text)) || held.has(fingerprint(text));
       if (!kept) missing.push({ what: 'setting', key });
     }
     return { ok: missing.length === 0, checked, missing: missing.slice(0, 200), missingCount: missing.length };

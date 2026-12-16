@@ -23,7 +23,7 @@ const vm = require('node:vm');
 const readline = require('node:readline');
 
 const SRC = path.join(__dirname, '..', 'src');
-for (const f of ['codec.js', 'legacy-web.js', 'migrate.js', 'backup.js']) vm.runInThisContext(fs.readFileSync(path.join(SRC, f), 'utf8'), { filename: f });
+for (const f of ['codec.js', 'guard.js', 'legacy-web.js', 'migrate.js', 'backup.js']) vm.runInThisContext(fs.readFileSync(path.join(SRC, f), 'utf8'), { filename: f });
 const { codec, backup } = globalThis.SpellforgeMigrate;
 const { readDesktopLibrary, encodeSnapshot } = require('../src/desktop-library');
 const { resolveDesktopPaths, newestStorageBackup } = require('../src/desktop-paths');
