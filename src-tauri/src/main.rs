@@ -8,6 +8,7 @@ mod backup;
 mod ccmanager;
 mod editor_page;
 mod idb;
+mod guard;
 mod ldb;
 mod library;
 mod migrate;
@@ -344,12 +345,13 @@ fn import_old_cards(app: &AppHandle) {
     let state = app.state::<AppState>();
     // Old files are read first; the library is locked only while each card is added.
     let added = migrate::add_new_cards(&state.old_library_dir, &state.library);
+    let aside = |h: u64| if h == 0 { String::new() } else { format!(" {h} card{} didn't pass the safety check, so {} kept aside (not loaded) in the library's quarantine folder.", if h == 1 { "" } else { "s" }, if h == 1 { "it is" } else { "they are" }) };
     match added {
-        Ok(0) => {
-            message(app, MessageDialogKind::Info, "No new cards in the old Spellforge.", "Every card in its library is already here. Cards with the same name are never replaced.", None);
+        Ok((0, h)) => {
+            message(app, MessageDialogKind::Info, "No new cards in the old Spellforge.", &format!("Every card in its library is already here. Cards with the same name are never replaced.{}", aside(h)), None);
         }
-        Ok(n) => {
-            message(app, MessageDialogKind::Info, &format!("Copied {n} new card{} from the old Spellforge.", if n == 1 { "" } else { "s" }), "The old app's library was only read, not changed.", None);
+        Ok((n, h)) => {
+            message(app, MessageDialogKind::Info, &format!("Copied {n} new card{} from the old Spellforge.", if n == 1 { "" } else { "s" }), &format!("The old app's library was only read, not changed.{}", aside(h)), None);
         }
         Err(e) => {
             message(app, MessageDialogKind::Error, "Couldn't copy the cards.", &e.to_string(), None);
@@ -622,9 +624,18 @@ fn main() {
                 }
                 let new_autosave = autosave_file(&paths);
                 let old_autosave = paths.old_user_data.join("autosave").join("current.json");
-                if !new_autosave.exists() && old_autosave.exists() {
+                // The old app's unsaved card is brought over only if it passes the same check.
+                let old_ok = std::fs::symlink_metadata(&old_autosave).map(|m| m.is_file()).unwrap_or(false)
+                    && std::fs::read(&old_autosave).map(|b| guard::check_card_bytes(&b, "unsaved card").is_empty()).unwrap_or(false);
+                if !new_autosave.exists() && old_ok {
                     let _ = std::fs::create_dir_all(new_autosave.parent().unwrap());
                     let _ = std::fs::copy(&old_autosave, &new_autosave);
+                }
+                // Once: check what an earlier test version copied before this check existed.
+                if !copy_pending {
+                    if let Some(n) = migrate::check_existing_library_once(&library_dir) {
+                        log(&paths, &format!("library safety check: {n} kept aside"));
+                    }
                 }
                 if !config_path(&paths).exists() {
                     if let Some(d) = old_cfg.get("lastExportDir") {
