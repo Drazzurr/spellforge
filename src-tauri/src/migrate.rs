@@ -130,7 +130,7 @@ fn fnv(b: &[u8]) -> u64 {
 /// The old app's settings and browser databases (read by read_old_local_storage and idb.rs)
 /// with everything that fails the check taken out and kept in quarantine/. Returns how many
 /// were kept aside. Nothing in them is ever run; what passes is written as plain data.
-pub fn filter_browser_data(lib_dir: &Path, ls: &mut Map<String, Value>, dbs: &mut [crate::idb::Database]) -> usize {
+pub fn filter_browser_data(lib_dir: &Path, ls: &mut Map<String, Value>, dbs: &mut Vec<crate::idb::Database>) -> usize {
     let mut held = 0;
     let keys: Vec<String> = ls.keys().cloned().collect();
     for k in keys {
@@ -144,10 +144,21 @@ pub fn filter_browser_data(lib_dir: &Path, ls: &mut Map<String, Value>, dbs: &mu
         hold(lib_dir, "setting", &k, "setting.json", bytes.as_bytes(), &reasons);
         held += 1;
     }
-    for d in dbs.iter_mut() {
-        if crate::guard::BAD_KEYS.contains(&d.name.as_str()) {
-            continue;
+    // A database or store with a hidden field name for a name is never created here.
+    let bad = |n: &str| crate::guard::BAD_KEYS.contains(&n) || n.encode_utf16().count() > crate::guard::KEY_LENGTH;
+    dbs.retain(|d| {
+        let names = std::iter::once(d.name.as_str()).chain(d.stores.iter().map(|s| s.name.as_str()));
+        if !names.clone().any(bad) {
+            return true;
         }
+        let r = [crate::guard::Reason { code: "bad-key", at: format!("database {}", d.name.chars().take(60).collect::<String>()), detail: None }];
+        let stores: Vec<Value> = d.stores.iter().map(|s| json!({ "name": s.name, "keyPath": s.key_path, "records": s.records })).collect();
+        let bytes = json!({ "database": d.name, "stores": stores }).to_string();
+        hold(lib_dir, "database", &d.name.chars().take(200).collect::<String>(), "database.json", bytes.as_bytes(), &r);
+        held += 1;
+        false
+    });
+    for d in dbs.iter_mut() {
         for s in d.stores.iter_mut() {
             let (db, store) = (d.name.clone(), s.name.clone());
             let kp = s.key_path.as_str().map(String::from);
@@ -330,6 +341,7 @@ pub fn check_existing_library_once(lib_dir: &Path) -> Option<usize> {
     if mark.exists() || !lib_dir.join("library.json").exists() {
         return None;
     }
+    let before = held_lines(lib_dir).len();
     let mut held = check_library(lib_dir);
     if let Ok(rd) = fs::read_dir(lib_dir.join("history")) {
         for e in rd.filter_map(|e| e.ok()) {
@@ -339,8 +351,26 @@ pub fn check_existing_library_once(lib_dir: &Path) -> Option<usize> {
         }
     }
     let _ = fs::create_dir_all(quarantine_dir(lib_dir));
+    // What was moved out of the library is told once, at the next chance (see take_to_tell).
+    let moved: Vec<Value> = held_lines(lib_dir).into_iter().skip(before).map(|v| json!({ "kind": v["kind"], "key": v["key"], "why": v["why"] })).collect();
+    if !moved.is_empty() {
+        let _ = write_atomic(&quarantine_dir(lib_dir).join("to-tell.json"), json!({ "items": moved }).to_string().as_bytes());
+    }
     let _ = fs::write(&mark, crate::library::now_iso());
     Some(held)
+}
+
+fn held_lines(lib_dir: &Path) -> Vec<Value> {
+    fs::read_to_string(quarantine_dir(lib_dir).join("held.jsonl")).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+}
+
+/// What the one-time check of an existing library moved aside and hasn't been told yet. Taking
+/// it marks it told, so the message shows once.
+pub fn take_to_tell(lib_dir: &Path) -> Vec<Value> {
+    let f = quarantine_dir(lib_dir).join("to-tell.json");
+    let items = fs::read_to_string(&f).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["items"].as_array().cloned()).unwrap_or_default();
+    let _ = fs::rename(&f, quarantine_dir(lib_dir).join("told.json"));
+    items
 }
 
 fn count_files(dir: &Path, skip: &[&str]) -> u64 {
@@ -893,6 +923,10 @@ mod tests {
         write_atomic(&dir.join("library.json"), idx.to_string().as_bytes()).unwrap();
         assert_eq!(check_existing_library_once(&dir), Some(2));
         assert!(check_existing_library_once(&dir).is_none());
+        let told = take_to_tell(&dir);
+        assert_eq!(told.len(), 2, "{told:?}");
+        assert!(told.iter().any(|t| t["key"] == "Bad" && t["kind"] == "card"));
+        assert!(take_to_tell(&dir).is_empty(), "told once");
         let lib = Library::open(&dir).unwrap();
         assert_eq!(lib.keys(), vec!["Good"]);
         assert!(read_index(&dir)["cards"]["Good"].get("thumb").is_none() && !dir.join("thumbs/good.jpg").exists());
@@ -953,8 +987,13 @@ mod tests {
         assert_eq!(held_count(&lib), 5);
         // the same data again (the import page runs again): nothing kept aside twice
         let mut ls2: Map<String, Value> = serde_json::from_value(json!({ "sf-section": "<img src=x onerror=alert(1)>" })).unwrap();
-        filter_browser_data(&lib, &mut ls2, &mut []);
+        filter_browser_data(&lib, &mut ls2, &mut vec![]);
         assert_eq!(held_count(&lib), 5);
+        // a database or store named like a hidden field is never written
+        let mut odd = vec![crate::idb::Database { name: "__proto__".into(), version: 1, stores: vec![store("x", vec![json!({ "id": "a" })])] }, crate::idb::Database { name: "ok".into(), version: 1, stores: vec![store("constructor", vec![])] }];
+        filter_browser_data(&lib, &mut serde_json::Map::new(), &mut odd);
+        assert!(odd.is_empty());
+        assert_eq!(held_count(&lib), 7);
         assert!(held_keys(&lib).is_empty(), "settings and records never read as held cards");
     }
 

@@ -478,6 +478,40 @@ impl Drop for CopyingDone {
 fn after_start(app: &AppHandle, copy_pending: bool) {
     let state = app.state::<AppState>();
     let p = &state.paths;
+    // Once: say what the safety check moved out of a library an earlier test version copied.
+    let told = migrate::take_to_tell(&state.library_dir);
+    if !told.is_empty() {
+        let name = |t: &Value| {
+            let k = t["key"].as_str().unwrap_or("");
+            match t["kind"].as_str() {
+                Some("card") => format!("- {k}"),
+                Some("deleted") => format!("- a deleted card ({k})"),
+                Some("version") => format!("- an earlier version ({k})"),
+                _ => format!("- {k}"),
+            }
+        };
+        let mut list: Vec<String> = told.iter().take(12).map(name).collect();
+        if told.len() > 12 {
+            list.push(format!("- and {} more", told.len() - 12));
+        }
+        let n = told.len();
+        let detail = format!(
+            "{} didn't pass the new safety check (for example a script in its text, or a picture that isn't really a picture), so {} moved out of your library, unchanged, and won't be loaded:
+
+{}
+
+Nothing was deleted. {} in:
+{}",
+            if n == 1 { "This item" } else { "These items" },
+            if n == 1 { "it was" } else { "they were" },
+            list.join("\n"),
+            if n == 1 { "It is" } else { "They are" },
+            migrate::quarantine_dir(&state.library_dir).display()
+        );
+        log(p, &format!("told: {n} kept aside by the one-time safety check"));
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        message(app, MessageDialogKind::Info, &format!("Spellforge kept {n} item{} aside", if n == 1 { "" } else { "s" }), &detail, None);
+    }
     if copy_pending {
         let copying = CopyingDone;
         // A panic in the copy must not leave the editor on the placeholder library: the library
@@ -625,8 +659,18 @@ fn main() {
                 let new_autosave = autosave_file(&paths);
                 let old_autosave = paths.old_user_data.join("autosave").join("current.json");
                 // The old app's unsaved card is brought over only if it passes the same check.
-                let old_ok = std::fs::symlink_metadata(&old_autosave).map(|m| m.is_file()).unwrap_or(false)
-                    && std::fs::read(&old_autosave).map(|b| guard::check_card_bytes(&b, "unsaved card").is_empty()).unwrap_or(false);
+                let old_bytes = std::fs::symlink_metadata(&old_autosave).ok().filter(|m| m.is_file() && m.len() <= migrate::MAX_FILE).and_then(|_| std::fs::read(&old_autosave).ok());
+                let old_ok = match &old_bytes {
+                    Some(b) if !new_autosave.exists() => {
+                        let reasons = guard::check_card_bytes(b, "unsaved card");
+                        // One that fails is kept aside (whole) like any card.
+                        if !reasons.is_empty() {
+                            migrate::hold(&library_dir, "unsaved", "unsaved card", "current.json", b, &reasons);
+                        }
+                        reasons.is_empty()
+                    }
+                    _ => false,
+                };
                 if !new_autosave.exists() && old_ok {
                     let _ = std::fs::create_dir_all(new_autosave.parent().unwrap());
                     let _ = std::fs::copy(&old_autosave, &new_autosave);
