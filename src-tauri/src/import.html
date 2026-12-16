@@ -36,11 +36,33 @@
   const req = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
   const done = (tx) => new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error || new Error('aborted')); });
 
+  // old=1: the old (Electron) app's storage; test=1: My frames, My fonts and templates made only
+  // in the test version (Spellforge Test). The menu's "copy again" gives neither: the old app.
+  const want = (k, dflt) => (params.has(k) ? params.get(k) === '1' : dflt);
+  const fromOld = want('old', true);
+  const fromTest = want('test', false);
+  if (!fromOld && fromTest) {
+    $('text').textContent = 'Copying the frame styles, fonts and templates you made in Spellforge Test. Spellforge Test isn\'t changed.';
+  }
+  const openDb = (d) => new Promise((resolve, reject) => {
+    const r = indexedDB.open(d.name, Math.max(1, d.version));
+    r.onupgradeneeded = () => {
+      for (const s of d.stores) {
+        if (!r.result.objectStoreNames.contains(s.name)) r.result.createObjectStore(s.name, { keyPath: s.keyPath ?? undefined, autoIncrement: !!s.autoIncrement });
+      }
+    };
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+    r.onblocked = () => reject(new Error('the database is in use'));
+  });
+
   const problems = [];
   // Records the old app's files hold but that can't be read: they can never come over, so they
   // are listed but don't make the import run again at every start.
   const unreadable = [];
   const counts = { settings: 0, records: 0 };
+  let held = 0;
+  if (fromOld) {
   let data;
   try {
     data = await post('migration-browser-data');
@@ -63,17 +85,7 @@
   let seen = 0;
   for (const d of dbs) {
     try {
-      const db = await new Promise((resolve, reject) => {
-        const r = indexedDB.open(d.name, Math.max(1, d.version));
-        r.onupgradeneeded = () => {
-          for (const s of d.stores) {
-            if (!r.result.objectStoreNames.contains(s.name)) r.result.createObjectStore(s.name, { keyPath: s.keyPath ?? undefined, autoIncrement: !!s.autoIncrement });
-          }
-        };
-        r.onsuccess = () => resolve(r.result);
-        r.onerror = () => reject(r.error);
-        r.onblocked = () => reject(new Error('the database is in use'));
-      });
+      const db = await openDb(d);
       for (const s of d.stores) {
         for (const f of s.failed || []) unreadable.push(`${d.name}/${s.name} ${f}`);
         if (!db.objectStoreNames.contains(s.name)) { problems.push(`${d.name}/${s.name}: store missing`); continue; }
@@ -102,14 +114,79 @@
   }
   $('bar').style.width = '100%';
 
-  const all = [...problems, ...unreadable];
   // Items that failed the safety check were kept aside by the app (never loaded): that's
   // information, not a problem, so it doesn't make the import run again.
-  const held = Number(data.held) || 0;
-  await post('migration-done', { ok: all.length === 0, onlyUnreadable: problems.length === 0, settings: counts.settings, records: counts.records, held, problems: all }).catch(() => {});
+  held = Number(data.held) || 0;
+  const oldAll = [...problems, ...unreadable];
+  await post('migration-done', { ok: oldAll.length === 0, onlyUnreadable: problems.length === 0, settings: counts.settings, records: counts.records, held, problems: oldAll }).catch(() => {});
+  }
+
+  // ---- Spellforge Test: add what isn't here yet; never replace anything.
+  if (fromTest) {
+    const tProblems = [];
+    const tUnreadable = [];
+    const tCounts = { records: 0, copies: 0 };
+    let t;
+    try {
+      t = await post('migration-test-browser-data');
+    } catch (err) {
+      tProblems.push('Reading Spellforge Test\'s data: ' + err.message);
+      t = { indexedDB: [], errors: [] };
+    }
+    tProblems.push(...(t.errors || []));
+    held += Number(t.held) || 0;
+    // The same record whatever order its fields were stored in.
+    const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((n) => [n, x[n]])) : x));
+    const COPY = ' (Spellforge Test)';
+    for (const d of t.indexedDB || []) {
+      try {
+        const db = await openDb(d);
+        for (const s of d.stores) {
+          for (const f of s.failed || []) tUnreadable.push(`Spellforge Test ${d.name}/${s.name} ${f}`);
+          if (!s.records.length) continue;
+          if (!db.objectStoreNames.contains(s.name)) { tProblems.push(`Spellforge Test ${d.name}/${s.name}: store missing`); continue; }
+          if (typeof s.keyPath !== 'string') { tProblems.push(`Spellforge Test ${d.name}/${s.name}: records without a key path were skipped`); continue; }
+          const kp = s.keyPath;
+          for (const rec of s.records) {
+            const key = rec[kp];
+            const tx = db.transaction(s.name, 'readwrite');
+            const store = tx.objectStore(s.name);
+            const have = key === undefined ? undefined : await req(store.get(key));
+            if (key === undefined) tProblems.push(`Spellforge Test ${d.name}/${s.name}: a record without an id was skipped`);
+            else if (have === undefined) { store.put(rec); tCounts.records++; }
+            else if (canon(have) !== canon(rec)) {
+              // A different one with the same id: added as a copy, this app's own stays as it is.
+              if (typeof key !== 'string') tProblems.push(`Spellforge Test ${d.name}/${s.name} ${key}: differs from the one here and has a number for an id, so it was left out`);
+              else {
+                for (let n = 1; n < 100; n++) {
+                  const id = `${key}-test${n > 1 ? n : ''}`;
+                  // Frame styles and templates show their name: mark the copy. Fonts keep theirs (cards use it).
+                  const copy = { ...rec, [kp]: id };
+                  if (s.name !== 'fonts' && typeof rec.name === 'string') copy.name = rec.name + COPY + (n > 1 ? ` ${n}` : '');
+                  const there = await req(store.get(id));
+                  if (there === undefined) { store.put(copy); tCounts.copies++; break; }
+                  if (canon(there) === canon(copy)) break; // added on an earlier start
+                }
+              }
+            }
+            await done(tx);
+          }
+        }
+        db.close();
+      } catch (err) {
+        tProblems.push(`Spellforge Test ${d.name}: ${err.message}`);
+      }
+    }
+    const tAll = [...tProblems, ...tUnreadable];
+    await post('migration-test-done', { ok: tAll.length === 0, onlyUnreadable: tProblems.length === 0, records: tCounts.records, copies: tCounts.copies, held: Number(t.held) || 0, problems: tAll }).catch(() => {});
+    problems.push(...tProblems);
+    unreadable.push(...tUnreadable);
+  }
+
+  const all = [...problems, ...unreadable];
   if (held && !all.length) {
     $('title').textContent = 'Everything else came over';
-    $('text').textContent = `${held} item${held === 1 ? '' : 's'} from the old Spellforge didn't pass the safety check (for example a script or something that isn't really a picture or font), so ${held === 1 ? 'it was' : 'they were'} kept aside in the library's quarantine folder and not loaded. Your original Spellforge isn't changed.`;
+    $('text').textContent = `${held} item${held === 1 ? '' : 's'} from the older Spellforge ${fromTest ? 'or Spellforge Test ' : ''}didn't pass the safety check (for example a script or something that isn't really a picture or font), so ${held === 1 ? 'it was' : 'they were'} kept aside in the library's quarantine folder and not loaded. Your original Spellforge isn't changed.`;
     $('go').hidden = false;
     $('go').onclick = () => location.replace(next);
     return;

@@ -72,6 +72,36 @@ pub fn read_old_indexed_db(old_user_data: &Path) -> Result<Vec<Database>, String
     read_dir(&dir, &base.join("cc_app_0.indexeddb.blob"))
 }
 
+/// The databases taken from the separate test version (Spellforge Test): My frames, My fonts
+/// and templates. Nothing else of its web storage is read.
+pub const TEST_VERSION_DBS: &[&str] = &["spellforge-frames", "spellforge-fonts", "spellforge-studio"];
+
+/// Reads the test version's My frames, My fonts and templates from its web storage profile
+/// folder (WebView2's `EBWebView\Default`), read-only. Its pages are served from
+/// http://cc.localhost, so its databases are in that origin's folder. Missing folder: none.
+pub fn read_test_version_indexed_db(profile_dir: &Path) -> Result<Vec<Database>, String> {
+    let mut dbs = read_cc_localhost(profile_dir)?;
+    dbs.retain(|d| TEST_VERSION_DBS.contains(&d.name.as_str()));
+    Ok(dbs)
+}
+
+/// Every database of the http://cc.localhost pages in a WebView2 profile folder.
+fn read_cc_localhost(profile_dir: &Path) -> Result<Vec<Database>, String> {
+    let base = profile_dir.join("IndexedDB");
+    let Ok(entries) = fs::read_dir(&base) else { return Ok(vec![]) };
+    let mut dirs: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.contains("cc.localhost") && n.ends_with(".indexeddb.leveldb")))
+        .collect();
+    dirs.sort();
+    let mut out = Vec::new();
+    for dir in dirs {
+        let name = dir.file_name().map(|n| n.to_string_lossy().replace(".indexeddb.leveldb", ".indexeddb.blob")).unwrap_or_default();
+        out.extend(read_dir(&dir, &base.join(name))?);
+    }
+    Ok(out)
+}
+
 pub fn read_dir(dir: &Path, blob_dir: &Path) -> Result<Vec<Database>, String> {
     let entries = crate::ldb::read_all(dir)?;
     let mut db_names: HashMap<u64, String> = HashMap::new();
@@ -465,6 +495,22 @@ mod tests {
     fn prefixes() {
         let (p, rest) = prefix(&[0x00, 1, 2, 1, 9]).unwrap();
         assert_eq!((p.db, p.store, p.index, rest), (1, 2, 1, &[9u8][..]));
+    }
+
+    /// Run against a real WebView2 profile of this app (GitHub Actions, after the smoke test):
+    /// WEBVIEW_PROFILE=<data>\EBWebView\Default cargo test webview_profile -- --ignored --nocapture
+    /// The test version keeps its storage the same way, so this is how its frames, fonts and
+    /// templates are found.
+    #[test]
+    #[ignore]
+    fn webview_profile() {
+        let dir = std::env::var("WEBVIEW_PROFILE").unwrap();
+        let dbs = read_cc_localhost(Path::new(&dir)).unwrap();
+        for d in &dbs {
+            println!("{} v{}: {}", d.name, d.version, d.stores.iter().map(|s| format!("{} ({} records, {} unreadable)", s.name, s.records.len(), s.failed.len())).collect::<Vec<_>>().join(", "));
+        }
+        assert!(!dbs.is_empty(), "no databases of http://cc.localhost found in {dir}");
+        assert!(dbs.iter().any(|d| TEST_VERSION_DBS.contains(&d.name.as_str())), "none of {TEST_VERSION_DBS:?} found");
     }
 
     /// Run against a real Electron profile: OLD_PROFILE=<userData> cargo test real_profile -- --ignored --nocapture

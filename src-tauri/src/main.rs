@@ -87,6 +87,13 @@ fn test_library_dir(p: &Paths) -> PathBuf {
         .unwrap_or_else(|| p.documents.join("Spellforge Test").join("Library"))
 }
 
+/// The separate test version's web storage (Spellforge Test, app.spellforge.test): WebView2's
+/// profile folder in its data folder under %LOCALAPPDATA%. Only ever read.
+pub fn test_webview_profile() -> Option<PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    Some(PathBuf::from(local).join("app.spellforge.test").join("EBWebView").join("Default"))
+}
+
 /// Once the copy from the old app is done: add what was made only in the test version.
 fn copy_from_test_version(p: &Paths, library_dir: &Path) {
     if !p.user_data.join("imported-from-electron.json").exists() {
@@ -732,8 +739,17 @@ fn main() {
                 write_config(&paths, json!({ "lastCleanExit": null }));
                 // First run: bring over the old app's frames, fonts, templates, decks and settings.
                 let old_browser_data = paths.old_user_data.join("Local Storage").exists() || paths.old_user_data.join("IndexedDB").exists();
-                if old_browser_data && read_config(&paths).get("importedBrowserData").is_none() {
-                    start_url = format!("{}/__spellforge/import.html?next={}", origin(), percent_encoding::utf8_percent_encode(&start_url, percent_encoding::NON_ALPHANUMERIC));
+                let from_old = old_browser_data && read_config(&paths).get("importedBrowserData").is_none();
+                // Also, once: My frames, My fonts and templates made only in the test version.
+                let from_test = test_webview_profile().is_some_and(|d| d.join("IndexedDB").exists()) && read_config(&paths).get("importedTestBrowserData").is_none();
+                if from_old || from_test {
+                    start_url = format!(
+                        "{}/__spellforge/import.html?old={}&test={}&next={}",
+                        origin(),
+                        u8::from(from_old),
+                        u8::from(from_test),
+                        percent_encoding::utf8_percent_encode(&start_url, percent_encoding::NON_ALPHANUMERIC)
+                    );
                 }
                 if copy_pending {
                     COPYING.store(true, Ordering::SeqCst);
