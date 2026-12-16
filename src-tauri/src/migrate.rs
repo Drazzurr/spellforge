@@ -677,6 +677,119 @@ pub fn import_new_cards(old_dir: &Path, lib: &mut Library) -> std::io::Result<u6
     Ok(added)
 }
 
+/// The name a card from the test version gets when this library already has a different card
+/// of that name: "Name (Spellforge Test)", then "Name (Spellforge Test 2)" and so on.
+fn test_copy_name(key: &str, n: u32) -> String {
+    if n == 1 { format!("{key} (Spellforge Test)") } else { format!("{key} (Spellforge Test {n})") }
+}
+
+/// The card text with its own name (sfKey) set to `name`; the text as it is when it isn't an
+/// object or has no sfKey.
+fn with_key(text: &str, name: &str) -> String {
+    match serde_json::from_str::<Value>(text) {
+        Ok(Value::Object(mut o)) if o.contains_key("sfKey") => {
+            o.insert("sfKey".into(), Value::String(name.into()));
+            serde_json::to_string(&Value::Object(o)).unwrap_or_else(|_| text.to_string())
+        }
+        _ => text.to_string(),
+    }
+}
+
+/// Once, after the copy from the old app: adds the cards that were made or changed only in the
+/// separate test version (Spellforge Test), so nothing made there is left behind. Add-only and
+/// through the same safety check: a card this library already has with the same text is skipped;
+/// one whose name is taken by a different card comes in as "Name (Spellforge Test)". Its deleted
+/// cards and earlier versions are added where missing. The test version's folder is only read.
+/// Done once it has fully worked (the report is saved then). Returns the report.
+pub fn copy_test_library_once(test_dir: &Path, new_dir: &Path, report_file: &Path) -> Option<Value> {
+    if report_file.exists() || test_dir == new_dir {
+        return None;
+    }
+    if !test_dir.join("library.json").exists() {
+        let report = json!({ "at": crate::library::now_iso(), "from": test_dir, "to": new_dir, "found": false });
+        let _ = write_atomic(report_file, serde_json::to_string_pretty(&report).unwrap().as_bytes());
+        return Some(report);
+    }
+    let before = held_lines(new_dir).len();
+    let mut error = None;
+    let (mut added, mut renamed, mut same, mut kept) = (0u64, 0u64, 0u64, 0u64);
+    match Library::open(new_dir) {
+        Ok(mut lib) => {
+            let index = read_index(test_dir);
+            let held = held_keys(new_dir);
+            for (key, e) in index["cards"].as_object().cloned().unwrap_or_default() {
+                let Some(file) = e["file"].as_str().filter(|f| crate::library::plain_file_name(f)).map(String::from) else { continue };
+                let Some(bytes) = read_old_file(&test_dir.join("cards").join(&file)) else { continue };
+                if held.contains(&key) {
+                    continue;
+                }
+                let reasons = check_old_card(&key, &bytes);
+                if !reasons.is_empty() {
+                    hold(new_dir, "card", &key, &file, &bytes, &reasons);
+                    kept += 1;
+                    continue;
+                }
+                let Ok(text) = String::from_utf8(bytes) else { continue };
+                let name = if !lib.has(&key) {
+                    key.clone()
+                } else if lib.get(&key).as_deref() == Some(text.as_str()) {
+                    same += 1;
+                    continue;
+                } else {
+                    // A different card of that name is here: keep both.
+                    let mut n = 1;
+                    let mut dup = false;
+                    loop {
+                        let c = test_copy_name(&key, n);
+                        if !lib.has(&c) {
+                            break;
+                        }
+                        if lib.get(&c).as_deref() == Some(with_key(&text, &c).as_str()) {
+                            dup = true;
+                            break;
+                        }
+                        n += 1;
+                    }
+                    if dup {
+                        same += 1;
+                        continue;
+                    }
+                    renamed += 1;
+                    test_copy_name(&key, n)
+                };
+                let body = if name == key { text } else { with_key(&text, &name) };
+                if let Err(err) = lib.set(&name, &body) {
+                    error.get_or_insert(err.to_string());
+                    continue;
+                }
+                if let Some(b) = old_thumb(test_dir, &e) {
+                    use base64::Engine;
+                    let url = format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(b));
+                    let _ = lib.set_thumb(&name, &url);
+                }
+                added += 1;
+            }
+            for sub in ["trash", "history"] {
+                if test_dir.join(sub).exists() {
+                    let mut n = 0;
+                    if let Err(err) = copy_missing(&test_dir.join(sub), &new_dir.join(sub), &mut n) {
+                        error.get_or_insert(err.to_string());
+                    }
+                }
+            }
+        }
+        Err(err) => error = Some(err.to_string()),
+    }
+    note_skipped(new_dir);
+    remember_to_tell(new_dir, before);
+    let ok = error.is_none();
+    let report = json!({ "at": crate::library::now_iso(), "from": test_dir, "to": new_dir, "found": true, "ok": ok, "added": added, "renamed": renamed, "same": same, "held": kept, "error": error });
+    if ok {
+        let _ = write_atomic(report_file, serde_json::to_string_pretty(&report).unwrap().as_bytes());
+    }
+    Some(report)
+}
+
 /// Settings keys never brought over: Sync's record of what both sides last agreed on. Without
 /// the matching databases it could read missing items as deletions, so Sync starts fresh here.
 const SKIP_KEYS: &[&str] = &["sf-sync-state"];
@@ -831,6 +944,49 @@ mod tests {
 
     fn held_lines(lib: &Path) -> Vec<Value> {
         fs::read_to_string(quarantine_dir(lib).join("held.jsonl")).unwrap_or_default().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    #[test]
+    fn test_version_cards_are_added_once_without_replacing_any() {
+        let base = std::env::temp_dir().join(format!("sf-mig-testver-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let old = base.join("old");
+        let test = base.join("test");
+        let new = base.join("new");
+        let mut o = Library::open(&old).unwrap();
+        o.set("Shared", GOOD).unwrap();
+        o.set("Edited", r#"{"sfKey":"Edited","frames":[],"text":{}}"#).unwrap();
+        // The test version copied the old library, then cards were made and changed there.
+        let mut t = Library::open(&test).unwrap();
+        t.set("Shared", GOOD).unwrap();
+        t.set("Edited", r#"{"sfKey":"Edited","frames":[{"src":"x.png"}],"text":{}}"#).unwrap();
+        t.set("Only in test", GOOD).unwrap();
+        t.set("Harmful", BAD).unwrap();
+        t.set("Deleted in test", GOOD).unwrap();
+        t.remove("Deleted in test").unwrap();
+        let before = walk(&test);
+        assert_eq!(copy_library_once(&old, &new, &base.join("r1.json")).unwrap()["ok"], true);
+        let r = copy_test_library_once(&test, &new, &base.join("r2.json")).unwrap();
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!((r["added"].as_u64(), r["renamed"].as_u64(), r["same"].as_u64(), r["held"].as_u64()), (Some(2), Some(1), Some(1), Some(1)));
+        let lib = Library::open(&new).unwrap();
+        assert_eq!(lib.keys(), vec!["Edited", "Edited (Spellforge Test)", "Only in test", "Shared"]);
+        // The old app's card stays as it was; the test version's copy is beside it, named for it.
+        assert_eq!(lib.get("Edited").unwrap(), r#"{"sfKey":"Edited","frames":[],"text":{}}"#);
+        let copy: Value = serde_json::from_str(&lib.get("Edited (Spellforge Test)").unwrap()).unwrap();
+        assert_eq!(copy["sfKey"], "Edited (Spellforge Test)");
+        assert_eq!(copy["frames"][0]["src"], "x.png");
+        assert_eq!(lib.get("Only in test").unwrap(), GOOD);
+        assert!(held_lines(&new).iter().any(|v| v["key"] == "Harmful"));
+        // The deleted card came over to trash.
+        assert_eq!(walk(&new.join("trash")).len(), walk(&test.join("trash")).len());
+        // The test version's folder is unchanged, and a second start does nothing.
+        assert_eq!(walk(&test), before);
+        assert!(copy_test_library_once(&test, &new, &base.join("r2.json")).is_none());
+        // No test version: noted once, nothing else.
+        let none = copy_test_library_once(&base.join("missing"), &new, &base.join("r3.json")).unwrap();
+        assert_eq!(none["found"], false);
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

@@ -75,6 +75,35 @@ fn config_path(p: &Paths) -> PathBuf {
 pub fn read_json(path: &Path) -> Map<String, Value> {
     std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default()
 }
+/// The separate test version's library (Spellforge Test): its own setting, else its default
+/// folder. Only ever read.
+fn test_library_dir(p: &Paths) -> PathBuf {
+    let test_user_data = p.old_user_data.parent().map(|r| r.join("Spellforge Test")).unwrap_or_default();
+    read_json(&test_user_data.join("config.json"))
+        .get("libraryDir")
+        .and_then(|v| v.as_str())
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| p.documents.join("Spellforge Test").join("Library"))
+}
+
+/// Once the copy from the old app is done: add what was made only in the test version.
+fn copy_from_test_version(p: &Paths, library_dir: &Path) {
+    if !p.user_data.join("imported-from-electron.json").exists() {
+        return; // the copy from the old app comes first; this runs on the start that finishes it
+    }
+    let test_dir = test_library_dir(p);
+    if test_dir == library_dir {
+        return;
+    }
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| migrate::copy_test_library_once(&test_dir, library_dir, &p.user_data.join("imported-from-test-version.json"))));
+    match r {
+        Ok(Some(r)) => log(p, &format!("test version import: {r}")),
+        Ok(None) => {}
+        Err(_) => log(p, "test version import stopped by an internal error; it will be tried again on the next start"),
+    }
+}
+
 /// config.json, read once and then kept in memory (only this app writes it).
 static CONFIG: Mutex<Option<(PathBuf, Map<String, Value>)>> = Mutex::new(None);
 pub fn read_config(p: &Paths) -> Map<String, Value> {
@@ -488,6 +517,7 @@ fn after_start(app: &AppHandle, copy_pending: bool) {
                 log(p, "library import stopped by an internal error; it will be finished on the next start");
                 None
             });
+        copy_from_test_version(p, &state.library_dir);
         match Library::open(&state.library_dir) {
             Ok(lib) => *state.library.lock().unwrap_or_else(|e| e.into_inner()) = lib,
             Err(e) => log(p, &format!("library open after import failed: {e}")),
@@ -656,6 +686,7 @@ fn main() {
                     if let Some(r) = migrate::copy_library_once(&old_library_dir, &library_dir, &report_file) {
                         log(&paths, &format!("library import: {r}"));
                     }
+                    copy_from_test_version(&paths, &library_dir);
                 }
                 let new_autosave = autosave_file(&paths);
                 let old_autosave = paths.old_user_data.join("autosave").join("current.json");
