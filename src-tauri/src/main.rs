@@ -45,7 +45,7 @@ pub fn setup_url() -> String {
 
 #[derive(Clone)]
 pub struct Paths {
-    /// This test app's settings, auto-save, logs, extras: %APPDATA%\Spellforge Test
+    /// The app's settings, auto-save, logs, extras: %APPDATA%\Spellforge App
     pub user_data: PathBuf,
     /// The Electron app's folder (%APPDATA%\Spellforge): only ever read.
     pub old_user_data: PathBuf,
@@ -133,7 +133,7 @@ fn find_cc_dir(p: &Paths) -> Option<PathBuf> {
 }
 
 pub fn exports_dir(p: &Paths) -> PathBuf {
-    let d = p.pictures.join("Spellforge Test");
+    let d = p.pictures.join("Spellforge");
     let _ = std::fs::create_dir_all(&d);
     d
 }
@@ -187,7 +187,7 @@ pub fn go_to(app: &AppHandle, url: &str) {
 /// Shows a message; returns true when the first button was chosen.
 pub fn message(app: &AppHandle, kind: MessageDialogKind, msg: &str, detail: &str, buttons: Option<(&str, &str)>) -> bool {
     let text = if detail.is_empty() { msg.to_string() } else { format!("{msg}\n\n{detail}") };
-    let mut b = app.dialog().message(text).title("Spellforge Test").kind(kind);
+    let mut b = app.dialog().message(text).title("Spellforge").kind(kind);
     if let Some(w) = main_window(app) {
         b = b.parent(&w);
     }
@@ -250,7 +250,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .separator()
         .item(&item("updates", "Check for Spellforge Updates…")?)
         .item(&item("open-logs", "Open Log Folder")?)
-        .item(&MenuItemBuilder::new(format!("Version {version} (Tauri test build)")).enabled(false).build(app)?)
+        .item(&MenuItemBuilder::new(format!("Version {version}")).enabled(false).build(app)?)
         .build()?;
     MenuBuilder::new(app).items(&[&file, &edit, &cc, &view, &help]).build()
 }
@@ -494,7 +494,7 @@ fn after_start(app: &AppHandle, copy_pending: bool) {
         if let Some(r) = &report {
             log(p, &format!("library import: {r}"));
             if r["found"] == true && r["ok"] != true {
-                let detail = format!("Spellforge Test couldn't copy every card from {}. Nothing was changed there, and it will try again next time. Details are in Help > Open Log Folder.", state.old_library_dir.display());
+                let detail = format!("Spellforge couldn't copy every card from {}. Nothing was changed there, and it will try again next time. Details are in Help > Open Log Folder.", state.old_library_dir.display());
                 std::thread::sleep(std::time::Duration::from_secs(2));
                 message(app, MessageDialogKind::Warning, "Some cards weren't copied from the old Spellforge.", &detail, None);
             }
@@ -533,7 +533,7 @@ fn main() {
         if let Ok(rd) = std::fs::read_dir(std::env::temp_dir()) {
             for e in rd.flatten() {
                 let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 3600);
-                if old && e.file_name().to_string_lossy().starts_with("spellforge-test-cli-") {
+                if old && e.file_name().to_string_lossy().starts_with("spellforge-cli-") {
                     let _ = std::fs::remove_dir_all(e.path());
                 }
             }
@@ -574,7 +574,7 @@ fn main() {
             let roaming = path.config_dir()?; // %APPDATA% on Windows
             let documents = path.document_dir().unwrap_or_else(|_| path.home_dir().unwrap_or_default().join("Documents"));
             let pictures = path.picture_dir().unwrap_or_else(|_| documents.clone());
-            let user_data = args.user_data.as_ref().map(|d| std::path::absolute(d).unwrap_or_else(|_| d.into())).unwrap_or_else(|| roaming.join("Spellforge Test"));
+            let user_data = args.user_data.as_ref().map(|d| std::path::absolute(d).unwrap_or_else(|_| d.into())).unwrap_or_else(|| roaming.join("Spellforge App"));
             let paths = Paths { user_data, old_user_data: roaming.join("Spellforge"), documents, pictures };
             std::fs::create_dir_all(&paths.user_data)?;
             {
@@ -600,11 +600,11 @@ fn main() {
                 .unwrap_or_else(|| paths.documents.join("Spellforge").join("Library"));
             // The self test and the benchmark save and delete cards: by default they use a library
             // of their own in the temp folder, never the real one.
-            let scratch = std::env::temp_dir().join(format!("spellforge-test-cli-{}", std::process::id()));
+            let scratch = std::env::temp_dir().join(format!("spellforge-cli-{}", std::process::id()));
             let library_dir = match &args.library_dir {
                 Some(d) => std::path::absolute(d).unwrap_or_else(|_| d.into()),
                 None if args.selftest || args.bench => scratch.join("Library"),
-                None => read_config(&paths).get("libraryDir").and_then(|v| v.as_str()).map(PathBuf::from).unwrap_or_else(|| paths.documents.join("Spellforge Test").join("Library")),
+                None => read_config(&paths).get("libraryDir").and_then(|v| v.as_str()).map(PathBuf::from).unwrap_or_else(|| paths.documents.join("Spellforge App").join("Library")),
             };
 
             let mut start_url = if cc_dir(&paths).is_some() { editor_url() } else { setup_url() };
@@ -673,7 +673,7 @@ fn main() {
             });
 
             let mut wb = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(start_url.parse().unwrap()))
-                .title("Spellforge Test")
+                .title("Spellforge")
                 .theme(Some(tauri::Theme::Dark))
                 .background_color(tauri::window::Color(0x14, 0x14, 0x19, 0xff))
                 .initialization_script(if std::env::var_os("SPELLFORGE_DEBUG").is_some() { "window.__sfDebugConsole = true;" } else { "" })
@@ -745,7 +745,7 @@ fn main() {
                     h.state::<AppState>().closing.store(true, Ordering::SeqCst);
                     h.exit(code);
                     // The scratch folder goes once the web view has let go of it.
-                    let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("spellforge-test-cli-{}", std::process::id())));
+                    let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("spellforge-cli-{}", std::process::id())));
                 });
             } else {
                 native::install_watchdog(&handle, &window);

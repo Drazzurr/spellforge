@@ -119,7 +119,7 @@ pub fn on_failure(app: &AppHandle, f: Failure) {
             system_title_bar(app);
             let app = app.clone();
             std::thread::spawn(move || {
-                crate::message(&app, MessageDialogKind::Error, "Spellforge Test's web view closed unexpectedly.", "Your last card is kept in auto-save. Close and reopen Spellforge Test to continue.", None);
+                crate::message(&app, MessageDialogKind::Error, "Spellforge's web view closed unexpectedly.", "Your last card is kept in auto-save. Close and reopen Spellforge to continue.", None);
             });
         }
         Failure::Unresponsive => {

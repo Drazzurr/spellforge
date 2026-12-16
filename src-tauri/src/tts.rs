@@ -96,7 +96,7 @@ pub fn write_saved_object(documents: &Path, name_in: &str, sheets: Vec<SheetByte
         name = "Deck".into();
     }
     let stamp = radix36(chrono::Utc::now().timestamp_millis() as u64);
-    let img_dir = documents.join("Spellforge Test").join("Tabletop Simulator").join(&name);
+    let img_dir = documents.join("Spellforge").join("Tabletop Simulator").join(&name);
     fs::create_dir_all(&img_dir)?;
     let pic = regex::Regex::new(r"(?i)\.(jpe?g|png)$").unwrap();
     for e in fs::read_dir(&img_dir)?.filter_map(|e| e.ok()) {
@@ -114,7 +114,7 @@ pub fn write_saved_object(documents: &Path, name_in: &str, sheets: Vec<SheetByte
     fs::write(&back_file, &back)?;
     let tts_root = documents.join("My Games").join("Tabletop Simulator");
     let tts_found = tts_root.exists();
-    let obj_dir = tts_root.join("Saves").join("Saved Objects").join("Spellforge Test");
+    let obj_dir = tts_root.join("Saves").join("Saved Objects").join("Spellforge");
     fs::create_dir_all(&obj_dir)?;
     let display = if name_in.is_empty() { name.as_str() } else { name_in };
     let obj = build_saved_object(display, &urls, &file_url(&back_file), cards);

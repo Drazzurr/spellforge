@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Spellforge Test</title>
+<title>Spellforge</title>
 <style>
   html, body { height: 100%; margin: 0; background: #141419; color: #e8e6f0; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
   main { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
@@ -17,7 +17,7 @@
 <body>
 <main>
   <h1 id="title">Bringing over your Spellforge things…</h1>
-  <p id="text">Copying your frame styles, fonts, templates, decks and settings from Spellforge. Your original Spellforge isn't changed.</p>
+  <p id="text">Copying your frame styles, fonts, templates, decks and settings from your old Spellforge app. The old app isn't changed.</p>
   <div class="bar"><i id="bar"></i></div>
   <pre id="details" hidden></pre>
   <button id="go" hidden>Continue</button>
@@ -110,8 +110,8 @@
   }
   $('title').textContent = 'Some things weren\'t brought over';
   $('text').textContent = problems.length
-    ? 'Your original Spellforge isn\'t changed. If it is open, close it. Spellforge Test will try again the next time it starts, or use File > Copy Frames, Fonts and Settings from the Old Spellforge. The details are also in Help > Open Log Folder.'
-    : 'These couldn\'t be read from the old Spellforge\'s files, so they can\'t be copied. Everything else came over, and your original Spellforge isn\'t changed. The details are also in Help > Open Log Folder.';
+    ? 'Your old Spellforge app isn\'t changed. If it is open, close it. Spellforge will try again the next time it starts, or use File > Copy Frames, Fonts and Settings from the Old Spellforge. The details are also in Help > Open Log Folder.'
+    : 'These couldn\'t be read from the old Spellforge\'s files, so they can\'t be copied. Everything else came over, and the old Spellforge app isn\'t changed. The details are also in Help > Open Log Folder.';
   $('details').textContent = all.join('\n');
   $('details').hidden = false;
   $('go').hidden = false;

@@ -1,6 +1,7 @@
-//! In-app updates for Spellforge Test, on its own channel. It only looks at GitHub
-//! pre-releases tagged test-v* (what build-tauri-test.yml publishes), so it never installs
-//! the normal Spellforge, and the normal app's updater never sees these.
+//! In-app updates for Spellforge, on its own channel. It only looks at GitHub releases
+//! tagged app-v* (what build-app.yml publishes). Those are never marked "latest", so the old
+//! Electron app's updater (which reads /releases/latest) never sees them, and this one never
+//! sees the Electron releases (v0.2.*) or the test builds (test-v*).
 //!
 //! Like the Electron app: check on launch and every 6 hours, download in the background,
 //! offer "Restart now"; otherwise the update installs when the app is closed. The download
@@ -14,7 +15,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::MessageDialogKind;
 
 const RELEASES: &str = "https://api.github.com/repos/Drazzurr/spellforge/releases?per_page=40";
-const TAG_PREFIX: &str = "test-v";
+const TAG_PREFIX: &str = "app-v";
 
 struct Pending {
     version: String,
@@ -48,7 +49,7 @@ pub struct Release {
     pub sha_url: Option<String>,
 }
 
-/// The newest test build in a GitHub releases list that is newer than `current`.
+/// The newest app build in a GitHub releases list that is newer than `current`.
 pub fn newest(releases: &Value, current: &str) -> Option<Release> {
     let cur = parse_version(current)?;
     let mut best: Option<((u64, u64, u64), Release)> = None;
@@ -62,7 +63,7 @@ pub fn newest(releases: &Value, current: &str) -> Option<Release> {
         if v <= cur || best.as_ref().is_some_and(|(b, _)| *b >= v) {
             continue;
         }
-        let name = format!("Spellforge-Test-Setup-{ver}.exe");
+        let name = format!("Spellforge-App-Setup-{ver}.exe");
         let asset = |n: &str| r["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"] == n)).and_then(|x| x["browser_download_url"].as_str()).map(String::from);
         let Some(installer_url) = asset(&name) else { continue };
         best = Some((v, Release { version: ver.to_string(), installer_url, sha_url: asset(&format!("{name}.sha256")) }));
@@ -87,7 +88,7 @@ async fn fetch(url: &str) -> Result<reqwest::Response, String> {
 async fn download(app: &AppHandle, rel: &Release) -> Result<PathBuf, String> {
     let dir = app.state::<crate::AppState>().paths.user_data.join("updates");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let file = dir.join(format!("Spellforge-Test-Setup-{}.exe", rel.version));
+    let file = dir.join(format!("Spellforge-App-Setup-{}.exe", rel.version));
     let sha_url = rel.sha_url.as_deref().ok_or("this build was published without a checksum, so it isn't installed automatically")?;
     let want = fetch(sha_url).await?.text().await.map_err(|e| e.to_string())?;
     let want = want.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
@@ -124,8 +125,8 @@ fn check(app: &AppHandle, manual: bool) {
             let restart = crate::message(
                 app,
                 MessageDialogKind::Info,
-                &format!("Spellforge Test {version} is ready"),
-                "Save your card first if you changed it, then restart to finish updating. If you choose Later, the update installs when you close Spellforge Test.",
+                &format!("Spellforge {version} is ready"),
+                "Save your card first if you changed it, then restart to finish updating. If you choose Later, the update installs when you close Spellforge.",
                 Some(("Restart now", "Later")),
             );
             if restart {
@@ -135,7 +136,7 @@ fn check(app: &AppHandle, manual: bool) {
         }
         Ok(None) => {
             if manual {
-                crate::message(app, MessageDialogKind::Info, &format!("You have the latest Spellforge Test ({}).", app.package_info().version), "", None);
+                crate::message(app, MessageDialogKind::Info, &format!("You have the latest Spellforge ({}).", app.package_info().version), "", None);
             }
         }
         Err(e) => {
@@ -170,7 +171,7 @@ pub fn check_now(app: &AppHandle) {
         let detail = if cfg!(debug_assertions) {
             "Updates are off when running from source."
         } else {
-            "Only the installed app (Spellforge-Test-Setup) updates itself. The portable version has to be downloaded again."
+            "Only the installed app (Spellforge-App-Setup) updates itself. The portable version has to be downloaded again."
         };
         crate::message(app, MessageDialogKind::Info, "Automatic updates aren't available in this copy.", detail, None);
         return;
@@ -200,18 +201,20 @@ mod tests {
     }
 
     #[test]
-    fn picks_only_newer_test_builds() {
-        let asset = |v: &str| json!([{ "name": format!("Spellforge-Test-Setup-{v}.exe"), "browser_download_url": format!("https://x/{v}.exe") }, { "name": format!("Spellforge-Test-Setup-{v}.exe.sha256"), "browser_download_url": format!("https://x/{v}.sha") }]);
+    fn picks_only_newer_app_builds() {
+        let asset = |v: &str| json!([{ "name": format!("Spellforge-App-Setup-{v}.exe"), "browser_download_url": format!("https://x/{v}.exe") }, { "name": format!("Spellforge-App-Setup-{v}.exe.sha256"), "browser_download_url": format!("https://x/{v}.sha") }]);
+        let test = |v: &str| json!([{ "name": format!("Spellforge-Test-Setup-{v}.exe"), "browser_download_url": "https://x/test.exe" }]);
         let list = json!([
             { "tag_name": "v0.2.140", "prerelease": false, "assets": [{ "name": "Spellforge-Setup-0.2.140.exe", "browser_download_url": "https://x/main.exe" }] },
-            { "tag_name": "test-v0.3.9", "assets": asset("0.3.9") },
-            { "tag_name": "test-v0.3.11", "draft": true, "assets": asset("0.3.11") },
-            { "tag_name": "test-v0.3.10", "assets": asset("0.3.10") },
-            { "tag_name": "test-v0.3.2", "assets": asset("0.3.2") },
+            { "tag_name": "test-v1.0.99", "assets": test("1.0.99") },
+            { "tag_name": "app-v1.0.9", "assets": asset("1.0.9") },
+            { "tag_name": "app-v1.0.11", "draft": true, "assets": asset("1.0.11") },
+            { "tag_name": "app-v1.0.10", "assets": asset("1.0.10") },
+            { "tag_name": "app-v1.0.2", "assets": asset("1.0.2") },
         ]);
-        let r = newest(&list, "0.3.3").unwrap();
-        assert_eq!(r, Release { version: "0.3.10".into(), installer_url: "https://x/0.3.10.exe".into(), sha_url: Some("https://x/0.3.10.sha".into()) });
-        assert_eq!(newest(&list, "0.3.10"), None);
+        let r = newest(&list, "1.0.3").unwrap();
+        assert_eq!(r, Release { version: "1.0.10".into(), installer_url: "https://x/1.0.10.exe".into(), sha_url: Some("https://x/1.0.10.sha".into()) });
+        assert_eq!(newest(&list, "1.0.10"), None);
         assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 }

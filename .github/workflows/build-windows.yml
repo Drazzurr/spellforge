@@ -1,11 +1,16 @@
-name: Build Windows app
+name: Build Windows app (old Electron app)
 
-# Every push to the desktop branches publishes a new release; installed copies of
-# Spellforge find it on their next launch and update themselves.
+# The old Electron app. Installed copies update themselves from these releases and then move
+# to the new app (src/main/move-to-new-app.js, new app built by build-app.yml). Only changes to
+# the Electron app's own start-up code publish a new release, so it doesn't keep updating.
 on:
   workflow_dispatch:
   push:
     branches: [main, phase1-desktop-shell]
+    paths:
+      - "src/main/**"
+      - "src/preload/**"
+      - ".github/workflows/build-windows.yml"
   pull_request:
 
 permissions:

@@ -54,7 +54,7 @@
   }
   let toastTimer = 0;
   function saveFailed(name, err) {
-    console.error(`Spellforge Test couldn't save (${name}):`, err);
+    console.error(`Spellforge couldn't save (${name}):`, err);
     const what = name === 'autosave' ? 'the auto-save copy of this card' : 'this card to the library';
     const show = () => {
       let t = document.getElementById('sf-save-failed');
@@ -65,7 +65,7 @@
         t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483647;max-width:560px;padding:10px 16px;border-radius:8px;background:#5c1d1d;color:#fff;font:14px/1.4 "Segoe UI",system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)';
         document.body.appendChild(t);
       }
-      t.textContent = `Spellforge Test couldn't save ${what}. Your card is still open here; try saving again. (${String(err?.message || err).slice(0, 160)})`;
+      t.textContent = `Spellforge couldn't save ${what}. Your card is still open here; try saving again. (${String(err?.message || err).slice(0, 160)})`;
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => t.remove(), 12000);
     };

@@ -58,7 +58,7 @@ fn respond(status: u16, ctype: &str, body: impl Into<Cow<'static, [u8]>>) -> Res
 }
 /// For a host call that panicked: the page gets an error instead of waiting forever.
 pub fn failed() -> Res {
-    text(500, "Spellforge Test hit an internal error. Details are in Help > Open Log Folder.")
+    text(500, "Spellforge hit an internal error. Details are in Help > Open Log Folder.")
 }
 /// Files that may be cached: the browser asks again with If-None-Match and gets 304 when the
 /// file is the same, so the file isn't read or sent again.

@@ -2,10 +2,10 @@
 //! --screenshot smoke test in main.js). They drive the real editor in a window and run code
 //! in its page; the page posts each answer back to /__host/automation-result.
 //!
-//!   spellforge-test --render cards.json --out out/ [--frame M15Regular-1] [--cards-out dir] [--jpeg]
-//!   spellforge-test --selftest [--cc-dir dir] [--library-dir dir]
-//!   spellforge-test --bench [--cc-dir dir]
-//!   spellforge-test --screenshot shot.png     (SPELLFORGE_SHOT_JS, SPELLFORGE_SHOT_SIZE=WxH)
+//!   spellforge --render cards.json --out out/ [--frame M15Regular-1] [--cards-out dir] [--jpeg]
+//!   spellforge --selftest [--cc-dir dir] [--library-dir dir]
+//!   spellforge --bench [--cc-dir dir]
+//!   spellforge --screenshot shot.png     (SPELLFORGE_SHOT_JS, SPELLFORGE_SHOT_SIZE=WxH)
 use base64::Engine;
 use serde_json::{json, Value};
 use std::collections::HashMap;

@@ -13,6 +13,7 @@ const cc = require('./cc-manager');
 const { Library, writeAtomic } = require('./library');
 const { parseArgs, runRender, runSelfTest } = require('./render-cli');
 const updater = require('./updater');
+const { createMover } = require('./move-to-new-app');
 const { runBench } = require('./bench');
 const { registerBackupIpc } = require('./backup-zip');
 
@@ -506,6 +507,11 @@ app.whenReady().then(async () => {
     return;
   }
 
+  // The new Spellforge app (Tauri): open it if it is installed, else fetch it in the background.
+  const mover = createMover({ app, dialog, userData: app.getPath('userData'), log });
+  if (await mover.atLaunch().catch(() => false)) return;
+  app.on('will-quit', () => mover.onQuit());
+
   previousCleanExit = readConfig().lastCleanExit ?? null;
   try {
     startupRecovery = JSON.parse(fs.readFileSync(autosaveFile(), 'utf8'));
@@ -515,7 +521,9 @@ app.whenReady().then(async () => {
   writeConfig({ lastCleanExit: null });
   buildMenu();
   createMainWindow();
-  updater.init(() => mainWindow);
+  // Once the new app is installed, this older app no longer updates itself (it stays as the fallback).
+  if (!mover.movedAlready()) updater.init(() => mainWindow);
+  mover.start(() => mainWindow);
 });
 
 app.on('before-quit', () => {
