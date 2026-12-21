@@ -30,7 +30,10 @@
     const t = (c && c.text) || {};
     const title = clean(t.title && t.title.text);
     const type = clean(t.type && t.type.text);
-    const mana = String((t.mana && t.mana.text) || '');
+    let mana = String((t.mana && t.mana.text) || '');
+    // Split, fuse, aftermath and room cards: both halves' costs count (mana value and colours).
+    // Adventure, omen, prepare, prototype and flip keep their second cost out of it, as in the rules.
+    if (/split|fuse|aftermath|room/i.test(String((c && c.version) || '')) && t.mana2 && t.mana2.text) mana += String(t.mana2.text);
     const cost = manaSymbols(mana);
     const colors = COLORS.filter((k) => cost.some((sym) => symbolColors(sym).includes(k)));
     const r = String((c && c.infoRarity) || '').trim().toUpperCase()[0] || '';

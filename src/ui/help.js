@@ -214,7 +214,8 @@
     ['.sf-d-tab[data-tab="home"]', 'Home: new card, recent work, collections and studio tools.', 'start'],
     ['.sf-d-tab[data-tab="library"]', 'Library: every card you have saved, with search and filters.', 'library'],
     ['.sf-d-tab[data-tab="create"]', 'Create: blank card, templates, frame library, import, duplicate or a deck list.', 'first-card'],
-    ['.sf-d-tab[data-tab="sets"]', 'Sets: your collections and decks.', 'sets'],
+    ['.sf-d-tab[data-tab="sets"]', 'Sets: your collections of custom cards.', 'sets'],
+    ['.sf-d-tab[data-tab="decks"]', 'Decks: build decks from your cards, see their mana curve and colors, and send them to Tabletop Simulator.', 'real-cards'],
     ['.sf-d-tab[data-tab="settings"]', 'Settings, offline files, and Help and tutorials.', 'start'],
     ['.sf-d-hero [aria-label="Settings"]', 'Settings, offline files, and Help and tutorials.', 'start'],
     ['.sf-d-tile-main', 'Open the editor with a clean regular card.', 'first-card'],
@@ -245,7 +246,6 @@
     ['.sf-x-selbtn', 'Select several cards to favorite, move, export or delete them together. Long-press or right-click a card does the same.', 'library'],
     ['[aria-label="Select all shown"]', 'Select every card the filters show.', 'library'],
     // ---- dashboard: deck overview (src/ui/deck-stats.js)
-    ['.sf-k-seg button', 'Switch between your collections (sets) and your decks.', 'sets'],
     ['.sf-k-tile:not(.sf-k-new)', 'Open this deck: its overview, the card list, and Print or Tabletop Simulator. Right-click for more.', 'real-cards'],
     ['.sf-k-new, [aria-label="New deck"]', 'Start a new deck from the cards in your library.', 'real-cards'],
     ['.sf-k-step', 'One more or one fewer copy of this card.', 'real-cards'],

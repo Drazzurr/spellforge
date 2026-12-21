@@ -75,9 +75,10 @@
     ['library', 'Library', 'library'],
     ['create', 'Create', 'plus'],
     ['sets', 'Sets', 'sets'],
+    ['decks', 'Decks', 'deck'],
     ['settings', 'Settings', 'settings'],
   ];
-  const PARENT = { set: 'sets', templates: 'create', frames: 'home', favorites: 'home', exports: 'home', offline: 'settings', help: 'settings', sync: 'settings', decks: 'sets', deck: 'decks' };
+  const PARENT = { set: 'sets', templates: 'create', frames: 'home', favorites: 'home', exports: 'home', offline: 'settings', help: 'settings', sync: 'settings', deck: 'decks' };
 
   const registry = [];
   function mount(root, A) {
@@ -255,7 +256,7 @@
           r.updatedAt = typeof r.updatedAt === 'number' ? r.updatedAt : Date.parse(r.updatedAt || '') || 0;
           r.createdAt = typeof r.createdAt === 'number' ? r.createdAt : Date.parse(r.createdAt || '') || 0;
           const cached = idx[r.key];
-          if (cached && cached.u === r.updatedAt && cached.v === 2) r.meta = cached.m;
+          if (cached && cached.u === r.updatedAt && cached.v === 3) r.meta = cached.m;
           else {
             let json = r.json;
             if (json == null) {
@@ -273,7 +274,7 @@
           }
           delete r.json;
           r.set = r.set || r.meta.set || null;
-          fresh[r.key] = { u: r.updatedAt, v: 2, m: r.meta }; // v2: + mana cost and mana value (decks)
+          fresh[r.key] = { u: r.updatedAt, v: 3, m: r.meta }; // v3: + mana cost and mana value (decks), split halves
         }
         studio.saveMetaIndex(fresh);
         if (adopt.length) studio.adoptSets(adopt);
@@ -999,7 +1000,7 @@
       node.classList.add('sf-d-in');
       main.replaceChildren(node);
       let tab = r.name;
-      for (let i = 0; i < 4 && !TABS.some(([id]) => id === tab); i++) tab = PARENT[tab] || 'home'; // deck > decks > sets
+      for (let i = 0; i < 4 && !TABS.some(([id]) => id === tab); i++) tab = PARENT[tab] || 'home';
       for (const [id, b] of navBtns) {
         const on = id === tab;
         b.classList.toggle('sf-d-active', on);

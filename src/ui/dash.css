@@ -35,7 +35,7 @@
 /* bottom navigation (fixed, safe area aware) */
 .sf-d-nav {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 20;
-  display: grid; grid-template-columns: repeat(5, 1fr); align-items: stretch;
+  display: grid; grid-template-columns: repeat(6, 1fr); align-items: stretch;
   height: calc(var(--sf-nav-h) + env(safe-area-inset-bottom));
   padding: 0 max(4px, env(safe-area-inset-left)) env(safe-area-inset-bottom) max(4px, env(safe-area-inset-right));
   background: #17171c; border-top: 1px solid var(--sf-border-soft);

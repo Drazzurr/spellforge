@@ -118,3 +118,13 @@ test('deck stats: counts, curve, colours, types', () => {
   assert.strictEqual(s.medianMv, 1);
   assert.strictEqual(core.boardOf({}), 'main');
 });
+
+test('split and room cards count both halves; adventures only the main cost', () => {
+  const two = (version, m1, m2) => JSON.stringify({ version, text: { title: { text: 'X' }, type: { text: 'Instant' }, mana: { text: m1 }, mana2: { text: m2 } } });
+  assert.strictEqual(core.cardMeta(two('split', '{1}{R}', '{2}{U}')).mv, 5);
+  assert.deepStrictEqual(core.cardMeta(two('split', '{1}{R}', '{2}{U}')).colors, ['U', 'R']);
+  assert.strictEqual(core.cardMeta(two('room', '{1}{B}', '{3}{B}')).mv, 6);
+  assert.strictEqual(core.cardMeta(two('adventure', '{2}{G}', '{1}{W}')).mv, 3);
+  assert.deepStrictEqual(core.cardMeta(two('adventure', '{2}{G}', '{1}{W}')).colors, ['G']);
+  assert.strictEqual(core.cardMeta(two('prototype', '{7}', '{2}{R}')).mv, 7);
+});
