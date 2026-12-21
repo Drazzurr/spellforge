@@ -16,14 +16,32 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
   // ------------------------------------------------------------------ parsing
-  const HEADER = /^(deck|main ?deck|mainboard|sideboard|commander|companion|maybeboard|considering|tokens?|about|name .*)\s*:?\s*$/i;
-  /** Deck list text -> [{ name, count, set, number, line }], same card lines merged. */
+  const HEADER = /^(deck|main ?deck|mainboard|sideboard|side|commanders?|companion|maybeboard|maybe|considering|tokens?|about|name .*)\s*:?\s*(\(\d+\))?\s*$/i;
+  /** Which deck section a header starts: 'commander', 'side', 'maybe', or '' (main deck). */
+  function boardOfHeader(word) {
+    const w = word.toLowerCase();
+    if (/^(commanders?|companion)$/.test(w)) return 'commander';
+    if (/^side/.test(w)) return 'side';
+    if (/^(maybe|considering)/.test(w)) return 'maybe';
+    return '';
+  }
+  /**
+   * Deck list text -> [{ name, count, set, number, line, board }], same card lines merged.
+   * Commander / Sideboard / Maybeboard headers (Moxfield, Arena) and MTGO "SB:" lines set board.
+   */
   function parse(text) {
     const out = [];
     const seen = new Map();
+    let section = '';
     for (let raw of String(text || '').split(/\r?\n/)) {
       let line = raw.trim();
-      if (!line || /^(\/\/|#)/.test(line) || HEADER.test(line)) continue;
+      if (!line || /^(\/\/|#)/.test(line)) continue;
+      const hd = HEADER.exec(line);
+      if (hd) {
+        section = boardOfHeader(hd[1]);
+        continue;
+      }
+      const board = /^SB:/i.test(line) ? 'side' : section;
       line = line.replace(/^SB:\s*/i, '').replace(/\s+\*[A-Z]+\*\s*$/, '').replace(/\s+#\S.*$/, '').trim(); // MTGO sideboard, *F* foil, #tags
       const m = line.match(/^(?:(\d+)\s*x?\s+)?(.+?)(?:\s+\(([A-Za-z0-9]{2,6})\)(?:\s+([A-Za-z0-9★†-]+))?)?\s*$/);
       if (!m) continue;
@@ -32,10 +50,10 @@
       if (!name || /^\d+$/.test(name)) continue;
       const set = m[3] ? m[3].toLowerCase() : '';
       const number = m[4] || '';
-      const id = `${name.toLowerCase()}|${set}|${number}`;
+      const id = `${name.toLowerCase()}|${set}|${number}|${board}`;
       if (seen.has(id)) seen.get(id).count = Math.min(99, seen.get(id).count + count);
       else {
-        const e = { name, count, set, number, line: raw.trim() };
+        const e = { name, count, set, number, line: raw.trim(), board };
         seen.set(id, e);
         out.push(e);
       }
@@ -210,7 +228,7 @@
         lastFrame = localStorage.getItem('sf-deck-frame') || lastFrame;
       } catch {}
       const el = modal(`<h2>Import a deck list</h2>
-        <p class="sf-deck-note">Paste a list from Arena, Moxfield, Archidekt, MTGO or by hand, one card per line ("4 Lightning Bolt", "1 Sol Ring (CMR) 263"). Every card becomes an editable card in your library with its real text and art, ready for new art, printing or Tabletop Simulator.</p>
+        <p class="sf-deck-note">Paste a list from Arena, Moxfield, Archidekt, MTGO or by hand, one card per line ("4 Lightning Bolt", "1 Sol Ring (CMR) 263"). From Moxfield: open the deck, More &gt; Export, then Copy for Moxfield (or MTGA); the Commander and Sideboard sections are kept. Every card becomes an editable card in your library with its real text and art, ready for new art, printing or Tabletop Simulator.</p>
         <label class="sf-set-f"><span>Deck name</span><input data-k="name" maxlength="60" placeholder="My deck"></label>
         <label class="sf-set-f"><span>Deck list</span><textarea data-k="list" rows="9" spellcheck="false" placeholder="4 Lightning Bolt&#10;4 Llanowar Elves&#10;1 Delver of Secrets (MID) 47&#10;20 Mountain"></textarea></label>
         <label class="sf-set-f"><span>Frame style</span><select data-k="frame">${frames.map(([v, l]) => `<option value="${v}"${v === lastFrame ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -260,30 +278,38 @@
           const missing = looked.filter((x) => !x.card).map((x) => x.entry.name);
           const cards = [];
           const failed = [];
+          const builtKey = new Map(); // Scryfall id -> library key (a card in two sections is made once)
+          const withBoard = (key, entry) => (entry.board ? { key, count: entry.count, board: entry.board } : { key, count: entry.count });
           await sf().inBatch(async () => {
             const todo = looked.filter((x) => x.card);
             for (const [i, { entry, card }] of todo.entries()) {
               if (stop) break;
               const cardName = (card.card_faces?.[0]?.name || card.name).split(' // ')[0];
               say(`Making card ${i + 1} of ${todo.length}: ${cardName}`);
+              if (builtKey.has(card.id)) {
+                cards.push(withBoard(builtKey.get(card.id), entry));
+                continue;
+              }
               if (keep && sf().libraryHas(cardName)) {
-                cards.push({ key: cardName, count: entry.count });
+                builtKey.set(card.id, cardName);
+                cards.push(withBoard(cardName, entry));
                 continue;
               }
               try {
                 await build(card, frame);
                 const key = await sf().storeCurrent(window.getCardName?.() || cardName);
-                cards.push({ key, count: entry.count });
+                builtKey.set(card.id, key);
+                cards.push(withBoard(key, entry));
               } catch (err) {
                 console.error('Spellforge: deck import', cardName, err);
                 failed.push(cardName);
               }
             }
           });
-          // The same card listed twice (different printings) adds up.
+          // The same card listed twice in one section (different printings) adds up.
           const merged = [];
           for (const c of cards) {
-            const had = merged.find((m) => m.key === c.key);
+            const had = merged.find((m) => m.key === c.key && (m.board || '') === (c.board || ''));
             if (had) had.count += c.count;
             else merged.push({ ...c });
           }
