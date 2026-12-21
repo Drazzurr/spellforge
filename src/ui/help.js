@@ -241,6 +241,7 @@
     // ---- dashboard: deck overview (src/ui/deck-stats.js)
     ['.sf-ds-col', 'Mana value column: how many nonland cards cost this much, permanents (light) on top of spells (dark). Tap to list just these cards and see your chance to have the lands to cast them on curve. Tap again to show all.', 'real-cards'],
     ['.sf-ds-crow', 'Share of the mana symbols in your costs that are this colour, and how many cards are this colour. Tap to list just these cards; tap again to show all.', 'real-cards'],
+    ['.sf-ds-seg button', 'Colour the curve by card type (permanents and spells) or by card colour (gold is multicolour). Spellforge remembers your pick.', 'real-cards'],
     ['.sf-ds-clear', 'Clear the filter and show every card in the deck again.', 'real-cards'],
     ['.sf-ds-k-avg', 'Average mana value of the nonland cards in the main deck and commander.', 'real-cards'],
     ['.sf-ds-k-colors', 'The colours that appear in this deck\'s mana costs.', 'real-cards'],
@@ -329,8 +330,8 @@
     [/^Your collections/, 'Collections group cards into a set with a code, symbol and numbers.', 'sets'],
     [/^Studio tools/, 'Frames, favorites, recent exports and offline files.', 'start'],
     [/^Decks/, 'Decks you made from a deck list. Print them or send them to Tabletop Simulator with the right number of copies.', 'real-cards'],
-    [/^Mana curve$/, 'How many nonland cards you have at each mana value. Lands are left out. Tap a bar to list those cards.', 'real-cards'],
-    [/^Colors$/, 'The coloured mana symbols in your costs (hybrid symbols count for both colours). Tap a colour to list those cards.', 'real-cards'],
+    [/^Mana curve$/, 'How many nonland cards you have at each mana value. Lands are left out. Tap a bar to list those cards, and switch Type or Color to see the bars split by permanents and spells or by colour.', 'real-cards'],
+    [/^Colors$/, 'Outer ring: the coloured mana symbols in your costs (hybrid symbols count for both colours). Inner ring: the colours your lands make. Tap a colour to list those cards.', 'real-cards'],
     [/^Card types$/, 'How many cards of each type are in the main deck and commander, plus the deck\'s average and total mana value.', 'real-cards'],
     [/^My templates/, 'Designs you saved with "Save as template". A template starts a new, separate card.', 'first-card'],
     [/^My frames/, 'Frame styles you imported in the editor (Frame tab > My frames).', 'showcase'],

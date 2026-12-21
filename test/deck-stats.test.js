@@ -71,3 +71,34 @@ test('stats from card objects go through core.deckStats', () => {
   assert.strictEqual(s.cardsByColor.C, 1);
   assert.strictEqual(s.types.Land, 10);
 });
+
+test('land colours: rules text first, then basic land types', () => {
+  assert.deepStrictEqual(ds.landColors({ type: 'Basic Land — Forest' }, core), ['G']);
+  assert.deepStrictEqual(ds.landColors({ type: 'Land — Swamp Forest' }, core), ['B', 'G']);
+  assert.deepStrictEqual(ds.landColors({ type: 'Land', rules: '{t}: Add {c}.\n{t}, Pay 1 life: Add {r} or {g}.' }, core), ['R', 'G', 'C']);
+  assert.deepStrictEqual(ds.landColors({ type: 'Land', rules: '{T}: Add one mana of any color in your commander\'s color identity.' }, core), ['W', 'U', 'B', 'R', 'G']);
+  assert.deepStrictEqual(ds.landColors({ type: 'Land', rules: 'Sacrifice this: search your library.' }, core), []);
+});
+
+test('curve by colour and land mana skip the sideboard', () => {
+  const x = ds.extras([
+    { key: 'a', count: 2, manaCost: '{1}{r}', type: 'Creature' },
+    { key: 'b', count: 1, manaCost: '{r}{g}', type: 'Instant' },
+    { key: 'c', count: 1, manaCost: '{2}', type: 'Artifact' },
+    { key: 'd', count: 1, manaCost: '{9}{g}', type: 'Creature' },
+    { key: 'e', count: 4, manaCost: '', type: 'Basic Land — Mountain' },
+    { key: 'f', count: 3, manaCost: '{b}{b}', type: 'Sorcery', board: 'side' },
+    { key: 'g', count: 2, manaCost: '', type: 'Basic Land — Swamp', board: 'maybe' },
+  ], core);
+  assert.deepStrictEqual(x.curveColors[2], { W: 0, U: 0, B: 0, R: 2, G: 0, M: 1, C: 1 });
+  assert.strictEqual(x.curveColors[7].G, 1);
+  assert.deepStrictEqual(x.landMana, { W: 0, U: 0, B: 0, R: 4, G: 0, C: 0 });
+});
+
+test('"any color" lands count only for the deck\'s colours', () => {
+  const x = ds.extras([
+    { key: 'a', count: 1, manaCost: '{w}{b}', type: 'Creature' },
+    { key: 't', count: 1, type: 'Land', rules: '{T}: Add one mana of any color in your commander\'s color identity.' },
+  ], core);
+  assert.deepStrictEqual(x.landMana, { W: 1, U: 0, B: 1, R: 0, G: 0, C: 0 });
+});
