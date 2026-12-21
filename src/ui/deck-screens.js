@@ -31,14 +31,14 @@
 .sf-dash .sf-k-new .sf-k-cover { background: var(--sf-bg); border-bottom: 1px dashed var(--sf-border); }
 .sf-dash .sf-k-new .sf-k-cover::after { display: none; }
 
-.sf-k-pip { display: inline-grid; place-items: center; flex: none; width: 1.05em; height: 1.05em; border-radius: 50%; font: 800 .62em/1 var(--sf-font); color: #16161a; box-shadow: 0 1px 1px rgba(0,0,0,.45); }
+.sf-k-pip { display: inline-grid; place-items: center; flex: none; width: var(--sf-k-pip, 16px); height: var(--sf-k-pip, 16px); border-radius: 50%; font: 800 calc(var(--sf-k-pip, 16px) * .62)/1 var(--sf-font); color: #16161a; box-shadow: 0 1px 1px rgba(0,0,0,.45); }
 .sf-k-pip-W { background: #f3e9c8; } .sf-k-pip-U { background: #6fb3e8; } .sf-k-pip-B { background: #a99bb1; } .sf-k-pip-R { background: #ec7f5f; } .sf-k-pip-G { background: #6cc08d; } .sf-k-pip-C, .sf-k-pip-N { background: #c9c4bb; }
 .sf-k-pip-S { background: #dfe8ee; }
-.sf-k-cost { display: inline-flex; gap: 2px; align-items: center; font-size: 15px; }
-.sf-dash .sf-k-tile-pips .sf-k-pip { width: 18px; height: 18px; font-size: 0; }
+.sf-k-cost { display: inline-flex; gap: 2px; align-items: center; }
+.sf-dash .sf-k-tile-pips .sf-k-pip { --sf-k-pip: 18px; }
 
 .sf-dash .sf-k-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: -4px 0 16px; color: var(--sf-text-2); font-size: .875rem; }
-.sf-dash .sf-k-hero .sf-k-cost { font-size: 20px; gap: 4px; }
+.sf-dash .sf-k-hero .sf-k-cost { --sf-k-pip: 20px; gap: 4px; }
 .sf-dash .sf-k-hero p { flex-basis: 100%; margin: 0; color: var(--sf-text-2); }
 .sf-dash .sf-k-format { padding: 3px 10px; border-radius: 999px; background: var(--sf-accent-soft); color: var(--sf-accent); font-weight: 650; font-size: .75rem; letter-spacing: .02em; }
 .sf-dash .sf-k-goal.sf-k-off { color: var(--sf-danger); }
@@ -176,10 +176,10 @@
       const nonland = main.find((c) => !/\bLand\b/i.test(metaOf(c.key)?.type || ''));
       return pick((nonland || main[0] || {}).key);
     }
-    function deckSub(deck, s = statsOf(deck)) {
+    function deckSub(deck, s = statsOf(deck), { short = false } = {}) {
       const f = formatOf(deck.format);
-      const parts = [f[2] ? `${s.main} / ${f[2]} cards` : plural(s.main, 'card')];
-      if (s.side) parts.push(`${s.side} sideboard`);
+      const parts = [f[0] === 'commander' || f[0] === 'brawl' ? `${s.main} / ${f[2]} cards` : plural(s.main, 'card')];
+      if (s.side && !short) parts.push(`${s.side} sideboard`);
       if (f[0]) parts.push(f[1]);
       return parts.join(' · ');
     }
@@ -237,7 +237,7 @@
       const pips = h('span', { class: 'sf-k-tile-pips' });
       pips.append(...colorPips(s.colors).childNodes);
       pic.append(pips);
-      b.append(pic, h('div', { class: 'sf-k-tile-txt' }, h('span', { class: 'sf-k-tile-name', text: d.name }), h('span', { class: 'sf-k-tile-sub', text: deckSub(d, s) })));
+      b.append(pic, h('div', { class: 'sf-k-tile-txt' }, h('span', { class: 'sf-k-tile-name', text: d.name }), h('span', { class: 'sf-k-tile-sub', text: deckSub(d, s, { short: true }) })));
       b.addEventListener('contextmenu', (e) => (e.preventDefault(), deckMenu(d)));
       return b;
     }
@@ -388,12 +388,13 @@
       page.append(overview);
       const cardsForStats = d.cards.map((c) => {
         const r = rowOf(c.key);
-        return { key: c.key, name: r?.meta?.title || c.key, count: c.count, board: c.board || 'main', manaCost: r?.meta?.mana || '', type: r?.meta?.type || '', thumb: r?.thumb || null, missing: !r };
+        return { key: c.key, name: r?.meta?.title || c.key, count: c.count, board: c.board || 'main', manaCost: r?.meta?.mana || '', type: r?.meta?.type || '', mv: r?.meta?.mv, colors: r?.meta?.colors, thumb: r?.thumb || null, missing: !r };
       });
       const Stats = window.SpellforgeDeckStats;
+      let panel = null;
       if (Stats?.render) {
         try {
-          Stats.render(overview, cardsForStats, {
+          panel = Stats.render(overview, cardsForStats.filter((c) => !c.missing), {
             stats: s,
             filter: deckView.filter,
             onFilter: (flt) => ((deckView.filter = flt || null), drawList()),
@@ -441,7 +442,7 @@
         filterBox.replaceChildren();
         if (flt) {
           const label = flt.mv != null ? `mana value ${flt.mv >= 7 ? '7 or more' : flt.mv}` : flt.color ? (flt.color === 'M' ? 'more than one color' : `${core.COLOR_NAMES[flt.color] || flt.color}`.toLowerCase()) : flt.type ? flt.type : '';
-          filterBox.append(h('div', { class: 'sf-k-filter' }, h('span', { html: `Cards with <b>${esc(label)}</b>` }), h('button', { type: 'button', class: 'sf-d-btn sf-d-btn-sm', text: 'Show all', onclick: () => ((deckView.filter = null), Stats?.setFilter?.(overview, null), drawList()) })));
+          filterBox.append(h('div', { class: 'sf-k-filter' }, h('span', { html: `Cards with <b>${esc(label)}</b>` }), h('button', { type: 'button', class: 'sf-d-btn sf-d-btn-sm', text: 'Show all', onclick: () => ((deckView.filter = null), panel?.setFilter?.(null), drawList()) })));
         }
         const pass = (c) => {
           if (!flt) return true;
@@ -463,6 +464,7 @@
         for (const board of core.BOARDS) {
           const entries = cur.cards.filter((c) => (c.board || 'main') === board && c.count > 0 && pass(c));
           if (!entries.length && board !== 'main') continue;
+          if (flt && (board === 'side' || board === 'maybe')) continue; // the overview counts the main deck only
           if (!entries.length && flt) continue;
           const sec = h('section', { class: 'sf-k-board' });
           const n = entries.reduce((a, c) => a + c.count, 0);
@@ -476,7 +478,7 @@
             const cols = h('div', { class: 'sf-k-cols' });
             for (const [title, list] of groups(entries)) {
               const g = h('div', { class: 'sf-k-group' });
-              g.append(h('h3', { text: `${title} (${list.reduce((a, c) => a + c.count, 0)})` }));
+              if (board !== 'commander') g.append(h('h3', { text: `${title} (${list.reduce((a, c) => a + c.count, 0)})` }));
               const ul = h('ul');
               for (const c of list) {
                 ul.append(rowEl(cur, c));
@@ -627,6 +629,7 @@
       const bodyEl = h('div', { style: 'display:flex;flex-direction:column;min-height:0;flex:1' });
       const boardSel = h('select', { class: 'sf-d-chip sf-d-on', 'aria-label': 'Add to' });
       for (const b of core.BOARDS) boardSel.append(h('option', { value: b, text: `To: ${core.BOARD_NAMES[b]}` }));
+      boardSel.value = board;
       boardSel.onchange = () => ((board = boardSel.value), draw());
       const status = h('span', { text: '' });
       const done = h('button', { type: 'button', class: 'sf-d-btn sf-d-btn-primary', text: 'Done' });
