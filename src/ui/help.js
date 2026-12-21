@@ -238,6 +238,13 @@
     ['[aria-label="Show as list"], [aria-label="Show as grid"]', 'Switch between a picture grid and a compact list.', 'library'],
     ['.sf-x-selbtn', 'Select several cards to favorite, move, export or delete them together. Long-press or right-click a card does the same.', 'library'],
     ['[aria-label="Select all shown"]', 'Select every card the filters show.', 'library'],
+    // ---- dashboard: deck overview (src/ui/deck-stats.js)
+    ['.sf-ds-col', 'Mana value column: how many nonland cards cost this much, permanents (light) on top of spells (dark). Tap to list just these cards and see your chance to have the lands to cast them on curve. Tap again to show all.', 'real-cards'],
+    ['.sf-ds-crow', 'Share of the mana symbols in your costs that are this colour, and how many cards are this colour. Tap to list just these cards; tap again to show all.', 'real-cards'],
+    ['.sf-ds-clear', 'Clear the filter and show every card in the deck again.', 'real-cards'],
+    ['.sf-ds-k-avg', 'Average mana value of the nonland cards in the main deck and commander.', 'real-cards'],
+    ['.sf-ds-k-colors', 'The colours that appear in this deck\'s mana costs.', 'real-cards'],
+    ['.sf-ds-k-lands, .sf-ds-k-cards', 'Counts for the main deck and commander. The sideboard and maybeboard are not counted.', 'real-cards'],
     ['[aria-label="Done selecting"]', 'Stop selecting.', 'library'],
     ['.sf-x-selact', 'Favorite (or unfavorite) the selected cards.', 'library', /^(Un)?[Ff]avorite/],
     ['.sf-x-selact', 'Put the selected cards in a collection.', 'sets', /^Collection/],
@@ -271,7 +278,7 @@
   }
 
   // Captions that get a small "i" button. [selector, hint, topic, text test]
-  const CAPTION_SEL = '.sf-app h5.input-description, .sf-faces-label, .sf-d-group-h, .sf-d-sechead h2, .sf-tts-opts h3';
+  const CAPTION_SEL = '.sf-app h5.input-description, .sf-faces-label, .sf-d-group-h, .sf-d-sechead h2, .sf-tts-opts h3, .sf-ds-h > b';
   const CAPTIONS = [
     [/^Select a Frame Group/, 'Pick a frame group and pack (or search), then Load Frame Version so the text boxes and art window match. Auto load does that for you.', 'frames'],
     [/^Select a Frame Image and a Mask/, 'Frames are built from layers. Pick a frame image and a mask (the part of the card it covers), then Add Frame to Card. Real cards stack several layers.', 'frames'],
@@ -322,6 +329,9 @@
     [/^Your collections/, 'Collections group cards into a set with a code, symbol and numbers.', 'sets'],
     [/^Studio tools/, 'Frames, favorites, recent exports and offline files.', 'start'],
     [/^Decks/, 'Decks you made from a deck list. Print them or send them to Tabletop Simulator with the right number of copies.', 'real-cards'],
+    [/^Mana curve$/, 'How many nonland cards you have at each mana value. Lands are left out. Tap a bar to list those cards.', 'real-cards'],
+    [/^Colors$/, 'The coloured mana symbols in your costs (hybrid symbols count for both colours). Tap a colour to list those cards.', 'real-cards'],
+    [/^Card types$/, 'How many cards of each type are in the main deck and commander, plus the deck\'s average and total mana value.', 'real-cards'],
     [/^My templates/, 'Designs you saved with "Save as template". A template starts a new, separate card.', 'first-card'],
     [/^My frames/, 'Frame styles you imported in the editor (Frame tab > My frames).', 'showcase'],
     [/^Help/, 'Guides for every feature, and the switch for these tips.'],

@@ -44,6 +44,7 @@ function ownFiles(appRoot) {
     'engrave.js': path.join(appRoot, 'src', 'ui', 'engrave.js'),
     'fonts.js': path.join(appRoot, 'src', 'ui', 'fonts.js'),
     'decks.js': path.join(appRoot, 'src', 'ui', 'decks.js'),
+    'deck-stats.js': path.join(appRoot, 'src', 'ui', 'deck-stats.js'),
     'theme.css': path.join(appRoot, 'src', 'ui', 'theme.css'),
     'studio-core.js': path.join(appRoot, 'src', 'ui', 'studio-core.js'),
     'studio-store.js': path.join(appRoot, 'src', 'ui', 'studio-store.js'),
