@@ -105,6 +105,7 @@ test('Electron host fills a ready-made deck object with the written files', () =
   assert.strictEqual(j.ObjectStates.length, 2);
   const face = j.ObjectStates[1].CustomDeck[1].FaceURL;
   assert.match(face, /^file:\/\/.*sheet 1 .*\.jpg$/);
-  assert.ok(fs.existsSync(face.replace(/^file:\/\//, '')));
+  // file:///C:/... on Windows, file:///tmp/... elsewhere (spaces are left as they are).
+  assert.ok(fs.existsSync(face.replace(/^file:\/\//, '').replace(/^\/([A-Za-z]:)/, '$1')));
   assert.ok(!JSON.stringify(j).includes('sf-img://'));
 });
