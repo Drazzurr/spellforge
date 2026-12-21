@@ -113,6 +113,55 @@
     return core.deckStats(entries, (k) => byKey.get(k) || null);
   }
 
+  const GROUPS = ['W', 'U', 'B', 'R', 'G', 'M', 'C'];
+  const BASIC = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G', Wastes: 'C' };
+  /**
+   * The colours of mana a land can make: from "Add {G}" / "Add {C}" / "any color" in its rules
+   * text when the card object has it, otherwise from basic land types on the type line.
+   * "Any color" lands count for anyColor (the deck's own colours, from extras()).
+   */
+  function landColors(card, core, anyColor = COLORS.slice(0, 5)) {
+    const out = new Set();
+    const rules = String(card.rules || '');
+    for (const m of rules.matchAll(/\badd\b([^.\n]*)/gi)) {
+      if (/any (one )?colou?r|mana of any type/i.test(m[1])) anyColor.forEach((k) => out.add(k));
+      for (const sym of core.manaSymbols(m[1])) {
+        const cs = core.symbolColors(sym);
+        if (sym === 'c') out.add('C');
+        cs.forEach((k) => out.add(k));
+      }
+    }
+    if (!out.size) for (const [t, k] of Object.entries(BASIC)) if (new RegExp(`\\b${t}\\b`, 'i').test(card.type || '')) out.add(k);
+    return COLORS.filter((k) => out.has(k));
+  }
+  /**
+   * Numbers deckStats does not give: the curve split by colour group (W/U/B/R/G, M = gold,
+   * C = colourless; nonland, 0..7+) and how many lands make each colour. Main deck and commander.
+   */
+  function extras(cards, core) {
+    const curveColors = Array.from({ length: 8 }, () => ({ W: 0, U: 0, B: 0, R: 0, G: 0, M: 0, C: 0 }));
+    const landMana = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
+    const deckColors = new Set();
+    const lands = [];
+    for (const c of cards || []) {
+      const n = Math.max(0, Math.floor(Number(c.count == null ? 1 : c.count) || 0));
+      if (!n || c.board === 'side' || c.board === 'maybe') continue;
+      const type = String(c.type || '');
+      if (/\bLand\b/i.test(type)) {
+        lands.push([c, n]);
+        continue;
+      }
+      const syms = core.manaSymbols(c.manaCost || c.mana || '');
+      const mv = typeof c.mv === 'number' ? c.mv : core.manaValue(syms);
+      const colors = c.colors && c.colors.length ? c.colors : COLORS.slice(0, 5).filter((k) => syms.some((x) => core.symbolColors(x).includes(k)));
+      colors.forEach((k) => deckColors.add(k));
+      curveColors[Math.min(7, Math.max(0, Math.floor(mv)))][colors.length > 1 ? 'M' : colors[0] || 'C'] += n;
+    }
+    const any = COLORS.slice(0, 5).filter((k) => deckColors.has(k));
+    for (const [c, n] of lands) for (const k of landColors(c, core, any)) landMana[k] += n;
+    return { curveColors, landMana };
+  }
+
   // ------------------------------------------------------------------ DOM
   const CSS = `
 .sf-ds { container-type: inline-size; width: 100%; color: var(--sf-text); font: 400 .9375rem/1.45 var(--sf-font); }
@@ -159,6 +208,14 @@
 .sf-ds-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .sf-ds .sf-ds-note { margin-top: 10px; padding: 10px 12px; border-radius: var(--sf-r-sm); background: var(--sf-raised); color: var(--sf-text-2); font-size: .8125rem; }
 .sf-ds-note b { color: var(--sf-text); font-weight: 700; }
+.sf-ds-seg { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--sf-raised); border: 1px solid var(--sf-border-soft); margin-left: auto; }
+.sf-ds-seg button { border: 0; background: none; padding: 4px 10px; min-height: 28px; border-radius: 7px; font-size: .75rem; font-weight: 600; color: var(--sf-text-2); }
+.sf-ds-seg button[aria-pressed="true"] { background: var(--sf-raised-2); color: var(--sf-text); }
+.sf-ds-h .sf-ds-clear { margin-left: auto; }
+.sf-ds-h .sf-ds-clear + .sf-ds-seg { margin-left: 4px; }
+.sf-ds-h { align-items: center; }
+.sf-ds-bycolor i + i { box-shadow: 0 -1px 0 #0006 inset; }
+.sf-ds .sf-ds-cap { margin-top: 10px; color: var(--sf-text-3); font-size: .75rem; }
 /* colours */
 .sf-ds-colors { display: flex; align-items: center; gap: 16px; }
 .sf-ds-donut { flex: none; width: 128px; height: 128px; position: relative; }
@@ -180,6 +237,8 @@
   .sf-ds-colors { gap: 10px; }
   .sf-ds-donut { width: 104px; height: 104px; }
   .sf-ds-crow { gap: 8px; padding: 6px 4px; }
+  .sf-ds-crow span { white-space: normal; line-height: 1.2; }
+  .sf-ds-crow span small { display: block; margin: 2px 0 0; }
 }
 /* types */
 .sf-ds-types { display: grid; gap: 8px; }
@@ -224,6 +283,14 @@
     let list = cards || [];
     let filter = opts.filter && (opts.filter.mv != null || opts.filter.color) ? { ...opts.filter } : null;
     let s = null;
+    let x = null;
+    let mode = 'type';
+    try { mode = root.localStorage?.getItem('sf-ds-curve') === 'color' ? 'color' : 'type'; } catch {}
+    const setMode = (m) => {
+      mode = m;
+      try { root.localStorage?.setItem('sf-ds-curve', m); } catch {}
+      draw();
+    };
     const rootEl = el(doc, 'section', { class: 'sf-ds', 'aria-label': 'Deck overview' });
     container.replaceChildren(rootEl);
 
@@ -249,25 +316,34 @@
     function curve() {
       const box = el(doc, 'div', { class: 'sf-ds-box sf-ds-curvebox' });
       const top = Math.max(1, ...s.curve.map((b) => b.permanents + b.spells));
-      const head = el(doc, 'div', { class: 'sf-ds-h' }, el(doc, 'b', { text: 'Mana curve' }));
-      if (filter && filter.mv != null) head.append(el(doc, 'button', { type: 'button', class: 'sf-ds-clear', text: 'Show all', onclick: () => pick(null) }));
-      else head.append(el(doc, 'small', { text: s.curve.some((b) => b.permanents + b.spells) ? 'Tap a bar to see those cards' : 'No spells yet' }));
+      const byColor = mode === 'color';
+      const seg = el(doc, 'div', { class: 'sf-ds-seg', role: 'group', 'aria-label': 'Color the curve by' },
+        ...[['type', 'Type'], ['color', 'Color']].map(([m, t]) => el(doc, 'button', { type: 'button', 'data-mode': m, 'aria-pressed': String(mode === m), text: t, onclick: () => setMode(m) })));
+      const head = el(doc, 'div', { class: 'sf-ds-h' }, el(doc, 'b', { text: 'Mana curve' }), seg);
+      if (filter && filter.mv != null) seg.before(el(doc, 'button', { type: 'button', class: 'sf-ds-clear', text: 'Show all', onclick: () => pick(null) }));
       box.append(head);
       const row = el(doc, 'div', { class: 'sf-ds-curve', role: 'group', 'aria-label': 'Mana curve' });
       s.curve.forEach((b, mv) => {
         const n = b.permanents + b.spells;
         const label = mv === 7 ? '7+' : String(mv);
         const on = !!filter && filter.mv === mv;
-        const stack = el(doc, 'div', { class: 'sf-ds-stack', style: `height:${n ? Math.max(4, Math.round((n / top) * 100)) : 0}%` },
-          b.permanents ? el(doc, 'i', { class: 'sf-ds-perm', style: `height:${(b.permanents / n) * 100}%` }) : null,
-          b.spells ? el(doc, 'i', { class: 'sf-ds-spell', style: `height:${(b.spells / n) * 100}%` }) : null);
+        const cc = x.curveColors[mv];
+        const cn = GROUPS.reduce((a, k) => a + cc[k], 0) || 1;
+        const stack = el(doc, 'div', { class: `sf-ds-stack${byColor ? ' sf-ds-bycolor' : ''}`, style: `height:${n ? Math.max(4, Math.round((n / top) * 100)) : 0}%` },
+          byColor
+            ? GROUPS.slice().reverse().map((k) => (cc[k] ? el(doc, 'i', { style: `height:${(cc[k] / cn) * 100}%;background:${SWATCH[k]}`, title: `${NAMES[k]}: ${cc[k]}` }) : null))
+            : [b.permanents ? el(doc, 'i', { class: 'sf-ds-perm', style: `height:${(b.permanents / n) * 100}%` }) : null,
+              b.spells ? el(doc, 'i', { class: 'sf-ds-spell', style: `height:${(b.spells / n) * 100}%` }) : null]);
         row.append(el(doc, 'button', {
           type: 'button', class: 'sf-ds-col', 'data-mv': mv, 'aria-pressed': String(on), disabled: !n && !on,
           'aria-label': `Mana value ${label}: ${plural(n, 'card')} (${b.permanents} permanents, ${b.spells} spells)`,
           onclick: () => pick({ mv }),
         }, el(doc, 'span', { class: 'sf-ds-n', text: n ? String(n) : '' }), el(doc, 'div', { class: 'sf-ds-bar' }, stack), el(doc, 'div', { class: 'sf-ds-base' }), el(doc, 'span', { class: 'sf-ds-mv', html: `<small>MV</small>${label}` })));
       });
-      box.append(row, el(doc, 'div', { class: 'sf-ds-legend' }, el(doc, 'span', { html: '<i style="background:#8d8a98"></i>Permanents' }), el(doc, 'span', { html: '<i style="background:#55535f"></i>Spells' }), el(doc, 'span', { text: 'Lands are not on the curve' })));
+      const legend = byColor
+        ? GROUPS.filter((k) => x.curveColors.some((c) => c[k])).map((k) => el(doc, 'span', { html: `<i style="background:${SWATCH[k]}"></i>${k === 'M' ? 'Gold' : NAMES[k]}` }))
+        : [el(doc, 'span', { html: '<i style="background:#8d8a98"></i>Permanents' }), el(doc, 'span', { html: '<i style="background:#55535f"></i>Spells' })];
+      box.append(row, el(doc, 'div', { class: 'sf-ds-legend' }, legend, el(doc, 'span', { text: 'Lands are not on the curve' })));
       if (filter && filter.mv != null) {
         const b = s.curve[filter.mv];
         const n = b.permanents + b.spells;
@@ -289,7 +365,7 @@
       box.append(head);
       const pips = s.pips;
       const totalPips = COLORS.reduce((a, k) => a + (pips[k] || 0), 0);
-      const shown = COLORS.filter((k) => pips[k] || s.cardsByColor[k]);
+      const shown = COLORS.filter((k) => pips[k] || s.cardsByColor[k] || x.landMana[k]);
       if (!shown.length) {
         box.append(el(doc, 'p', { class: 'sf-ds-none', text: 'No mana costs yet.' }));
         return box;
@@ -297,23 +373,33 @@
       const share = percents(pips, COLORS);
       const wrap = el(doc, 'div', { class: 'sf-ds-colors' });
       // donut
-      const R = 52, C = 2 * Math.PI * R, GAP = 0.006;
+      const R = 54, C = 2 * Math.PI * R, GAP = 0.006;
       const slices = donut(pips);
+      const lands = x.landMana;
+      const landTotal = COLORS.reduce((a, k) => a + lands[k], 0);
       const ns = 'http://www.w3.org/2000/svg';
       const svgEl = doc.createElementNS(ns, 'svg');
       svgEl.setAttribute('viewBox', '0 0 128 128');
       svgEl.setAttribute('aria-hidden', 'true');
-      const ring = (stroke, w, from, len, dim) => {
+      const ring = (stroke, w, from, len, dim, r = R) => {
         const c = doc.createElementNS(ns, 'circle');
-        for (const [k, v] of Object.entries({ cx: 64, cy: 64, r: R, stroke, 'stroke-width': w, 'stroke-dasharray': `${len} ${C}`, 'stroke-dashoffset': String(-from) })) c.setAttribute(k, v);
+        for (const [k, v] of Object.entries({ cx: 64, cy: 64, r, stroke, 'stroke-width': w, 'stroke-dasharray': `${len} ${C}`, 'stroke-dashoffset': String(-from) })) c.setAttribute(k, v);
         if (dim) c.setAttribute('class', 'sf-ds-dim');
         svgEl.append(c);
       };
-      ring('var(--sf-raised-2)', 14, 0, C);
+      ring('var(--sf-raised-2)', 12, 0, C);
       for (const sl of slices) {
         const gap = slices.length > 1 ? GAP * C : 0;
         const on = filter && filter.color === sl.key;
-        ring(SWATCH[sl.key], on ? 20 : 14, sl.start * C + gap / 2, Math.max(0.5, sl.share * C - gap), filter && filter.color && !on);
+        ring(SWATCH[sl.key], on ? 17 : 12, sl.start * C + gap / 2, Math.max(0.5, sl.share * C - gap), filter && filter.color && !on);
+      }
+      if (landTotal) {
+        // Inner ring: the mana the lands make (a dual land counts for both colours).
+        const R2 = 40, C2 = 2 * Math.PI * R2;
+        for (const sl of donut(lands)) {
+          const gap = GAP * C2;
+          ring(SWATCH[sl.key], 7, sl.start * C2 + gap / 2, Math.max(0.5, sl.share * C2 - gap), filter && filter.color && filter.color !== sl.key, R2);
+        }
       }
       const mid = el(doc, 'div', { class: 'sf-ds-mid' }, el(doc, 'b', { text: String(totalPips) }), el(doc, 'span', { text: totalPips === 1 ? 'symbol' : 'symbols' }));
       wrap.append(el(doc, 'div', { class: 'sf-ds-donut' }, svgEl, mid));
@@ -322,14 +408,16 @@
       for (const k of shown) {
         const on = !!filter && filter.color === k;
         const cardsN = s.cardsByColor[k] || 0;
+        const landsN = x.landMana[k] || 0;
         ul.append(el(doc, 'li', null, el(doc, 'button', {
           type: 'button', class: 'sf-ds-crow', 'data-color': k, 'aria-pressed': String(on),
-          'aria-label': `${NAMES[k]}: ${share[k]}% of mana symbols, ${plural(cardsN, 'card')}`,
+          'aria-label': `${NAMES[k]}: ${share[k]}% of mana symbols, ${plural(cardsN, 'card')}${landsN ? `, ${plural(landsN, 'land')} make it` : ''}`,
           onclick: () => pick({ color: k }),
-        }, el(doc, 'i', { class: 'sf-ds-pip', style: `background:${SWATCH[k]}`, text: k }), el(doc, 'span', { html: `${NAMES[k]}<small>${plural(cardsN, 'card')}</small>` }), el(doc, 'b', { text: pips[k] ? `${share[k]}%` : '\u2013' }))));
+        }, el(doc, 'i', { class: 'sf-ds-pip', style: `background:${SWATCH[k]}`, text: k }), el(doc, 'span', { html: `${NAMES[k]}<small>${plural(cardsN, 'card')}${landsN ? ` \u00b7 ${plural(landsN, 'land')}` : ''}</small>` }), el(doc, 'b', { text: pips[k] ? `${share[k]}%` : '\u2013' }))));
       }
       wrap.append(ul);
       box.append(wrap);
+      if (landTotal) box.append(el(doc, 'p', { class: 'sf-ds-cap', text: 'Outer ring: mana symbols in your costs. Inner ring: the colours your lands make.' }));
       return box;
     }
 
@@ -353,6 +441,7 @@
 
     function draw() {
       s = statsFor(list, core);
+      x = extras(list, core);
       // A filter for a bar or colour that no longer has cards is dropped quietly.
       if (filter && filter.mv != null && !(s.curve[filter.mv] && s.curve[filter.mv].permanents + s.curve[filter.mv].spells)) filter = null;
       if (filter && filter.color && !(s.pips[filter.color] || s.cardsByColor[filter.color])) filter = null;
@@ -380,5 +469,5 @@
     };
   }
 
-  return { render, statsFor, onCurveChance, atLeast, donut, percents, num, SWATCH, NAMES };
+  return { render, statsFor, extras, landColors, onCurveChance, atLeast, donut, percents, num, SWATCH, NAMES };
 });
