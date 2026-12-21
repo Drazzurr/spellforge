@@ -1,0 +1,56 @@
+name: Web test version (web-next)
+
+# Builds the test version of the phone web app (new editor + new engine) and checks, in a real
+# browser, that it sits beside the CURRENT live web app on one site without changing it
+# (review item S11). Read-only for the live site: it only checks out Drazzurr/spellforge-phone
+# to serve it locally. Card Conjurer is never part of the build; the browser downloads what the
+# editor needs from GitHub at the pinned revision during the run, and nothing is uploaded.
+on:
+  workflow_dispatch:
+  push:
+    branches: [rework/next-build]
+    paths: ['web-next/**', 'test/web-next/**', 'test/web-next-build.test.js', 'editor/**', 'engine/**', 'migrate/src/**', 'src/ui/**', 'src/inject/**', 'web/src/**', '.github/workflows/web-next.yml']
+  pull_request:
+    paths: ['web-next/**', 'test/web-next/**', 'test/web-next-build.test.js', '.github/workflows/web-next.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  s11:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the live web app's files (what friends run today)
+        uses: actions/checkout@v4
+        with:
+          repository: Drazzurr/spellforge-phone
+          # The older web app as friends last had it (spellforge-phone before the new app went live
+          # in #44). The migration starts from its storage, so the checks keep using it.
+          ref: f943448dd4da137eb341064d1bfbb58bfbd04af1
+          path: live-site
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the test tools
+        working-directory: test/web-next
+        run: npm install --no-package-lock --no-audit --no-fund
+      - name: Build checks (page assembly, cache names, storage corner)
+        run: node --test test/web-next-build.test.js
+      - name: Build the site for both folders
+        run: |
+          BASE=/spellforge-phone/next/ OUT=web-next/dist node web-next/build.js
+          BASE=/spellforge-next/ OUT=web-next/dist-spellforge-next node web-next/build.js
+      - name: Install Chromium
+        working-directory: test/web-next
+        run: npx playwright install --with-deps chromium
+      - name: S11 - beside the live app on one site, the live app is left as it was
+        run: node test/web-next/s11.mjs
+        env:
+          LIVE_DIR: ${{ github.workspace }}/live-site
+          BASES: /spellforge-phone/next/,/spellforge-next/
+      - name: S12 - the new app replaces the live web app at its address (go-live check)
+        run: node test/web-next/s12-main.mjs
+        env:
+          LIVE_DIR: ${{ github.workspace }}/live-site

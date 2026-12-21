@@ -1,0 +1,13 @@
+{
+  "name": "spellforge-web-next-tests",
+  "private": true,
+  "description": "Browser checks for the test version of the phone web app (web-next): it sits beside the live app on one site without touching it (review item S11).",
+  "type": "module",
+  "scripts": {
+    "s11": "node s11.mjs"
+  },
+  "devDependencies": {
+    "jszip": "3.10.1",
+    "playwright": "^1.48.0"
+  }
+}

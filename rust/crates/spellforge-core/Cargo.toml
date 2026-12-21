@@ -1,0 +1,19 @@
+[package]
+name = "spellforge-core"
+description = "Spellforge card engine core: card model, envelopes, validation, auto-frame, import, text codes, export packaging"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# PNG encoding from RGBA (native desktop export path). Off for the web build.
+png = ["dep:png"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+ryu = { workspace = true }
+miniz_oxide = { workspace = true }
+png = { workspace = true, optional = true }

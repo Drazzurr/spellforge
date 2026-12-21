@@ -1,0 +1,21 @@
+/* Spellforge phone extras: the export sheet (share / save to phone). */
+:root { --sf-bar-h: 60px; --sf-bg: #14161c; --sf-fg: #eef0f5; --sf-muted: #9aa1b2; --sf-accent: #d9a441; }
+
+.sf-banner { flex-wrap: wrap; }
+
+.sf-sheet-backdrop {
+  position: fixed; inset: 0; z-index: 99995; background: rgba(6,7,10,.72);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.sf-sheet {
+  width: min(520px, 100%); background: #181b23; color: var(--sf-fg); border-radius: 16px 16px 0 0;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; align-items: center;
+  font: 15px/1.3 system-ui, -apple-system, Roboto, sans-serif;
+}
+.sf-sheet img { max-width: 72%; max-height: 52vh; border-radius: 4.5%; box-shadow: 0 8px 28px rgba(0,0,0,.6); }
+.sf-sheet-actions { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.sf-sheet-actions button {
+  min-height: 48px; border-radius: 10px; border: 1px solid #343a4c; background: #222735; color: var(--sf-fg); font: inherit; font-weight: 600;
+}
+.sf-sheet-actions .sf-primary { background: var(--sf-accent); border-color: var(--sf-accent); color: #1a1406; }
+

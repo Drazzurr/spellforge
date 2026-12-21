@@ -1,0 +1,27 @@
+[
+  {
+    "name": "Emberwake Duelist",
+    "manaCost": "{1}{R}",
+    "typeLine": "Creature — Human Warrior",
+    "rules": "Haste\nWhenever Emberwake Duelist attacks, it deals 1 damage to any target.",
+    "flavor": "She never asks twice.",
+    "power": "2",
+    "toughness": "1",
+    "rarity": "uncommon",
+    "artist": "Your Name",
+    "setCode": "SPF",
+    "collectorNumber": "001"
+  },
+  {
+    "name": "Tidecaller Archivist",
+    "manaCost": "{2}{U}{U}",
+    "typeLine": "Legendary Creature — Merfolk Wizard",
+    "rules": "Flying\n{T}: Draw a card, then discard a card.",
+    "power": "2",
+    "toughness": "4",
+    "rarity": "rare",
+    "artist": "Your Name",
+    "setCode": "SPF",
+    "collectorNumber": "002"
+  }
+]
