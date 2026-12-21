@@ -36,7 +36,14 @@
     const r = String((c && c.infoRarity) || '').trim().toUpperCase()[0] || '';
     const rarity = RARITY_NAMES[r] ? r : '';
     const set = c && c.sfSet && c.sfSet.id ? String(c.sfSet.id) : null;
-    return { title, type, rarity, colors, set, twoSided: !!(c && c.sfDFC && c.sfDFC.other), mana: cost.map((x) => `{${x}}`).join(''), mv: manaValue(cost) };
+    const meta = { title, type, rarity, colors, set, twoSided: !!(c && c.sfDFC && c.sfDFC.other), mana: cost.map((x) => `{${x}}`).join(''), mv: manaValue(cost) };
+    // Lands: just their "Add {R} or {G}" clauses, so a deck's overview knows what mana they make.
+    if (/\bLand\b/i.test(type)) {
+      const rules = String((t.rules && t.rules.text) || '');
+      const adds = [...rules.matchAll(/\badd\b[^.\n]*/gi)].map((m) => m[0]).join('. ').slice(0, 200);
+      if (adds) meta.adds = adds;
+    }
+    return meta;
   }
 
   // ------------------------------------------------------------------ mana costs

@@ -388,7 +388,7 @@
       page.append(overview);
       const cardsForStats = d.cards.map((c) => {
         const r = rowOf(c.key);
-        return { key: c.key, name: r?.meta?.title || c.key, count: c.count, board: c.board || 'main', manaCost: r?.meta?.mana || '', type: r?.meta?.type || '', mv: r?.meta?.mv, colors: r?.meta?.colors, thumb: r?.thumb || null, missing: !r };
+        return { key: c.key, name: r?.meta?.title || c.key, count: c.count, board: c.board || 'main', manaCost: r?.meta?.mana || '', type: r?.meta?.type || '', mv: r?.meta?.mv, colors: r?.meta?.colors, rules: r?.meta?.adds || '', thumb: r?.thumb || null, missing: !r };
       });
       const Stats = window.SpellforgeDeckStats;
       let panel = null;
