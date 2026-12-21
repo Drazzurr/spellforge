@@ -212,6 +212,7 @@
   async function mount() {
     await loadJs('dash.js');
     await loadJs('dash-screens.js');
+    await loadJs('deck-stats.js'); // deck overview on the deck page
     await loadJs('deck-screens.js');
     // Settings > Sync (optional; does nothing until a key is entered on this PC)
     await loadJs('sync-core.js').then(() => loadJs('sync.js')).catch((err) => console.warn('[spellforge] sync', err));
