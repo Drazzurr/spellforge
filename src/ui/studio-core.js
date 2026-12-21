@@ -31,13 +31,135 @@
     const title = clean(t.title && t.title.text);
     const type = clean(t.type && t.type.text);
     const mana = String((t.mana && t.mana.text) || '');
-    const colors = [];
-    for (const m of mana.matchAll(/\{([^}]*)\}/g)) for (const k of COLORS) if (m[1].toUpperCase().includes(k) && !colors.includes(k)) colors.push(k);
-    colors.sort((a, b) => COLORS.indexOf(a) - COLORS.indexOf(b));
+    const cost = manaSymbols(mana);
+    const colors = COLORS.filter((k) => cost.some((sym) => symbolColors(sym).includes(k)));
     const r = String((c && c.infoRarity) || '').trim().toUpperCase()[0] || '';
     const rarity = RARITY_NAMES[r] ? r : '';
     const set = c && c.sfSet && c.sfSet.id ? String(c.sfSet.id) : null;
-    return { title, type, rarity, colors, set, twoSided: !!(c && c.sfDFC && c.sfDFC.other) };
+    return { title, type, rarity, colors, set, twoSided: !!(c && c.sfDFC && c.sfDFC.other), mana: cost.map((x) => `{${x}}`).join(''), mv: manaValue(cost) };
+  }
+
+  // ------------------------------------------------------------------ mana costs
+  // Card text writes symbols as {w} {2} {wu} {2w} {wp} {x}... (Card Conjurer's codes; Scryfall's
+  // {W/U} and {W/P} spellings are read too). Words like {untap} or {purplew} are not colours.
+  const COST_WORDS = /^(?:untap|oldtap|originaltap|t|q|e|a|tk|chaos|planeswalker|inf|alchemy|purple.*|.*purple|brush|whitebrush|bar\.png|whitebar\.png|[+-]\d+)$/;
+  /** The mana symbols in a cost text, lower case without braces or slashes: ['2', 'w', 'wu']. */
+  function manaSymbols(text) {
+    const out = [];
+    for (const m of String(text || '').matchAll(/\{([^}]*)\}/g)) {
+      const s = m[1].toLowerCase().replace(/[\/\s]/g, '');
+      if (!s || COST_WORDS.test(s) || !/^(\d+|[wubrgcsxyzhp]+|2[wubrg]|c[wubrg])$/.test(s) || s.length > 4) continue;
+      out.push(s);
+    }
+    return out;
+  }
+  /** Colours a symbol pays: 'wu' -> ['W', 'U']; '2w' -> ['W']; 'c' (colourless) -> []. */
+  function symbolColors(s) {
+    if (/^\d+$/.test(s)) return [];
+    const body = s.replace(/^[2c](?=[wubrg])/, '').replace(/p$/, '');
+    return COLORS.filter((k) => body.includes(k.toLowerCase()));
+  }
+  /** Mana value of a cost (symbols from manaSymbols, or cost text). X, Y, Z are 0; {2/W} is 2. */
+  function manaValue(cost) {
+    const syms = Array.isArray(cost) ? cost : manaSymbols(cost);
+    let mv = 0;
+    for (const s of syms) {
+      if (/^\d+$/.test(s)) mv += Number(s);
+      else if (/^[xyz]$/.test(s)) continue;
+      else if (/^2[wubrg]$/.test(s)) mv += 2;
+      else if (s.startsWith('h')) mv += 0.5;
+      else mv += 1;
+    }
+    return mv;
+  }
+
+  // ------------------------------------------------------------------ decks
+  /** Deck sections, in the order a list shows them. 'main' is also any entry with no board. */
+  const BOARDS = ['commander', 'main', 'side', 'maybe'];
+  const BOARD_NAMES = { commander: 'Commander', main: 'Main deck', side: 'Sideboard', maybe: 'Maybeboard' };
+  const boardOf = (c) => (BOARDS.includes(c && c.board) ? c.board : 'main');
+  /** Type groups for a deck list, in Moxfield's order. */
+  const DECK_GROUPS = ['Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land', 'Other'];
+  function deckGroup(meta) {
+    const t = mainType(meta);
+    if (t === 'Token' || !t) return 'Other';
+    return t;
+  }
+  const PERMANENT = /\b(Creature|Artifact|Enchantment|Planeswalker|Land|Battle)\b/i;
+
+  /**
+   * Overview numbers for a deck. entries: [{ key, count, board }]; metaOf(key) gives a card's
+   * meta (or null when the card is no longer in the library). Main deck = commander + main.
+   * Returns counts, the mana curve (nonland cards, 0..7+, split into permanents and spells),
+   * mana symbols and cards per colour, type counts, rarity counts, averages and the deck's colours.
+   */
+  function deckStats(entries, metaOf) {
+    const out = {
+      main: 0, side: 0, maybe: 0, commander: 0, missing: 0, lands: 0, unique: 0,
+      curve: Array.from({ length: 8 }, () => ({ permanents: 0, spells: 0 })),
+      pips: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 },
+      cardsByColor: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 },
+      colorGroups: { W: 0, U: 0, B: 0, R: 0, G: 0, M: 0, C: 0 },
+      types: {}, rarity: { C: 0, U: 0, R: 0, M: 0 },
+      avgMv: 0, avgMvWithLands: 0, medianMv: 0, totalMv: 0, colors: [],
+    };
+    const mvs = [];
+    const mvsAll = [];
+    const seen = new Set();
+    for (const e of entries || []) {
+      const n = Math.max(0, Math.floor(Number(e.count) || 0));
+      if (!n) continue;
+      const board = boardOf(e);
+      out[board === 'commander' ? 'commander' : board] += n;
+      if (board === 'side' || board === 'maybe') continue;
+      if (board === 'commander') out.main += n;
+      seen.add(e.key);
+      const m = metaOf(e.key);
+      if (!m) {
+        out.missing += n;
+        continue;
+      }
+      const syms = m.mana != null ? manaSymbols(m.mana) : [];
+      const mv = typeof m.mv === 'number' ? m.mv : manaValue(syms);
+      const type = String(m.type || '');
+      const isLand = /\bLand\b/i.test(type);
+      const g = deckGroup(m);
+      out.types[g] = (out.types[g] || 0) + n;
+      if (m.rarity && out.rarity[m.rarity] != null) out.rarity[m.rarity] += n;
+      for (let i = 0; i < n; i++) mvsAll.push(mv);
+      if (isLand) out.lands += n;
+      else {
+        const b = out.curve[Math.min(7, Math.floor(mv))];
+        if (PERMANENT.test(type)) b.permanents += n;
+        else b.spells += n;
+        for (let i = 0; i < n; i++) mvs.push(mv);
+      }
+      for (const s of syms) {
+        const cs = symbolColors(s);
+        if (!cs.length && (s === 'c')) out.pips.C += n;
+        for (const k of cs) out.pips[k] += n;
+      }
+      const colors = (m.colors && m.colors.length ? m.colors : COLORS.filter((k) => syms.some((s) => symbolColors(s).includes(k))));
+      if (!isLand) {
+        if (!colors.length) out.cardsByColor.C += n;
+        for (const k of colors) out.cardsByColor[k] += n;
+        out.colorGroups[colors.length > 1 ? 'M' : colors[0] || 'C'] += n;
+      }
+    }
+    out.unique = seen.size;
+    const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
+    const median = (a) => {
+      if (!a.length) return 0;
+      const s = a.slice().sort((x, y) => x - y);
+      const i = s.length >> 1;
+      return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2;
+    };
+    out.avgMv = avg(mvs);
+    out.avgMvWithLands = avg(mvsAll);
+    out.medianMv = median(mvs);
+    out.totalMv = mvs.reduce((x, y) => x + y, 0);
+    out.colors = COLORS.filter((k) => out.pips[k] > 0 || out.cardsByColor[k] > 0);
+    return out;
   }
 
   /** One colour group for a card: W/U/B/R/G, M (multicolor) or C (colorless). Lands with no cost count as colorless. */
@@ -192,5 +314,5 @@
   }
   const isCardObject = (c) => !!c && typeof c === 'object' && Array.isArray(c.frames) && typeof c.text === 'object';
 
-  return { cardMeta, colorGroup, mainType, freeName, autoSaveTarget, sortRows, filterRows, searchAll, stats, inSet, addExport, fmtBytes, ago, renameCard, withSet, fromTemplate, isCardObject, COLOR_NAMES, RARITY_NAMES, TYPES };
+  return { cardMeta, manaSymbols, symbolColors, manaValue, deckStats, deckGroup, boardOf, BOARDS, BOARD_NAMES, DECK_GROUPS, colorGroup, mainType, freeName, autoSaveTarget, sortRows, filterRows, searchAll, stats, inSet, addExport, fmtBytes, ago, renameCard, withSet, fromTemplate, isCardObject, COLOR_NAMES, RARITY_NAMES, TYPES };
 });

@@ -7,7 +7,7 @@ const card = (title, type, mana, rarity, set) => JSON.stringify({ frames: [], te
 
 test('cardMeta reads only what the card says', () => {
   const m = core.cardMeta(card('Beru', 'Creature — Ant', '{2}{B}{G}', 'm', 'set-1'));
-  assert.deepStrictEqual(m, { title: 'Beru', type: 'Creature — Ant', rarity: 'M', colors: ['B', 'G'], set: 'set-1', twoSided: false });
+  assert.deepStrictEqual(m, { title: 'Beru', type: 'Creature — Ant', rarity: 'M', colors: ['B', 'G'], set: 'set-1', twoSided: false, mana: '{2}{b}{g}', mv: 4 });
   assert.strictEqual(core.colorGroup(m), 'M');
   assert.strictEqual(core.mainType(m), 'Creature');
   assert.deepStrictEqual(core.cardMeta('not json').colors, []);
@@ -67,4 +67,54 @@ test('autoSaveTarget never asks and never overwrites another card', () => {
   assert.deepStrictEqual(core.autoSaveTarget('Beru', 'Beru, Apex Horror', has), { key: 'Beru, Apex Horror', renameFrom: 'Beru' });
   assert.deepStrictEqual(core.autoSaveTarget('Beru', 'Igris', has), { key: 'Beru' });
   assert.deepStrictEqual(core.autoSaveTarget('Beru', 'Beru, Apex Horror', has, { rename: false }), { key: 'Beru' });
+});
+
+test('mana symbols and mana value', () => {
+  assert.deepStrictEqual(core.manaSymbols('{2}{W}{W/U}{2/w}{wp}{X}{untap}{purplew}{T}'), ['2', 'w', 'wu', '2w', 'wp', 'x']);
+  assert.strictEqual(core.manaValue('{2}{W}{W/U}{2/w}{wp}{X}'), 7);
+  assert.strictEqual(core.manaValue(''), 0);
+  assert.strictEqual(core.manaValue('{10}{g}'), 11);
+  assert.deepStrictEqual(core.symbolColors('2w'), ['W']);
+  assert.deepStrictEqual(core.symbolColors('wup'), ['W', 'U']);
+  assert.deepStrictEqual(core.symbolColors('c'), []);
+  // {untap} in a cost is not blue (the old colour reader thought so).
+  assert.deepStrictEqual(core.cardMeta(card('Q', 'Artifact', '{3}{untap}', 'c')).colors, []);
+});
+
+test('deck stats: counts, curve, colours, types', () => {
+  const metas = {
+    Elf: core.cardMeta(card('Elf', 'Creature — Elf', '{G}', 'c')),
+    Bolt: core.cardMeta(card('Bolt', 'Instant', '{R}', 'u')),
+    Charm: core.cardMeta(card('Charm', 'Instant', '{R}{G}', 'u')),
+    Dragon: core.cardMeta(card('Dragon', 'Legendary Creature — Dragon', '{7}{R}{R}', 'm')),
+    Forest: core.cardMeta(card('Forest', 'Basic Land — Forest', '', 'c')),
+    Rock: core.cardMeta(card('Rock', 'Artifact', '{2}', 'r')),
+  };
+  const deck = [
+    { key: 'Dragon', count: 1, board: 'commander' },
+    { key: 'Elf', count: 4 },
+    { key: 'Bolt', count: 4, board: 'main' },
+    { key: 'Charm', count: 2 },
+    { key: 'Rock', count: 1 },
+    { key: 'Forest', count: 10 },
+    { key: 'Gone', count: 2 },
+    { key: 'Bolt', count: 3, board: 'side' },
+    { key: 'Elf', count: 1, board: 'maybe' },
+  ];
+  const s = core.deckStats(deck, (k) => metas[k] || null);
+  assert.strictEqual(s.main, 24);
+  assert.strictEqual(s.commander, 1);
+  assert.strictEqual(s.side, 3);
+  assert.strictEqual(s.maybe, 1);
+  assert.strictEqual(s.missing, 2);
+  assert.strictEqual(s.lands, 10);
+  assert.deepStrictEqual(s.curve.map((b) => b.permanents + b.spells), [0, 8, 3, 0, 0, 0, 0, 1]);
+  assert.deepStrictEqual(s.curve[1], { permanents: 4, spells: 4 });
+  assert.deepStrictEqual(s.pips, { W: 0, U: 0, B: 0, R: 8, G: 6, C: 0 });
+  assert.deepStrictEqual(s.colorGroups, { W: 0, U: 0, B: 0, R: 5, G: 4, M: 2, C: 1 });
+  assert.deepStrictEqual(s.types, { Creature: 5, Instant: 6, Artifact: 1, Land: 10 });
+  assert.deepStrictEqual(s.colors, ['R', 'G']);
+  assert.strictEqual(s.avgMv, (9 + 4 + 4 + 4 + 2) / 12);
+  assert.strictEqual(s.medianMv, 1);
+  assert.strictEqual(core.boardOf({}), 'main');
 });

@@ -666,7 +666,7 @@
   }
   const Decks = () => window.spellforgeDecks;
   const activeDeck = () => (setFilter.startsWith('deck:') ? Decks()?.get(setFilter.slice(5)) : null);
-  const deckCounts = (d) => d.cards.filter((c) => rows.some((r) => r.key === c.key)).map((c) => ({ key: c.key, count: c.count }));
+  const deckCounts = (d, opts) => (Decks()?.countsOf(d, opts) || d.cards).filter((c) => rows.some((r) => r.key === c.key)).map((c) => ({ key: c.key, count: c.count }));
   $('[data-deck-print]', drawer).addEventListener('click', () => {
     const d = activeDeck();
     if (!d) return;
@@ -753,7 +753,7 @@
     const deck = activeDeck();
     if (setFilter.startsWith('deck:') && !deck) setFilter = 'all';
     if (deck) {
-      const inDeck = new Map(deck.cards.map((c) => [c.key, c.count]));
+      const inDeck = new Set(deck.cards.map((c) => c.key));
       shown = shown.filter((r) => inDeck.has(r.key));
     } else if (setFilter === 'none') shown = shown.filter((r) => !r.set || !known.has(r.set));
     else if (setFilter !== 'all') shown = shown.filter((r) => r.set === setFilter);

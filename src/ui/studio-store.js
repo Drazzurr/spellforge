@@ -44,6 +44,7 @@
     emit('favorites');
   }
   function renameFavorite(from, to) {
+    renameInDecks(from, to); // every rename passes here (dashboard and editor), so decks follow it too
     const s = favorites();
     if (!s.delete(from)) return;
     s.add(to);
@@ -127,6 +128,46 @@
     if (added) emit('sets');
   }
 
+  // ------------------------------------------------------------------ decks
+  // localStorage 'sf-decks': [{ id, name, cards: [{ key, count, board? }], createdAt, updatedAt?,
+  // description?, format?, cover? }]. board is 'commander', 'side' or 'maybe'; none = main deck.
+  // decks.js (deck list import in the editor) and Sync read and write the same list.
+  const DECKS = 'sf-decks';
+  const decks = () => {
+    const v = read(DECKS, []);
+    return Array.isArray(v) ? v.filter((d) => d && d.id && Array.isArray(d.cards)) : [];
+  };
+  const getDeck = (id) => decks().find((d) => d.id === id) || null;
+  function saveDecks(list) {
+    const ok = write(DECKS, list);
+    document.dispatchEvent(new CustomEvent('spellforge:decks-changed'));
+    emit('decks');
+    return ok;
+  }
+  function putDeck(deck) {
+    const all = read(DECKS, []);
+    const list = Array.isArray(all) ? all : [];
+    const d = { ...deck, updatedAt: new Date().toISOString() };
+    const i = list.findIndex((x) => x && x.id === d.id);
+    if (i >= 0) list[i] = d;
+    else list.push(d);
+    if (!saveDecks(list)) throw new Error("this device's storage is full");
+    return d;
+  }
+  function removeDeck(id) {
+    const all = read(DECKS, []);
+    saveDecks((Array.isArray(all) ? all : []).filter((d) => !d || d.id !== id));
+  }
+  const newDeckId = () => `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  function renameInDecks(from, to) {
+    if (!from || !to || from === to) return;
+    const list = read(DECKS, []);
+    if (!Array.isArray(list)) return;
+    let changed = false;
+    for (const d of list) for (const c of (d && d.cards) || []) if (c && c.key === from) ((c.key = to), (changed = true));
+    if (changed) saveDecks(list);
+  }
+
   // ------------------------------------------------------------------ card details index
   // Title, type, rarity and colours of every saved card, kept so the library can search and
   // filter hundreds of cards without reading every card file (art can make them megabytes).
@@ -196,6 +237,7 @@
 
   window.SpellforgeStudio = {
     favorites, setFavorite, renameFavorite, frameFavorites, setFrameFavorite,
+    decks, getDeck, putDeck, removeDeck, newDeckId, renameInDecks,
     exports, logExport, clearExports,
     prefs, setPref, applyPrefs,
     sets, putSet, removeSet, newSetId, adoptSets,
