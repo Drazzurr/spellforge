@@ -183,13 +183,6 @@
       if (f[0]) parts.push(f[1]);
       return parts.join(' · ');
     }
-    function segmented(active) {
-      const seg = h('div', { class: 'sf-k-seg', role: 'group', 'aria-label': 'Show' });
-      for (const [id, label] of [['sets', 'Collections'], ['decks', 'Decks']]) {
-        seg.append(h('button', { type: 'button', 'aria-pressed': String(id === active), text: label, onclick: () => id !== active && go(id, null, { replace: true }) }));
-      }
-      return seg;
-    }
     const save = (deck) => {
       try {
         return studio.putDeck(deck);
@@ -200,13 +193,11 @@
     };
     const copiesOf = (deck, board) => deck.cards.filter((c) => (c.board || 'main') === board).reduce((a, c) => a + (c.count || 0), 0);
 
-    // ---------------------------------------------------------------- Sets tab: Collections | Decks
+    // ---------------------------------------------------------------- Decks tab
+    // Decks have their own tab now; the Sets page keeps to collections.
     const setsScreen = screens.sets;
     screens.sets = (arg) => {
       const page = setsScreen(arg);
-      // The Decks list moved to its own area; keep the collections page about collections.
-      const head = page.querySelector('.sf-d-pagehead');
-      head?.after(segmented('sets'));
       [...page.querySelectorAll('.sf-d-sechead')].filter((s) => s.textContent === 'Decks').forEach((s) => (s.nextElementSibling?.remove(), s.remove()));
       return page;
     };
@@ -214,8 +205,7 @@
     screens.decks = () => {
       const page = h('div', { class: 'sf-d-page' });
       const decks = studio.decks();
-      page.append(header('Sets', { sub: decks.length ? plural(decks.length, 'deck') : 'Decks of your cards', actions: [iconBtn('import', 'Import a deck list (real cards from Scryfall)', () => A.editor?.('import-deck')), iconBtn('plus', 'New deck', () => newDeck())] }));
-      page.append(segmented('decks'));
+      page.append(header('Decks', { sub: decks.length ? plural(decks.length, 'deck') : 'Decks of your cards', actions: [iconBtn('import', 'Import a deck list (real cards from Scryfall)', () => A.editor?.('import-deck')), iconBtn('plus', 'New deck', () => newDeck())] }));
       if (!decks.length) {
         page.append(empty('No decks yet', 'Build a deck from the cards you made: see its colors and mana curve, then print it or send it to Tabletop Simulator.', h('div', { class: 'sf-d-btnrow' }, h('button', { type: 'button', class: 'sf-d-btn sf-d-btn-primary', html: `${svg('plus')}<span>New deck</span>`, onclick: () => newDeck() }), A.editor ? h('button', { type: 'button', class: 'sf-d-btn', html: `${svg('import')}<span>Import a deck list</span>`, onclick: () => A.editor('import-deck') }) : null)));
         return page;
