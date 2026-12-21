@@ -697,6 +697,7 @@
       }
     },
     openDeck: (id) => goEditor(qs({ cmd: 'library', deck: id })),
+    deckExport: (id, mode) => goEditor(qs({ cmd: mode === 'print' ? 'print-sheets' : 'tts-deck', deck: id })),
     importFiles: pickFiles,
     saveCardFile,
     presets: getPresets,

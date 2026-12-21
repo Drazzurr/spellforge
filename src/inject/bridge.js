@@ -2286,6 +2286,8 @@
     if (cmd === 'library' && !automation) setTimeout(() => window.spellforgeUI?.openLibrary?.(deck ? `deck:${deck}` : undefined), 200);
     // Home > collection > Number cards: code, symbol and collector numbers for every card in the set.
     if (numberSet && !automation) setTimeout(() => numberSetCards(numberSet), 300);
-    if (cmd && !automation && /^(export-png|export-jpeg|save-file-as|tts-deck|print-sheets|import-deck|open-file|new-from-preset|save-template)$/.test(cmd)) setTimeout(() => runCommand(cmd), 200);
+    // Home > deck page > Tabletop Simulator / Print: that export, for the deck.
+    if (deck && !automation && (cmd === 'tts-deck' || cmd === 'print-sheets')) setTimeout(() => window.spellforgeDeckExport?.(deck, cmd === 'print-sheets' ? 'print' : 'tts'), 200);
+    else if (cmd && !automation && /^(export-png|export-jpeg|save-file-as|tts-deck|print-sheets|import-deck|open-file|new-from-preset|save-template)$/.test(cmd)) setTimeout(() => runCommand(cmd), 200);
   });
 })();

@@ -77,7 +77,7 @@
     ['sets', 'Sets', 'sets'],
     ['settings', 'Settings', 'settings'],
   ];
-  const PARENT = { set: 'sets', templates: 'create', frames: 'home', favorites: 'home', exports: 'home', offline: 'settings', help: 'settings', sync: 'settings', decks: 'sets' };
+  const PARENT = { set: 'sets', templates: 'create', frames: 'home', favorites: 'home', exports: 'home', offline: 'settings', help: 'settings', sync: 'settings', decks: 'sets', deck: 'decks' };
 
   const registry = [];
   function mount(root, A) {
@@ -998,7 +998,8 @@
       const node = make(r.arg);
       node.classList.add('sf-d-in');
       main.replaceChildren(node);
-      const tab = TABS.some(([id]) => id === r.name) ? r.name : PARENT[r.name] || 'home';
+      let tab = r.name;
+      for (let i = 0; i < 4 && !TABS.some(([id]) => id === tab); i++) tab = PARENT[tab] || 'home'; // deck > decks > sets
       for (const [id, b] of navBtns) {
         const on = id === tab;
         b.classList.toggle('sf-d-active', on);

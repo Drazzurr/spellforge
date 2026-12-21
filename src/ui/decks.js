@@ -356,7 +356,17 @@
     box.querySelector('.sf-deck-open').onclick = () => importDialog();
   }
 
-  const api = { parse, lookUp, kindOf, list, get, put, remove, countsOf, importDialog, replaceArt };
+  /** Deck page > Tabletop Simulator or Print: opens that export for the deck (main deck + commander). */
+  async function exportDeck(id, mode = 'tts') {
+    const deck = get(id);
+    const T = window.spellforgeTTS;
+    if (!deck || !T) return;
+    if (mode !== 'print' && typeof T.exportDeck === 'function') return T.exportDeck(deck);
+    return T.open(mode === 'print' ? 'print' : 'tts', { counts: countsOf(deck), name: deck.name, deckId: deck.id });
+  }
+  if (typeof window !== 'undefined') window.spellforgeDeckExport = exportDeck;
+
+  const api = { parse, lookUp, kindOf, list, get, put, remove, countsOf, exportDeck, importDialog, replaceArt };
   if (typeof window !== 'undefined') window.spellforgeDecks = api;
   if (typeof module !== 'undefined') module.exports = api;
 })();

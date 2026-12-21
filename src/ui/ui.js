@@ -877,7 +877,8 @@
       await refreshLibrary();
     }
   }
-  async function openLibrary() {
+  async function openLibrary(filter) {
+    if (typeof filter === 'string' && filter) setFilter = filter; // 'deck:<id>' from Home
     search.value = '';
     list.textContent = '';
     drawer.hidden = false;

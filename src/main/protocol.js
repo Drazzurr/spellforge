@@ -49,6 +49,7 @@ function ownFiles(appRoot) {
     'studio-store.js': path.join(appRoot, 'src', 'ui', 'studio-store.js'),
     'dash.js': path.join(appRoot, 'src', 'ui', 'dash.js'),
     'dash-screens.js': path.join(appRoot, 'src', 'ui', 'dash-screens.js'),
+    'deck-screens.js': path.join(appRoot, 'src', 'ui', 'deck-screens.js'),
     'dash.css': path.join(appRoot, 'src', 'ui', 'dash.css'),
     'home-desktop.js': path.join(appRoot, 'src', 'ui', 'home-desktop.js'),
     'help.js': path.join(appRoot, 'src', 'ui', 'help.js'),
