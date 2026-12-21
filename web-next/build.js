@@ -89,7 +89,7 @@ fs.copyFileSync(path.join(root, 'src', 'presets', 'presets.json'), path.join(own
 fs.copyFileSync(path.join(root, 'src', 'assets', 'extras.js'), path.join(own, 'extras.js'));
 // Sync stays off in the test version (migrate/README.md): sync-core.js and sync.js are left out
 // (the MAIN build adds them, below).
-for (const f of ['ui.css', 'ui.js', 'myframes.js', 'faces.js', 'tts.js', 'sets.js', 'reminders.js', 'engrave.js', 'fonts.js', 'decks.js', 'theme.css', 'studio-core.js', 'studio-store.js', 'dash.js', 'dash-screens.js', 'dash.css', 'home-desktop.js', 'help.js']) {
+for (const f of ['ui.css', 'ui.js', 'myframes.js', 'faces.js', 'tts.js', 'sets.js', 'reminders.js', 'engrave.js', 'fonts.js', 'decks.js', 'deck-stats.js', 'theme.css', 'studio-core.js', 'studio-store.js', 'dash.js', 'dash-screens.js', 'deck-screens.js', 'dash.css', 'home-desktop.js', 'help.js']) {
   fs.copyFileSync(path.join(root, 'src', 'ui', f), path.join(own, f));
 }
 fs.mkdirSync(path.join(own, 'fonts'), { recursive: true });

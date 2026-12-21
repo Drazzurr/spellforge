@@ -179,6 +179,12 @@
     ['.sf-lib-sort', 'Sort by most recent, A to Z, or set order (collector numbers).', 'library'],
     ['.sf-lib-sets', 'Show one set or deck at a time.', 'sets'],
     // ---- TTS, print, set and deck dialogs
+    ['.sf-tts-deck label:has([data-side])', 'Adds the sideboard as its own pile next to the deck. The maybeboard is never exported.', 'tts'],
+    ['.sf-tts-piles', 'The piles that land on the table: the commander face up, the deck, and the sideboard if ticked.', 'tts'],
+    ['.sf-tts-list-ro', 'Every card going to Tabletop Simulator, with its own art. Change the deck itself on its deck page.', 'tts'],
+    ['.sf-tts-deck label:has([data-part="object"])', 'A Saved Object file plus its pictures and a Windows installer that copies them into place, so the deck shows up under Objects > Saved Objects.', 'tts'],
+    ['.sf-tts-deck label:has([data-part="sheets"])', 'Deck sheet pictures for Objects > Components > Custom > Deck, one set per pile, with the numbers to type.', 'tts'],
+    ['.sf-tts-deck label:has([data-part="singles"])', 'One picture per card face, for Custom Card or tools that take a list of card pictures.', 'tts'],
     ['.sf-tts [data-all]', 'Add every card in the list (one copy each).', 'tts'],
     ['.sf-tts [data-none]', 'Take every card out of the deck.', 'tts'],
     ['.sf-tts-list', 'Tap a card to add it; use + and - for more copies.', 'tts'],
@@ -238,6 +244,22 @@
     ['[aria-label="Show as list"], [aria-label="Show as grid"]', 'Switch between a picture grid and a compact list.', 'library'],
     ['.sf-x-selbtn', 'Select several cards to favorite, move, export or delete them together. Long-press or right-click a card does the same.', 'library'],
     ['[aria-label="Select all shown"]', 'Select every card the filters show.', 'library'],
+    // ---- dashboard: deck overview (src/ui/deck-stats.js)
+    ['.sf-k-seg button', 'Switch between your collections (sets) and your decks.', 'sets'],
+    ['.sf-k-tile:not(.sf-k-new)', 'Open this deck: its overview, the card list, and Print or Tabletop Simulator. Right-click for more.', 'real-cards'],
+    ['.sf-k-new, [aria-label="New deck"]', 'Start a new deck from the cards in your library.', 'real-cards'],
+    ['.sf-k-step', 'One more or one fewer copy of this card.', 'real-cards'],
+    ['.sf-k-name', 'Show this card bigger, with Edit and More.', 'real-cards'],
+    ['.sf-k-row .sf-d-icon', 'More: move to the sideboard, maybeboard or commander, use as the deck cover, open in the editor, or remove.', 'real-cards'],
+    ['.sf-k-bar select', 'Group the list by card type, mana value or color.', 'real-cards'],
+    ['.sf-k-addtabs button', 'Tap cards to add copies, or paste a list of names ("4 Shadow Soldier"; lines under Sideboard go there).', 'real-cards'],
+    ['.sf-ds-col', 'Mana value column: how many nonland cards cost this much, permanents (light) on top of spells (dark). Tap to list just these cards and see your chance to have the lands to cast them on curve. Tap again to show all.', 'real-cards'],
+    ['.sf-ds-crow', 'Share of the mana symbols in your costs that are this colour, and how many cards are this colour. Tap to list just these cards; tap again to show all.', 'real-cards'],
+    ['.sf-ds-seg button', 'Colour the curve by card type (permanents and spells) or by card colour (gold is multicolour). Spellforge remembers your pick.', 'real-cards'],
+    ['.sf-ds-clear', 'Clear the filter and show every card in the deck again.', 'real-cards'],
+    ['.sf-ds-k-avg', 'Average mana value of the nonland cards in the main deck and commander.', 'real-cards'],
+    ['.sf-ds-k-colors', 'The colours that appear in this deck\'s mana costs.', 'real-cards'],
+    ['.sf-ds-k-lands, .sf-ds-k-cards', 'Counts for the main deck and commander. The sideboard and maybeboard are not counted.', 'real-cards'],
     ['[aria-label="Done selecting"]', 'Stop selecting.', 'library'],
     ['.sf-x-selact', 'Favorite (or unfavorite) the selected cards.', 'library', /^(Un)?[Ff]avorite/],
     ['.sf-x-selact', 'Put the selected cards in a collection.', 'sets', /^Collection/],
@@ -271,7 +293,7 @@
   }
 
   // Captions that get a small "i" button. [selector, hint, topic, text test]
-  const CAPTION_SEL = '.sf-app h5.input-description, .sf-faces-label, .sf-d-group-h, .sf-d-sechead h2, .sf-tts-opts h3';
+  const CAPTION_SEL = '.sf-app h5.input-description, .sf-faces-label, .sf-d-group-h, .sf-d-sechead h2, .sf-tts-opts h3, .sf-ds-h > b';
   const CAPTIONS = [
     [/^Select a Frame Group/, 'Pick a frame group and pack (or search), then Load Frame Version so the text boxes and art window match. Auto load does that for you.', 'frames'],
     [/^Select a Frame Image and a Mask/, 'Frames are built from layers. Pick a frame image and a mask (the part of the card it covers), then Add Frame to Card. Real cards stack several layers.', 'frames'],
@@ -322,6 +344,9 @@
     [/^Your collections/, 'Collections group cards into a set with a code, symbol and numbers.', 'sets'],
     [/^Studio tools/, 'Frames, favorites, recent exports and offline files.', 'start'],
     [/^Decks/, 'Decks you made from a deck list. Print them or send them to Tabletop Simulator with the right number of copies.', 'real-cards'],
+    [/^Mana curve$/, 'How many nonland cards you have at each mana value. Lands are left out. Tap a bar to list those cards, and switch Type or Color to see the bars split by permanents and spells or by colour.', 'real-cards'],
+    [/^Colors$/, 'Outer ring: the coloured mana symbols in your costs (hybrid symbols count for both colours). Inner ring: the colours your lands make. Tap a colour to list those cards.', 'real-cards'],
+    [/^Card types$/, 'How many cards of each type are in the main deck and commander, plus the deck\'s average and total mana value.', 'real-cards'],
     [/^My templates/, 'Designs you saved with "Save as template". A template starts a new, separate card.', 'first-card'],
     [/^My frames/, 'Frame styles you imported in the editor (Frame tab > My frames).', 'showcase'],
     [/^Help/, 'Guides for every feature, and the switch for these tips.'],
@@ -331,6 +356,7 @@
     // TTS and print dialog option groups
     [/^Card back/, 'The back every card shows in Tabletop Simulator.', 'tts'],
     [/^Send to/, 'Straight into Tabletop Simulator\'s Saved Objects, or a zip to load by hand.', 'tts'],
+    [/^(In the zip|Zip file with)/, 'Every way of loading cards into Tabletop Simulator, in one zip. Untick what you do not need.', 'tts'],
     [/^Picture quality/, 'Sharper sheets look better zoomed in but take longer to upload.', 'tts'],
     [/^Paper/, 'Your paper size. Cards always print real size; print at 100% (actual size).', 'print'],
     [/^Cutting/, 'Cut marks help you line up a ruler or paper cutter.', 'print'],
@@ -453,6 +479,7 @@
 <li>Tap cards to add them; + and - set copies. Pick a card back (the real Magic back, a blank frame back, or your own) and the picture quality.</li>
 <li><b>On Windows</b>, choose <b>Send to Tabletop Simulator</b>: the deck appears in TTS under <b>Objects > Saved Objects > Spellforge</b>, every card named. Two-sided cards are one card you flip with the state keys.</li>
 <li><b>For multiplayer</b>, your friends cannot see files on your PC. Once the deck is on the table, open <b>Modding > Cloud Manager</b> and use <b>Upload All</b>, or load it with Cloud pictures.</li>
+<li><b>A whole deck</b>: on a deck's page press <b>Tabletop Simulator</b>. The commander lands face up, the deck next to it, and the sideboard as its own pile if you tick it (the maybeboard never goes). The zip has every route in one: a Saved Object with a one-click Windows installer, Custom Deck sheets, single card pictures and the plain deck list, with steps for each.</li>
 <li><b>Zip file</b> (and on a phone): a zip of deck sheets with step-by-step instructions. In TTS, <b>Objects > Components > Custom > Deck</b>, pick the sheet as Face and the back picture as Back, then type the width, height and number from the instructions.</li></ol>`,
     },
     {

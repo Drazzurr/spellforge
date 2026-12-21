@@ -150,6 +150,20 @@
   function save(decks) {
     localStorage.setItem(KEY, JSON.stringify(decks));
     document.dispatchEvent(new CustomEvent('spellforge:decks-changed'));
+    document.dispatchEvent(new CustomEvent('spellforge:studio-changed', { detail: { what: 'decks' } }));
+  }
+  /**
+   * Copies of each card to print or send to Tabletop Simulator: [{ key, count }], one entry per
+   * card. Commander and main deck always; the sideboard when asked; the maybeboard never.
+   */
+  function countsOf(deck, { sideboard = false } = {}) {
+    const m = new Map();
+    for (const c of (deck && deck.cards) || []) {
+      const b = c.board || 'main';
+      if (b === 'maybe' || (b === 'side' && !sideboard)) continue;
+      m.set(c.key, (m.get(c.key) || 0) + Math.max(0, Number(c.count) || 0));
+    }
+    return [...m].filter(([, n]) => n > 0).map(([key, count]) => ({ key, count }));
   }
   const get = (id) => list().find((d) => d.id === id) || null;
   function put(deck) {
@@ -273,7 +287,7 @@
             if (had) had.count += c.count;
             else merged.push({ ...c });
           }
-          const deck = merged.length ? put({ id: newId(), name, cards: merged, createdAt: new Date().toISOString() }) : null;
+          const deck = merged.length ? put({ id: newId(), name, cards: merged, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }) : null;
           const copies = merged.reduce((a, c) => a + c.count, 0);
           const notes = [];
           if (missing.length) notes.push(`Not found on Scryfall: ${missing.slice(0, 8).join(', ')}${missing.length > 8 ? ` and ${missing.length - 8} more` : ''}.`);
@@ -342,7 +356,17 @@
     box.querySelector('.sf-deck-open').onclick = () => importDialog();
   }
 
-  const api = { parse, lookUp, kindOf, list, get, put, remove, importDialog, replaceArt };
+  /** Deck page > Tabletop Simulator or Print: opens that export for the deck (main deck + commander). */
+  async function exportDeck(id, mode = 'tts') {
+    const deck = get(id);
+    const T = window.spellforgeTTS;
+    if (!deck || !T) return;
+    if (mode !== 'print' && typeof T.exportDeck === 'function') return T.exportDeck(deck);
+    return T.open(mode === 'print' ? 'print' : 'tts', { counts: countsOf(deck), name: deck.name, deckId: deck.id });
+  }
+  if (typeof window !== 'undefined') window.spellforgeDeckExport = exportDeck;
+
+  const api = { parse, lookUp, kindOf, list, get, put, remove, countsOf, exportDeck, importDialog, replaceArt };
   if (typeof window !== 'undefined') window.spellforgeDecks = api;
   if (typeof module !== 'undefined') module.exports = api;
 })();

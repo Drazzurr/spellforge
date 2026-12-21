@@ -140,6 +140,14 @@
       run(async () => (await editorReady(), await sf().numberSetCards(id)));
     },
     decks: () => window.spellforgeDecks?.list() || [],
+    // A deck page's Tabletop Simulator / Print buttons: the export runs in the editor underneath.
+    deckExport(id, mode) {
+      hide();
+      run(async () => {
+        await editorReady();
+        await window.spellforgeDeckExport?.(id, mode);
+      });
+    },
     openDeck(id) {
       hide();
       window.spellforgeUI?.openLibrary?.(`deck:${id}`);
@@ -204,6 +212,8 @@
   async function mount() {
     await loadJs('dash.js');
     await loadJs('dash-screens.js');
+    await loadJs('deck-stats.js'); // deck overview on the deck page
+    await loadJs('deck-screens.js');
     // Settings > Sync (optional; does nothing until a key is entered on this PC)
     await loadJs('sync-core.js').then(() => loadJs('sync.js')).catch((err) => console.warn('[spellforge] sync', err));
     window.SpellforgeHelp?.attachDash(); // Settings > Help and tutorials (help.js is already on the page)
