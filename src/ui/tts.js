@@ -1,4 +1,154 @@
 /*
+ * Pure helpers for whole-deck Tabletop Simulator exports (no DOM): which cards go in which
+ * pile, card ids on the sheets, the saved-object JSON, the deck list text and the zip's
+ * install helper. Shared by the dialog below and the unit tests (test/tts-deck.test.js).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.SpellforgeTTSCore = api;
+})(typeof self !== 'undefined' ? self : this, () => {
+  const PER_SHEET = 69; // 10 x 7, the last cell holds the hidden-card back
+  /** Image placeholders in a saved object; the host (or the zip) swaps in real addresses. */
+  const IMG = { sheet: (n) => `sf-img://sheet/${n}`, back: 'sf-img://back' };
+  const PILES = [
+    { board: 'commander', name: 'Commander', faceUp: true, x: -3.5 },
+    { board: 'main', name: 'Deck', faceUp: false, x: 0 },
+    { board: 'side', name: 'Sideboard', faceUp: false, x: 3.5 },
+  ];
+
+  /**
+   * A deck -> piles in table order: [{ board, name, faceUp, x, counts: [{ key, count }] }].
+   * Commander and main always, the sideboard only when asked, the maybeboard never. Same
+   * key twice in one board is merged; empty piles are left out.
+   */
+  function deckPiles(deck, { sideboard = false } = {}) {
+    const by = new Map(PILES.map((p) => [p.board, new Map()]));
+    for (const c of (deck && deck.cards) || []) {
+      const b = ['commander', 'side', 'maybe'].includes(c && c.board) ? c.board : 'main';
+      if (b === 'maybe' || (b === 'side' && !sideboard)) continue;
+      const n = Math.max(0, Math.min(99, Math.floor(Number(c.count) || 0)));
+      if (!n || !c.key) continue;
+      const m = by.get(b);
+      m.set(c.key, Math.min(99, (m.get(c.key) || 0) + n));
+    }
+    return PILES.map((p) => ({ ...p, counts: [...by.get(p.board)].map(([key, count]) => ({ key, count })) })).filter((p) => p.counts.length);
+  }
+
+  /** TTS card id for the i-th unique face: deck key (sheet number from 1) * 100 + cell. */
+  const cardId = (i) => (Math.floor(i / PER_SHEET) + 1) * 100 + (i % PER_SHEET);
+
+  /** Smallest grid (at most 10 x 7) for n cards plus the back cell, with little empty space. */
+  function grid(n) {
+    const cells = n + 1;
+    const rows = Math.min(7, Math.ceil(cells / 10));
+    return { cols: Math.ceil(cells / rows), rows };
+  }
+
+  let guidN = 0;
+  const guid = () => ((Date.now() * 7919 + ++guidN * 104729) & 0xffffff).toString(16).padStart(6, '0');
+
+  /**
+   * The saved object: one object per pile, side by side (commander face up on the left).
+   * sheets: [{ url, cols, rows }] (deck key = index + 1); piles: [{ name, faceUp, x, cards: [{ name, id, back?: { name, id } }] }].
+   * Two-sided cards are one card with a second state (number keys or the state menu flip it).
+   */
+  function buildSavedObject({ name, sheets, backUrl, piles }) {
+    const custom = {};
+    sheets.forEach((s, i) => {
+      custom[i + 1] = { FaceURL: s.url, BackURL: backUrl, NumWidth: s.cols, NumHeight: s.rows, BackIsHidden: true, UniqueBack: false, Type: 0 };
+    });
+    const key = (id) => Math.floor(id / 100);
+    const transform = (x, faceUp) => ({ posX: x, posY: 1, posZ: 0, rotX: 0, rotY: 180, rotZ: faceUp ? 0 : 180, scaleX: 1, scaleY: 1, scaleZ: 1 });
+    const card = (c, x, faceUp) => ({
+      GUID: guid(),
+      Name: 'Card',
+      Transform: transform(x, faceUp),
+      Nickname: c.name,
+      Description: '',
+      ColorDiffuse: { r: 0.713, g: 0.713, b: 0.713 },
+      CardID: c.id,
+      SidewaysCard: false,
+      HideWhenFaceDown: true,
+      CustomDeck: { [key(c.id)]: custom[key(c.id)] },
+    });
+    const states = [];
+    for (const p of piles) {
+      if (!p.cards.length) continue;
+      const objects = p.cards.map((c) => {
+        const o = card(c, p.x || 0, p.faceUp);
+        if (c.back) o.States = { 2: card(c.back, p.x || 0, p.faceUp) };
+        return o;
+      });
+      if (objects.length === 1) {
+        states.push(objects[0]);
+        continue;
+      }
+      const used = {};
+      for (const c of p.cards) for (const id of [c.id, c.back && c.back.id]) if (id != null) used[key(id)] = custom[key(id)];
+      states.push({
+        GUID: guid(),
+        Name: 'DeckCustom',
+        Transform: transform(p.x || 0, p.faceUp),
+        Nickname: piles.length > 1 ? `${name} - ${p.name}` : name,
+        Description: 'Made with Spellforge',
+        ColorDiffuse: { r: 0.713, g: 0.713, b: 0.713 },
+        HideWhenFaceDown: true,
+        DeckIDs: p.cards.map((c) => c.id),
+        CustomDeck: used,
+        ContainedObjects: objects,
+      });
+    }
+    return { SaveName: name || '', Date: '', VersionNumber: '', GameMode: '', GameType: '', GameComplexity: '', Tags: [], Gravity: 0.5, PlayArea: 0.5, Table: '', Sky: '', Note: '', TabStates: {}, LuaScript: '', LuaScriptState: '', XmlUI: '', ObjectStates: states };
+  }
+
+  /** Swaps the sf-img:// placeholders for real addresses: urlOf('sheet', n) / urlOf('back'). */
+  function fillImages(json, urlOf) {
+    return JSON.parse(JSON.stringify(json).replace(/"sf-img:\/\/(sheet\/(\d+)|back)"/g, (_, what, n) => JSON.stringify(n ? urlOf('sheet', Number(n)) : urlOf('back'))));
+  }
+
+  /** Plain deck list (Moxfield / Arena style) that any deck site or TTS importer reads. */
+  function deckListText(piles) {
+    const head = { commander: 'Commander', main: 'Deck', side: 'Sideboard' };
+    const out = [];
+    for (const p of piles) {
+      if (!p.lines || !p.lines.length) continue;
+      if (out.length) out.push('');
+      out.push(head[p.board] || p.name);
+      for (const l of p.lines) out.push(`${l.count} ${l.name}`);
+    }
+    return out.join('\r\n') + '\r\n';
+  }
+
+  /** File-name-safe text (Windows rules), never empty. */
+  const safeName = (s, max = 60) => String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]+/g, '').replace(/[. ]+$/, '').trim().slice(0, max) || 'Deck';
+
+  /** Where the zip's saved object expects its pictures: a folder every Windows PC has. */
+  const PUBLIC_DIR = 'C:/Users/Public/Documents/Spellforge TTS';
+  const publicUrl = (folder, file) => `file:///${PUBLIC_DIR}/${folder}/${file}`;
+
+  /** Windows helper in the zip: two plain copy commands, nothing else. */
+  function installBat(folder) {
+    return [
+      '@echo off',
+      'rem Spellforge: puts this deck into Tabletop Simulator. It only copies two folders:',
+      `rem   "Spellforge TTS\\${folder}"  ->  C:\\Users\\Public\\Documents\\Spellforge TTS\\${folder}  (the card pictures)`,
+      'rem   "Saved Objects\\Spellforge"  ->  Documents\\My Games\\Tabletop Simulator\\Saves\\Saved Objects\\Spellforge',
+      'setlocal',
+      'for /f "usebackq delims=" %%D in (`powershell -NoProfile -Command "[Environment]::GetFolderPath(\'MyDocuments\')"`) do set "DOCS=%%D"',
+      'if not defined DOCS set "DOCS=%USERPROFILE%\\Documents"',
+      `xcopy /E /I /Y "%~dp0Spellforge TTS\\${folder}" "C:\\Users\\Public\\Documents\\Spellforge TTS\\${folder}" >nul`,
+      'xcopy /E /I /Y "%~dp0Saved Objects\\Spellforge" "%DOCS%\\My Games\\Tabletop Simulator\\Saves\\Saved Objects\\Spellforge" >nul',
+      'echo Done. In Tabletop Simulator: Objects ^> Saved Objects ^> Spellforge.',
+      'pause',
+      '',
+    ].join('\r\n');
+  }
+
+  return { PER_SHEET, IMG, PILES, deckPiles, cardId, grid, buildSavedObject, fillImages, deckListText, safeName, PUBLIC_DIR, publicUrl, installBat };
+});
+
+/*
  * Tabletop Simulator deck export.
  *
  * Tabletop Simulator's Custom Deck takes one big picture holding up to 10 x 7 cards (a
@@ -14,7 +164,7 @@
  *  - Landscape cards (battles) are turned upright to fit the card shape.
  */
 (() => {
-  if (typeof window.card === 'undefined' || !document.querySelector('#previewCanvas')) return;
+  if (typeof window === 'undefined' || typeof window.card === 'undefined' || !document.querySelector('#previewCanvas')) return;
   const sf = () => window.spellforge;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const MAX_COLS = 10;
@@ -423,7 +573,7 @@
       '3. Fill in the Custom Deck box for each sheet below:',
       '     Face:  click the folder icon and pick the sheet picture',
       '     Back:  click the folder icon and pick "Card back.jpg"',
-      '     Unique backs: off.  Back is hidden: off.  Sideways: off.',
+      '     Unique backs: off.  Back is hidden: on.  Sideways: off.',
       '     Width, Height and Number: as listed below.',
       '   When it asks, choose "Cloud" so your friends can see the cards in multiplayer.',
       '4. Click Import. Repeat for each sheet, then drop the decks on each other to make one deck.',
@@ -558,6 +708,420 @@
     return out;
   }
 
-  window.spellforgeTTS = { open, makeDeck, grid, makePrintPdf, buildPdf };
+  // ------------------------------------------------------------------ a whole deck
+  // Everything Tabletop Simulator needs for one deck, in one dialog: the commander face up,
+  // the deck and (if you tick it) the sideboard as their own piles, every card with its own
+  // art, two-sided cards as one card with two states, and your card back. On Windows it can
+  // go straight into Saved Objects; everywhere it can be a zip that works with every way of
+  // loading cards into Tabletop Simulator (saved object, Custom Deck sheets, single cards,
+  // plain deck list).
+  const core = window.SpellforgeTTSCore;
+  const backTitle = (key) => {
+    try {
+      const c = JSON.parse(window.localStorage.getItem(key));
+      return c?.sfDFC?.other?.text?.title?.text?.replace(/\{[^}]*\}/g, '').trim() || null;
+    } catch {
+      return null;
+    }
+  };
+  const decodeBlob = (blob) => (window.createImageBitmap ? createImageBitmap(blob) : loadImage(URL.createObjectURL(blob)));
+
+  /**
+   * Draws every unique face once, as a JPEG of w x h (copies and piles share it).
+   * Returns Map key -> { name, front: { name, blob }, back?: { name, blob } }.
+   */
+  async function drawFaces(keys, w, h, onProgress) {
+    const out = new Map();
+    const cell = document.createElement('canvas');
+    cell.width = w;
+    cell.height = h;
+    const ctx = cell.getContext('2d');
+    await sf().forEachLibraryCard(keys, async ({ key, name, side, canvas }) => {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, w, h);
+      drawCell(ctx, canvas, 0, 0, w, h);
+      const blob = await canvasBlob(cell, 'image/jpeg', 0.95);
+      // forEachLibraryCard draws the front of a two-sided card first, then its back.
+      const e = out.get(key) || {};
+      if (side === 'back') e.back = { name: backTitle(key) || `${e.name || key} (back)`, blob };
+      else {
+        e.name = side ? name.replace(/ \((front|back)\)$/, '') : name;
+        e.front = { name: e.name, blob };
+      }
+      out.set(key, e);
+    }, { onProgress });
+    for (const [k, e] of out) if (!e.front) out.delete(k);
+    return out;
+  }
+
+  /** Lays faces out on sheets (69 per sheet + the back in the last cell). Returns [{ blob, cols, rows, count }]. */
+  async function buildSheets(faceBlobs, back, w, h, onSheet) {
+    const out = [];
+    for (let s = 0; s * PER_SHEET < faceBlobs.length; s++) {
+      const part = faceBlobs.slice(s * PER_SHEET, (s + 1) * PER_SHEET);
+      const { cols, rows } = grid(part.length);
+      onSheet?.(s);
+      const sheet = document.createElement('canvas');
+      sheet.width = cols * w;
+      sheet.height = rows * h;
+      const ctx = sheet.getContext('2d');
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, sheet.width, sheet.height);
+      const decoded = new Map(); // copies of one face decode once
+      for (const [i, b] of part.entries()) {
+        if (!decoded.has(b)) decoded.set(b, await decodeBlob(b));
+        ctx.drawImage(decoded.get(b), (i % cols) * w, Math.floor(i / cols) * h, w, h);
+      }
+      for (const bmp of decoded.values()) bmp.close?.();
+      const last = cols * rows - 1;
+      drawCell(ctx, back, (last % cols) * w, Math.floor(last / cols) * h, w, h);
+      out.push({ blob: await canvasBlob(sheet, 'image/jpeg', 0.9), cols, rows, count: part.length });
+      sheet.width = sheet.height = 0; // free the memory now (phones)
+    }
+    return out;
+  }
+
+  /**
+   * Makes the deck. opts: { name, piles (core.deckPiles), quality, backSrc, output: 'object'|'zip',
+   * parts: { object, sheets, singles }, onProgress }. Returns a summary, or null if the save was cancelled.
+   */
+  async function makeWholeDeck(opts) {
+    const { name, piles, quality = 'sharp', backSrc = MAGIC_BACK, output = 'zip', parts = { object: true, sheets: true, singles: true }, onProgress } = opts;
+    const host = window.spellforgeHost || {};
+    const toZip = output !== 'object';
+    let save = null;
+    if (toZip) {
+      if (typeof window.JSZip === 'undefined') throw new Error('the zip maker is still loading, try again in a moment');
+      save = await sf().pickSaveTarget(`${core.safeName(name)} - Tabletop Simulator.zip`, 'Zip file', 'application/zip', '.zip');
+      if (!save) return null;
+    }
+    const { w, h } = QUALITY[quality] || QUALITY.sharp;
+    const back = await loadImage(backSrc).catch(() => loadImage(DEFAULT_BACK));
+    const keys = [...new Set(piles.flatMap((p) => p.counts.map((c) => c.key)))];
+    const faces = await drawFaces(keys, w, h, (i, n, key) => onProgress?.(`Drawing ${key} (${i + 1} of ${n})`, (i / n) * 0.7));
+    if (!faces.size) throw new Error('none of the cards could be drawn');
+    const missed = keys.filter((k) => !faces.has(k));
+
+    // Unique faces in table order; ids follow TTS's sheet numbering.
+    const cells = [];
+    const ids = new Map(); // key -> { name, id, back? }
+    for (const k of keys) {
+      const f = faces.get(k);
+      if (!f) continue;
+      const card = { name: f.name, id: core.cardId(cells.push(f.front.blob) - 1) };
+      if (f.back) card.back = { name: f.back.name, id: core.cardId(cells.push(f.back.blob) - 1) };
+      ids.set(k, card);
+    }
+    const tablePiles = piles
+      .map((p) => ({ ...p, cards: p.counts.flatMap((c) => (ids.has(c.key) ? Array(c.count).fill(ids.get(c.key)) : [])) }))
+      .filter((p) => p.cards.length);
+    const total = tablePiles.reduce((n, p) => n + p.cards.length, 0);
+    const lines = tablePiles.map((p) => ({ ...p, lines: p.counts.filter((c) => ids.has(c.key)).map((c) => ({ count: c.count, name: ids.get(c.key).back ? `${ids.get(c.key).name} // ${ids.get(c.key).back.name}` : ids.get(c.key).name })) }));
+
+    const backCanvas = document.createElement('canvas');
+    backCanvas.width = w;
+    backCanvas.height = h;
+    drawCell(backCanvas.getContext('2d'), back, 0, 0, w, h);
+    const backBlob = await canvasBlob(backCanvas, 'image/jpeg', 0.92);
+    const thumbBlob = async () => {
+      const t = document.createElement('canvas');
+      t.width = t.height = 256;
+      const c = t.getContext('2d');
+      c.fillStyle = '#1b1d24';
+      c.fillRect(0, 0, 256, 256);
+      const first = await decodeBlob(cells[0]);
+      drawCell(c, first, 36, 0, 184, 256);
+      first.close?.();
+      return canvasBlob(t, 'image/png');
+    };
+    const needObject = !toZip || parts.object;
+    let uniqueSheets = [];
+    if (needObject) {
+      uniqueSheets = await buildSheets(cells, back, w, h, (s) => onProgress?.(`Building sheet ${s + 1}…`, 0.72 + 0.08 * s));
+    }
+    const object = needObject
+      ? core.buildSavedObject({ name, sheets: uniqueSheets.map((s, i) => ({ url: core.IMG.sheet(i + 1), cols: s.cols, rows: s.rows })), backUrl: core.IMG.back, piles: tablePiles })
+      : null;
+    const bytes = async (b) => new Uint8Array(await b.arrayBuffer());
+
+    if (!toZip) {
+      onProgress?.('Saving into Tabletop Simulator…', 0.95);
+      const sheets = [];
+      for (const s of uniqueSheets) sheets.push({ bytes: await bytes(s.blob), cols: s.cols, rows: s.rows });
+      const res = await host.ttsSaveObject({ name, sheets, back: await bytes(backBlob), thumb: await bytes(await thumbBlob()), cards: [], object });
+      if (res?.jsonPath) sf()?.logExport?.({ name, format: 'Tabletop Simulator saved object', path: res.jsonPath, where: 'file', count: total });
+      return { ...res, cards: total, piles: tablePiles.map((p) => `${p.name} ${p.cards.length}`), missed };
+    }
+
+    const zip = new window.JSZip();
+    const folder = core.safeName(name);
+    const stamp = Date.now().toString(36); // new file names each time, so TTS never shows an older cached picture
+    const steps = [];
+    zip.file('Deck list.txt', core.deckListText(lines));
+    if (parts.object) {
+      const files = uniqueSheets.map((_, i) => `sheet ${i + 1} ${stamp}.jpg`);
+      uniqueSheets.forEach((s, i) => zip.file(`Spellforge TTS/${folder}/${files[i]}`, s.blob));
+      zip.file(`Spellforge TTS/${folder}/back ${stamp}.jpg`, backBlob);
+      const filled = core.fillImages(object, (what, n) => core.publicUrl(folder, what === 'back' ? `back ${stamp}.jpg` : files[n - 1]));
+      zip.file(`Saved Objects/Spellforge/${folder}.json`, JSON.stringify(filled, null, 2));
+      zip.file(`Saved Objects/Spellforge/${folder}.png`, await thumbBlob());
+      zip.file('Install into Tabletop Simulator (Windows).bat', core.installBat(folder));
+      steps.push('object');
+    }
+    const manual = [];
+    if (parts.sheets) {
+      onProgress?.('Building Custom Deck sheets…', 0.82);
+      for (const p of tablePiles) {
+        // Copies take their own cells here; two-sided cards are two cards (front, then back).
+        const cellOf = (id) => cells[(Math.floor(id / 100) - 1) * PER_SHEET + (id % 100)];
+        const list = p.cards.flatMap((c) => (c.back ? [cellOf(c.id), cellOf(c.back.id)] : [cellOf(c.id)]));
+        const names = p.cards.flatMap((c) => (c.back ? [c.name, c.back.name] : [c.name]));
+        const sheets = await buildSheets(list, back, w, h);
+        sheets.forEach((s, i) => {
+          const file = `${p.name} sheet${sheets.length > 1 ? ` ${i + 1}` : ''}.jpg`;
+          zip.file(`Custom Deck sheets/${file}`, s.blob);
+          manual.push({ file, cols: s.cols, rows: s.rows, count: s.count, names: names.slice(i * PER_SHEET, (i + 1) * PER_SHEET) });
+        });
+      }
+      zip.file('Custom Deck sheets/Card back.jpg', backBlob);
+      steps.push('sheets');
+    }
+    if (parts.singles) {
+      onProgress?.('Adding single card pictures…', 0.9);
+      const used = new Set();
+      const fileFor = (n) => {
+        let base = core.safeName(n, 80);
+        let f = `${base}.jpg`;
+        for (let i = 2; used.has(f.toLowerCase()); i++) f = `${base} (${i}).jpg`;
+        used.add(f.toLowerCase());
+        return f;
+      };
+      for (const k of keys) {
+        const f = faces.get(k);
+        if (!f) continue;
+        zip.file(`Single cards/${fileFor(f.front.name)}`, f.front.blob);
+        if (f.back) zip.file(`Single cards/${fileFor(f.back.name)}`, f.back.blob);
+      }
+      zip.file('Single cards/~ Card back.jpg', backBlob);
+      steps.push('singles');
+    }
+    zip.file('How to load in Tabletop Simulator.txt', deckInstructions({ name, folder, steps, manual, piles: tablePiles }));
+    onProgress?.('Saving the zip…', 0.96);
+    await save(await zip.generateAsync({ type: 'blob' }));
+    return { cards: total, piles: tablePiles.map((p) => `${p.name} ${p.cards.length}`), missed, zip: true };
+  }
+
+  function deckInstructions({ name, folder, steps, manual, piles }) {
+    const L = [`"${name}" in Tabletop Simulator`, '='.repeat(name.length + 24), ''];
+    L.push(`In this zip: ${piles.map((p) => `${p.name.toLowerCase()} (${p.cards.length} card${p.cards.length === 1 ? '' : 's'})`).join(', ')}. Every card uses your own art.`);
+    L.push('Pick ONE of the ways below. Unzip the whole zip first.', '');
+    let n = 0;
+    if (steps.includes('object')) {
+      L.push(`${++n}. Saved Object (easiest, Windows: every card named, commander face up, two-sided cards flip)`);
+      L.push('   a. Double-click "Install into Tabletop Simulator (Windows).bat". It only copies two folders:');
+      L.push(`        "Spellforge TTS\\${folder}"   ->  C:\\Users\\Public\\Documents\\Spellforge TTS\\${folder}`);
+      L.push('        "Saved Objects\\Spellforge"  ->  Documents\\My Games\\Tabletop Simulator\\Saves\\Saved Objects\\Spellforge');
+      L.push('      (Or copy those two folders there yourself. The picture folder has to be exactly that path.)');
+      L.push(`   b. In Tabletop Simulator: Objects > Saved Objects > Spellforge > "${folder}".`);
+      L.push('   c. Two-sided cards: hover the card and press 2 for the back face, 1 for the front (or right-click > State).');
+      L.push('   Playing with friends: the pictures are on your PC, so only you see them at first. After placing the');
+      L.push('   deck, use Modding > Cloud Manager > Upload All, then save the object again (right-click > Save Object).');
+      L.push('');
+    }
+    if (steps.includes('sheets')) {
+      L.push(`${++n}. Custom Deck (any computer, Tabletop Simulator's own import box)`);
+      L.push('   a. Objects > Components > Custom > Deck, then click on the table.');
+      L.push('   b. Face: pick a sheet from "Custom Deck sheets". Back: pick "Card back.jpg".');
+      L.push('      Unique backs: off. Back is hidden: on. Sideways: off. Width, Height and Number as listed below.');
+      L.push('      When it asks, choose Cloud so your friends see the cards too.');
+      L.push('   c. Import. Do this once per sheet. Two-sided cards come in as two cards (front, then back).');
+      for (const s of manual) {
+        L.push(`      ${s.file}:  Width ${s.cols}   Height ${s.rows}   Number ${s.count}`);
+      }
+      L.push('');
+    }
+    if (steps.includes('singles')) {
+      L.push(`${++n}. Single cards (one picture per card face, in "Single cards")`);
+      L.push('   For Objects > Components > Custom > Card (Face: the card, Back: "~ Card back.jpg"), and for deck tools');
+      L.push('   and mods that take a list of card pictures. "Deck list.txt" has how many copies of each.');
+      L.push('');
+    }
+    L.push(`${++n}. Deck list.txt`);
+    L.push('   The plain list (Moxfield / Arena style). Card importer mods and deck sites read it, but they');
+    L.push('   fetch the printed Magic cards, so custom cards and your own art only come through ways 1 to 3.');
+    L.push('');
+    if (manual.length) {
+      L.push('Cards on each Custom Deck sheet, in order:');
+      for (const s of manual) L.push(`  ${s.file}: ${s.names.join(', ')}`);
+    }
+    return L.join('\r\n') + '\r\n';
+  }
+
+  let deckDialog = null;
+  /** Opens the whole-deck export for a deck (or its id). opts.sideboard ticks the sideboard box. */
+  async function exportDeck(deckOrId, opts = {}) {
+    const deck = typeof deckOrId === 'string' ? window.spellforgeDecks?.get(deckOrId) : deckOrId;
+    if (!deck) {
+      sf().toast("That deck couldn't be found.", true);
+      return;
+    }
+    if (dialog || deckDialog) return;
+    const rows = (await sf().libraryList().catch(() => [])) || [];
+    const thumbs = new Map(rows.map((r) => [r.key, r.thumb]));
+    const hasSide = (deck.cards || []).some((c) => c.board === 'side' && c.count > 0);
+    let withSide = !!opts.sideboard && hasSide;
+    const host = window.spellforgeHost || {};
+    const canObject = typeof host.ttsSaveObject === 'function';
+    let output = canObject ? 'object' : 'zip';
+    const parts = { object: true, sheets: true, singles: true };
+    let quality = matchMedia('(pointer: coarse)').matches ? 'standard' : 'sharp';
+    let backSrc = MAGIC_BACK;
+    let busy = false;
+    const piles = () => core.deckPiles(deck, { sideboard: withSide }).map((p) => ({ ...p, counts: p.counts.filter((c) => thumbs.has(c.key)) })).filter((p) => p.counts.length);
+    const missing = () => [...new Set(core.deckPiles(deck, { sideboard: withSide }).flatMap((p) => p.counts.filter((c) => !thumbs.has(c.key)).map((c) => c.key)))];
+
+    deckDialog = document.createElement('div');
+    deckDialog.className = 'sf-picker sf-tts sf-tts-deck';
+    deckDialog.setAttribute('role', 'dialog');
+    deckDialog.setAttribute('aria-label', 'Export deck to Tabletop Simulator');
+    deckDialog.innerHTML = `<div class="sf-picker-panel">
+      <div class="sf-picker-head"><h2>Tabletop Simulator</h2><p><b>${esc(deck.name || 'Deck')}</b>, with your art on every card, both faces of two-sided cards and your card back.</p>
+        <button type="button" class="sf-picker-close" aria-label="Close"></button></div>
+      <div class="sf-tts-piles"></div>
+      ${hasSide ? '<label class="sf-tts-q sf-tts-side"><input type="checkbox" data-side><span><b>Include the sideboard</b> as its own pile next to the deck.</span></label>' : ''}
+      <p class="sf-tts-missing" hidden></p>
+      <ul class="sf-tts-list sf-tts-list-ro"></ul>
+      <div class="sf-tts-opts">
+        <div><h3>Card back</h3>
+          <div class="sf-tts-back"><img alt="Card back" src="${MAGIC_BACK}"><div>
+            <button type="button" class="sf-tts-link" data-back-magic>Magic back</button>
+            <button type="button" class="sf-tts-link" data-back-default>Blank frame back</button>
+            <button type="button" class="sf-tts-link" data-back-upload>Upload my own…</button>
+          </div></div>
+          <h3 class="sf-tts-h3gap">Picture quality</h3>
+          ${Object.entries(QUALITY).map(([k, q]) => `<label class="sf-tts-q"><input type="radio" name="sf-tts-q" value="${k}"${k === quality ? ' checked' : ''}><span><b>${q.label}</b> ${q.note}</span></label>`).join('')}
+        </div>
+        <div>${canObject ? `<h3>Send to</h3>
+          <label class="sf-tts-q"><input type="radio" name="sf-tts-out" value="object" checked><span><b>Tabletop Simulator</b> Straight into Objects &gt; Saved Objects &gt; Spellforge: commander face up, deck${hasSide ? ', sideboard' : ''}, every card named.</span></label>
+          <label class="sf-tts-q"><input type="radio" name="sf-tts-out" value="zip"><span><b>Zip file</b> Everything below, to load by hand, on another PC or for a friend.</span></label>` : ''}
+          <div class="sf-tts-parts"${canObject ? ' hidden' : ''}><h3>${canObject ? 'In the zip' : 'Zip file with'}</h3>
+          <label class="sf-tts-q"><input type="checkbox" data-part="object" checked><span><b>Saved Object</b> Drops into Saved Objects with names and piles. Comes with a one-click Windows installer.</span></label>
+          <label class="sf-tts-q"><input type="checkbox" data-part="sheets" checked><span><b>Custom Deck sheets</b> For Objects &gt; Components &gt; Custom &gt; Deck, with the Width, Height and Number to type.</span></label>
+          <label class="sf-tts-q"><input type="checkbox" data-part="singles" checked><span><b>Single cards</b> One picture per card face, for Custom Card and importers that take card pictures.</span></label>
+          <p class="sf-tts-note">Always included: the deck list as text, and step-by-step instructions.</p></div>
+        </div>
+      </div>
+      <div class="sf-tts-foot"><span class="sf-tts-total"></span><button type="button" class="sf-choose-btn sf-choose-primary" data-make></button></div>
+      <div class="sf-tts-progress" hidden><div class="sf-tts-bar-fill"><span></span></div><p></p></div>
+    </div>`;
+    document.body.appendChild(deckDialog);
+    const d = deckDialog;
+    const $ = (s) => d.querySelector(s);
+
+    function render() {
+      const ps = piles();
+      const n = ps.reduce((t, p) => t + p.counts.reduce((a, c) => a + c.count, 0), 0);
+      $('.sf-tts-piles').innerHTML = ps.length
+        ? ps.map((p) => `<span class="sf-tts-pile"><b>${p.counts.reduce((a, c) => a + c.count, 0)}</b> ${esc(p.name === 'Deck' ? 'Main deck' : p.name)}</span>`).join('')
+        : '<span class="sf-tts-pile">No cards from this deck are in your library yet.</span>';
+      const miss = missing();
+      $('.sf-tts-missing').hidden = !miss.length;
+      $('.sf-tts-missing').textContent = miss.length ? `Not in your library, so left out: ${miss.slice(0, 6).join(', ')}${miss.length > 6 ? ` and ${miss.length - 6} more` : ''}.` : '';
+      const list = $('.sf-tts-list');
+      list.textContent = '';
+      for (const p of ps) {
+        for (const c of p.counts) {
+          const li = document.createElement('li');
+          li.className = 'sf-on';
+          const t = thumbs.get(c.key);
+          li.innerHTML = `${t ? `<img alt="" loading="lazy" src="${esc(t)}">` : '<span class="sf-tts-nopic"></span>'}<span class="sf-tts-name">${esc(c.key)}</span><span class="sf-tts-tag">${c.count > 1 ? `${c.count}x ` : ''}${p.board === 'main' ? '' : esc(p.name)}</span>`;
+          list.appendChild(li);
+        }
+      }
+      $('.sf-tts-total').textContent = n ? `${n} card${n === 1 ? '' : 's'}` : 'No cards to export';
+      $('[data-make]').textContent = output === 'object' ? 'Send to Tabletop Simulator' : 'Make zip';
+      $('[data-make]').disabled = !n || busy;
+      $('.sf-tts-parts').hidden = output === 'object';
+    }
+    render();
+    if (hasSide) {
+      $('[data-side]').checked = withSide;
+      $('[data-side]').addEventListener('change', (e) => {
+        withSide = e.target.checked;
+        render();
+      });
+    }
+    const setBack = (src) => {
+      backSrc = src;
+      $('.sf-tts-back img').src = src;
+    };
+    $('[data-back-magic]').onclick = () => setBack(MAGIC_BACK);
+    $('[data-back-default]').onclick = () => setBack(DEFAULT_BACK);
+    $('.sf-tts-back img').addEventListener('error', (e) => {
+      if (backSrc !== MAGIC_BACK) return;
+      backSrc = DEFAULT_BACK; // offline before the Magic back was ever downloaded
+      e.target.src = DEFAULT_BACK;
+    });
+    $('[data-back-upload]').onclick = () => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/*';
+      input.onchange = () => {
+        const f = input.files[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = () => setBack(r.result);
+        r.readAsDataURL(f);
+      };
+      input.click();
+    };
+    d.addEventListener('change', (e) => {
+      if (e.target.name === 'sf-tts-q') quality = e.target.value;
+      if (e.target.name === 'sf-tts-out') (output = e.target.value), render();
+      if (e.target.dataset.part) parts[e.target.dataset.part] = e.target.checked;
+    });
+    const close = () => {
+      if (busy) return;
+      d.remove();
+      deckDialog = null;
+    };
+    $('.sf-picker-close').onclick = close;
+    d.addEventListener('click', (e) => e.target === d && close());
+    d.addEventListener('keydown', (e) => e.key === 'Escape' && close());
+    $('[data-make]').onclick = async () => {
+      const ps = piles();
+      if (busy || !ps.length) return;
+      busy = true;
+      $('[data-make]').disabled = true;
+      $('.sf-tts-progress').hidden = false;
+      const say = (text, frac) => {
+        $('.sf-tts-progress p').textContent = text;
+        if (frac != null) $('.sf-tts-bar-fill span').style.width = `${Math.round(frac * 100)}%`;
+      };
+      try {
+        const res = await makeWholeDeck({ name: deck.name || 'Deck', piles: ps, quality, backSrc, output, parts, onProgress: say });
+        if (!res) return;
+        busy = false;
+        close();
+        const skipped = res.missed?.length ? ` ${res.missed.length} card${res.missed.length === 1 ? " couldn't" : "s couldn't"} be drawn and ${res.missed.length === 1 ? 'was' : 'were'} left out.` : '';
+        if (res.zip) sf().toast(`Zip saved: ${res.piles.join(', ')}. Open "How to load in Tabletop Simulator" inside it for the steps.${skipped}`);
+        else {
+          sf().toast(`"${deck.name}" is in Tabletop Simulator: Objects > Saved Objects > Spellforge (${res.piles.join(', ')}).${res.ttsFound ? '' : " Tabletop Simulator's folder wasn't found, so it was made for it."} Playing with friends: after placing it, use Modding > Cloud Manager > Upload All so they see the cards.${skipped}`);
+          if (res.jsonPath && host.showItemInFolder && !res.ttsFound) host.showItemInFolder(res.jsonPath);
+        }
+      } catch (err) {
+        console.error('Spellforge: deck export', err);
+        sf().toast(`Couldn't export the deck: ${err.message || err}`, true);
+      } finally {
+        busy = false;
+        if (deckDialog) {
+          $('.sf-tts-progress').hidden = true;
+          render();
+        }
+      }
+    };
+  }
+
+  window.spellforgeTTS = { open, exportDeck, makeWholeDeck, makeDeck, grid, makePrintPdf, buildPdf };
   window.spellforgePrint = { open: () => open('print') };
 })();

@@ -653,3 +653,13 @@ body.sf-titlebar .sf-top .sf-menu { -webkit-app-region: no-drag; app-region: no-
 .sf-lib-deckbar b::before { content: "Deck · "; color: var(--muted); font-weight: 500; }
 .sf-tts-name { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; font-size: 13px; color: var(--muted); }
 .sf-tts-name input { height: 34px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px; background: #0f1117; color: #eef0f5; font: 14px var(--font); }
+.sf-tts-piles { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
+.sf-tts-pile { padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--card); font-size: 13.5px; color: var(--muted); }
+.sf-tts-pile b { color: var(--accent); margin-right: 2px; }
+.sf-tts-side { margin: 0 0 10px; }
+.sf-tts-missing { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: rgba(215, 171, 88, .1); color: var(--fg); font-size: 13px; }
+.sf-tts-list-ro { max-height: 300px; overflow: auto; padding-right: 2px; }
+.sf-tts-list-ro li { cursor: default; }
+.sf-tts-tag { font-size: 12px; color: var(--muted); min-height: 1em; }
+.sf-tts-note { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+.sf-tts-h3gap { margin-top: 18px !important; }

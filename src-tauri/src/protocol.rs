@@ -667,7 +667,7 @@ fn host(app: &AppHandle, name: &str, query: &str, body: &[u8]) -> Result<Value, 
                 .map(|sh| crate::tts::SheetBytes { bytes: b64(&sh["b64"]).unwrap_or_default(), cols: sh["cols"].as_u64().unwrap_or(10), rows: sh["rows"].as_u64().unwrap_or(7) })
                 .collect();
             let cards = v["cards"].as_array().cloned().unwrap_or_default();
-            crate::tts::write_saved_object(&p.documents, &s(&v, "name"), sheets, b64(&v["back"]).unwrap_or_default(), b64(&v["thumb"]), &cards).map_err(e)
+            crate::tts::write_saved_object(&p.documents, &s(&v, "name"), sheets, b64(&v["back"]).unwrap_or_default(), b64(&v["thumb"]), &cards, v.get("object")).map_err(e)
         }
         "show-item" => {
             let _ = tauri_plugin_opener::reveal_item_in_dir(s(&b(), "path"));

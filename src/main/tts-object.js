@@ -80,8 +80,14 @@ function buildSavedObject({ name, sheets, backUrl, cards }) {
 
 /**
  * Writes the pictures and the saved object.
- * payload: { name, sheets: [{ bytes, cols, rows }], back: bytes, thumb: bytes|null, cards }
+ * payload: { name, sheets: [{ bytes, cols, rows }], back: bytes, thumb: bytes|null, cards } or, for a whole
+ * deck, { ..., object } (a saved object with sf-img:// placeholders) instead of cards.
  */
+/** Swaps sf-img:// placeholders in a ready-made saved object for real addresses. */
+function fillImages(object, urlOf) {
+  return JSON.parse(JSON.stringify(object).replace(/"sf-img:\/\/(sheet\/(\d+)|back)"/g, (_, what, n) => JSON.stringify(n ? urlOf('sheet', Number(n)) : urlOf('back'))));
+}
+
 function writeSavedObject(documentsDir, payload) {
   const name = safeName(payload.name);
   const stamp = Date.now().toString(36);
@@ -99,11 +105,15 @@ function writeSavedObject(documentsDir, payload) {
   const ttsFound = fs.existsSync(ttsRoot);
   const objDir = path.join(ttsRoot, 'Saves', 'Saved Objects', 'Spellforge');
   fs.mkdirSync(objDir, { recursive: true });
-  const json = buildSavedObject({ name: payload.name || name, sheets, backUrl: fileUrl(backFile), cards: payload.cards });
+  // A whole deck (piles for commander / deck / sideboard) comes ready-made from the page, with
+  // sf-img://sheet/N and sf-img://back where the pictures go.
+  const json = payload.object
+    ? fillImages(payload.object, (what, n) => (what === 'back' ? fileUrl(backFile) : sheets[n - 1]?.url || ''))
+    : buildSavedObject({ name: payload.name || name, sheets, backUrl: fileUrl(backFile), cards: payload.cards });
   const jsonPath = path.join(objDir, `${name}.json`);
   fs.writeFileSync(jsonPath, JSON.stringify(json, null, 2));
   if (payload.thumb) fs.writeFileSync(path.join(objDir, `${name}.png`), Buffer.from(payload.thumb));
   return { jsonPath, imgDir, ttsFound };
 }
 
-module.exports = { buildSavedObject, writeSavedObject, fileUrl, safeName };
+module.exports = { buildSavedObject, writeSavedObject, fillImages, fileUrl, safeName };

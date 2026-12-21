@@ -354,7 +354,7 @@
     async ttsSaveObject(p) {
       const sheets = [];
       for (const s of p.sheets || []) sheets.push({ b64: await b64(s.bytes), cols: s.cols, rows: s.rows });
-      return call('tts-save-object', { name: p.name, sheets, back: await b64(p.back), thumb: await b64(p.thumb), cards: p.cards });
+      return call('tts-save-object', { name: p.name, sheets, back: await b64(p.back), thumb: await b64(p.thumb), cards: p.cards || [], object: p.object || null });
     },
     showItemInFolder: (p) => call('show-item', { path: String(p) }),
     info: () => call('info'),

@@ -90,7 +90,8 @@ pub struct SheetBytes {
 }
 
 /// Writes the pictures and the saved object. Returns { jsonPath, imgDir, ttsFound }.
-pub fn write_saved_object(documents: &Path, name_in: &str, sheets: Vec<SheetBytes>, back: Vec<u8>, thumb: Option<Vec<u8>>, cards: &[Value]) -> std::io::Result<Value> {
+#[allow(clippy::too_many_arguments)]
+pub fn write_saved_object(documents: &Path, name_in: &str, sheets: Vec<SheetBytes>, back: Vec<u8>, thumb: Option<Vec<u8>>, cards: &[Value], object: Option<&Value>) -> std::io::Result<Value> {
     let mut name = safe_name(name_in, 80);
     if name.is_empty() {
         name = "Deck".into();
@@ -117,13 +118,33 @@ pub fn write_saved_object(documents: &Path, name_in: &str, sheets: Vec<SheetByte
     let obj_dir = tts_root.join("Saves").join("Saved Objects").join("Spellforge");
     fs::create_dir_all(&obj_dir)?;
     let display = if name_in.is_empty() { name.as_str() } else { name_in };
-    let obj = build_saved_object(display, &urls, &file_url(&back_file), cards);
+    let back_url = file_url(&back_file);
+    // A whole deck (piles for commander / deck / sideboard) comes ready-made from the page,
+    // with sf-img://sheet/N and sf-img://back where the pictures go.
+    let obj = match object {
+        Some(o) if o.is_object() => fill_images(o, &urls, &back_url),
+        _ => build_saved_object(display, &urls, &back_url, cards),
+    };
     let json_path = obj_dir.join(format!("{name}.json"));
     fs::write(&json_path, serde_json::to_string_pretty(&obj).unwrap())?;
     if let Some(t) = thumb {
         fs::write(obj_dir.join(format!("{name}.png")), t)?;
     }
     Ok(json!({ "jsonPath": json_path, "imgDir": img_dir, "ttsFound": tts_found }))
+}
+
+/// Swaps the sf-img:// placeholders in a ready-made saved object for the written files.
+pub fn fill_images(object: &Value, sheets: &[Sheet], back_url: &str) -> Value {
+    match object {
+        Value::String(s) if s == "sf-img://back" => Value::String(back_url.to_string()),
+        Value::String(s) if s.starts_with("sf-img://sheet/") => {
+            let n: usize = s["sf-img://sheet/".len()..].parse().unwrap_or(0);
+            Value::String(n.checked_sub(1).and_then(|i| sheets.get(i)).map(|sh| sh.url.clone()).unwrap_or_default())
+        }
+        Value::Array(a) => Value::Array(a.iter().map(|v| fill_images(v, sheets, back_url)).collect()),
+        Value::Object(m) => Value::Object(m.iter().map(|(k, v)| (k.clone(), fill_images(v, sheets, back_url))).collect()),
+        v => v.clone(),
+    }
 }
 
 fn radix36(mut n: u64) -> String {
@@ -153,5 +174,16 @@ mod tests {
         assert_eq!(s["DeckIDs"], json!([100, 101]));
         assert_eq!(s["ContainedObjects"][1]["States"]["2"]["Nickname"], "B back");
         assert_eq!(s["CustomDeck"]["1"]["NumWidth"], 10);
+    }
+
+    #[test]
+    fn whole_deck_object_gets_real_picture_addresses() {
+        let sheets = vec![Sheet { url: "file:///C:/d/sheet 1.jpg".into(), cols: 3, rows: 2 }, Sheet { url: "file:///C:/d/sheet 2.jpg".into(), cols: 2, rows: 1 }];
+        let o = json!({ "ObjectStates": [{ "CustomDeck": { "1": { "FaceURL": "sf-img://sheet/1", "BackURL": "sf-img://back" }, "2": { "FaceURL": "sf-img://sheet/2", "BackURL": "sf-img://back" } }, "Nickname": "sf-img://nothing" }] });
+        let f = fill_images(&o, &sheets, "file:///C:/d/back.jpg");
+        assert_eq!(f["ObjectStates"][0]["CustomDeck"]["1"]["FaceURL"], "file:///C:/d/sheet 1.jpg");
+        assert_eq!(f["ObjectStates"][0]["CustomDeck"]["2"]["FaceURL"], "file:///C:/d/sheet 2.jpg");
+        assert_eq!(f["ObjectStates"][0]["CustomDeck"]["2"]["BackURL"], "file:///C:/d/back.jpg");
+        assert_eq!(f["ObjectStates"][0]["Nickname"], "sf-img://nothing");
     }
 }

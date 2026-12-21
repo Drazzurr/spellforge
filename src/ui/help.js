@@ -179,6 +179,12 @@
     ['.sf-lib-sort', 'Sort by most recent, A to Z, or set order (collector numbers).', 'library'],
     ['.sf-lib-sets', 'Show one set or deck at a time.', 'sets'],
     // ---- TTS, print, set and deck dialogs
+    ['.sf-tts-deck label:has([data-side])', 'Adds the sideboard as its own pile next to the deck. The maybeboard is never exported.', 'tts'],
+    ['.sf-tts-piles', 'The piles that land on the table: the commander face up, the deck, and the sideboard if ticked.', 'tts'],
+    ['.sf-tts-list-ro', 'Every card going to Tabletop Simulator, with its own art. Change the deck itself on its deck page.', 'tts'],
+    ['.sf-tts-deck label:has([data-part="object"])', 'A Saved Object file plus its pictures and a Windows installer that copies them into place, so the deck shows up under Objects > Saved Objects.', 'tts'],
+    ['.sf-tts-deck label:has([data-part="sheets"])', 'Deck sheet pictures for Objects > Components > Custom > Deck, one set per pile, with the numbers to type.', 'tts'],
+    ['.sf-tts-deck label:has([data-part="singles"])', 'One picture per card face, for Custom Card or tools that take a list of card pictures.', 'tts'],
     ['.sf-tts [data-all]', 'Add every card in the list (one copy each).', 'tts'],
     ['.sf-tts [data-none]', 'Take every card out of the deck.', 'tts'],
     ['.sf-tts-list', 'Tap a card to add it; use + and - for more copies.', 'tts'],
@@ -350,6 +356,7 @@
     // TTS and print dialog option groups
     [/^Card back/, 'The back every card shows in Tabletop Simulator.', 'tts'],
     [/^Send to/, 'Straight into Tabletop Simulator\'s Saved Objects, or a zip to load by hand.', 'tts'],
+    [/^(In the zip|Zip file with)/, 'Every way of loading cards into Tabletop Simulator, in one zip. Untick what you do not need.', 'tts'],
     [/^Picture quality/, 'Sharper sheets look better zoomed in but take longer to upload.', 'tts'],
     [/^Paper/, 'Your paper size. Cards always print real size; print at 100% (actual size).', 'print'],
     [/^Cutting/, 'Cut marks help you line up a ruler or paper cutter.', 'print'],
@@ -472,6 +479,7 @@
 <li>Tap cards to add them; + and - set copies. Pick a card back (the real Magic back, a blank frame back, or your own) and the picture quality.</li>
 <li><b>On Windows</b>, choose <b>Send to Tabletop Simulator</b>: the deck appears in TTS under <b>Objects > Saved Objects > Spellforge</b>, every card named. Two-sided cards are one card you flip with the state keys.</li>
 <li><b>For multiplayer</b>, your friends cannot see files on your PC. Once the deck is on the table, open <b>Modding > Cloud Manager</b> and use <b>Upload All</b>, or load it with Cloud pictures.</li>
+<li><b>A whole deck</b>: on a deck's page press <b>Tabletop Simulator</b>. The commander lands face up, the deck next to it, and the sideboard as its own pile if you tick it (the maybeboard never goes). The zip has every route in one: a Saved Object with a one-click Windows installer, Custom Deck sheets, single card pictures and the plain deck list, with steps for each.</li>
 <li><b>Zip file</b> (and on a phone): a zip of deck sheets with step-by-step instructions. In TTS, <b>Objects > Components > Custom > Deck</b>, pick the sheet as Face and the back picture as Back, then type the width, height and number from the instructions.</li></ol>`,
     },
     {
