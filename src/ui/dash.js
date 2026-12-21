@@ -255,7 +255,7 @@
           r.updatedAt = typeof r.updatedAt === 'number' ? r.updatedAt : Date.parse(r.updatedAt || '') || 0;
           r.createdAt = typeof r.createdAt === 'number' ? r.createdAt : Date.parse(r.createdAt || '') || 0;
           const cached = idx[r.key];
-          if (cached && cached.u === r.updatedAt && cached.v === 2) r.meta = cached.m;
+          if (cached && cached.u === r.updatedAt && cached.v === 3) r.meta = cached.m;
           else {
             let json = r.json;
             if (json == null) {
@@ -273,7 +273,7 @@
           }
           delete r.json;
           r.set = r.set || r.meta.set || null;
-          fresh[r.key] = { u: r.updatedAt, v: 2, m: r.meta }; // v2: + mana cost and mana value (decks)
+          fresh[r.key] = { u: r.updatedAt, v: 3, m: r.meta }; // v3: + mana cost and mana value (decks), split halves
         }
         studio.saveMetaIndex(fresh);
         if (adopt.length) studio.adoptSets(adopt);
